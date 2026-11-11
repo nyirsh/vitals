@@ -73,7 +73,11 @@ release:
   # Two pushes to main in a row never publish at once
   resource_group: release
   script:
+    # The apps under the release's names, which say whose they are
+    - mkdir -p dist
+    - cp psv/build/vitals-app/vitals-app.vpk dist/psv-vitals-app.vpk
+    - cp ps3/build/vitals-app/vitals-app.pkg dist/ps3-vitals-app.pkg
     - >-
-      python3 shared/tools/release.py gitlab psv/build/vitals-app/vitals-app.vpk ps3/build/vitals-app/vitals-app.pkg
-      rpcs3/build/linux-rpcs3-install.sh rpcs3/build/macos-rpcs3-install.sh rpcs3/build/windows-rpcs3-install.bat
-      vita3k/build/linux-vita3k-install.sh vita3k/build/macos-vita3k-install.sh vita3k/build/windows-vita3k-install.bat
+      python3 shared/tools/release.py gitlab dist/psv-vitals-app.vpk dist/ps3-vitals-app.pkg
+      rpcs3/build/rpcs3-linux-install.sh rpcs3/build/rpcs3-macos-install.sh rpcs3/build/rpcs3-windows-install.bat
+      vita3k/build/vita3k-linux-install.sh vita3k/build/vita3k-macos-install.sh vita3k/build/vita3k-windows-install.bat

@@ -119,10 +119,15 @@ jobs:
         with:
           name: vita3k-installers
           path: dist
+      # The apps under the release's names, which say whose they are
+      - name: Name the apps for the release
+        run: |
+          mv dist/vitals-app.vpk dist/psv-vitals-app.vpk
+          mv dist/vitals-app.pkg dist/ps3-vitals-app.pkg
       - name: Tag and release VERSION, when it isn't yet
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: >-
-          python3 shared/tools/release.py github dist/vitals-app.vpk dist/vitals-app.pkg
-          dist/linux-rpcs3-install.sh dist/macos-rpcs3-install.sh dist/windows-rpcs3-install.bat
-          dist/linux-vita3k-install.sh dist/macos-vita3k-install.sh dist/windows-vita3k-install.bat
+          python3 shared/tools/release.py github dist/psv-vitals-app.vpk dist/ps3-vitals-app.pkg
+          dist/rpcs3-linux-install.sh dist/rpcs3-macos-install.sh dist/rpcs3-windows-install.bat
+          dist/vita3k-linux-install.sh dist/vita3k-macos-install.sh dist/vita3k-windows-install.bat

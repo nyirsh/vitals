@@ -2,7 +2,7 @@
 # kernel plugin's calls made in the modules themselves (src/user_calls.c), as Vita3K runs no kernel
 # plugin, and the installers for the release that put them in Vita3K's vs0.
 #   make          the three debug levels' libssl and libhttp in build/, then the installers:
-#                 build/linux-vita3k-install.sh, macos-vita3k-install.sh, windows-vita3k-install.bat
+#                 build/vita3k-linux-install.sh, vita3k-macos-install.sh, vita3k-windows-install.bat
 #   make modules  only the modules
 #   make clean    removes build/
 # Built in VitaSDK's Docker image, as ../psv is (DOCKER= runs the commands here instead, as CI does)

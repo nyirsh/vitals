@@ -2,9 +2,9 @@
 """The RPCS3 installers, each one file with vitals inside it, for the release (make in rpcs3/, which
 builds the PS3 app first):
 
-    build/linux-rpcs3-install.sh     install.sh, run with bash
-    build/macos-rpcs3-install.sh     the same script, under its macOS name
-    build/windows-rpcs3-install.bat  install.ps1, a .bat that runs its PowerShell
+    build/rpcs3-linux-install.sh     install.sh, run with bash
+    build/rpcs3-macos-install.sh     the same script, under its macOS name
+    build/rpcs3-windows-install.bat  install.ps1, a .bat that runs its PowerShell
 
 What they carry is the PS3 app's own (its staged USRDIR, make app in ps3/): the three debug
 levels' libssl and libhttp, fake-signed as RPCS3 and a console's custom firmware load them, Mozilla's bundle, the
@@ -109,16 +109,16 @@ def main():
 
     shell = (HERE / "install.sh").read_text(encoding="utf-8")
     payload = "\n".join([MARKER, *lines(tar_gz(files))]) + "\n"
-    for name in ("linux-rpcs3-install.sh", "macos-rpcs3-install.sh"):
+    for name in ("rpcs3-linux-install.sh", "rpcs3-macos-install.sh"):
         path = args.out / name
         path.write_bytes((fill(shell, version, name, cas) + payload).encode("utf-8"))
         os.chmod(path, 0o755)
         print(f"{path}: {path.stat().st_size} bytes")
 
     # cmd reads a .bat line by line and wants CRLF
-    windows = fill((HERE / "install.ps1").read_text(encoding="utf-8"), version, "windows-rpcs3-install.bat", cas)
+    windows = fill((HERE / "install.ps1").read_text(encoding="utf-8"), version, "rpcs3-windows-install.bat", cas)
     text = windows.replace("\r\n", "\n") + "\n".join([MARKER, *lines(zip_file(files))]) + "\n"
-    path = args.out / "windows-rpcs3-install.bat"
+    path = args.out / "rpcs3-windows-install.bat"
     path.write_bytes(text.replace("\n", "\r\n").encode("utf-8"))
     print(f"{path}: {path.stat().st_size} bytes")
     return 0

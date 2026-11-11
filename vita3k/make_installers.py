@@ -2,9 +2,9 @@
 """The Vita3K installers, each one file with vitals inside it, for the release (make in vita3k/,
 which builds the modules first):
 
-    build/linux-vita3k-install.sh     install.sh, run with bash
-    build/macos-vita3k-install.sh     the same script, under its macOS name
-    build/windows-vita3k-install.bat  install.ps1, a .bat that runs its PowerShell
+    build/vita3k-linux-install.sh     install.sh, run with bash
+    build/vita3k-macos-install.sh     the same script, under its macOS name
+    build/vita3k-windows-install.bat  install.ps1, a .bat that runs its PowerShell
 
 What they carry: the three debug levels' libssl and libhttp built for Vita3K (build/, make modules),
 fake-signed as Vita3K and a hacked Vita load them, both apps' Mozilla bundle, the Vita app's Sony
@@ -106,16 +106,16 @@ def main():
 
     shell = (HERE / "install.sh").read_text(encoding="utf-8")
     payload = "\n".join([MARKER, *lines(tar_gz(files))]) + "\n"
-    for name in ("linux-vita3k-install.sh", "macos-vita3k-install.sh"):
+    for name in ("vita3k-linux-install.sh", "vita3k-macos-install.sh"):
         path = args.out / name
         path.write_bytes((fill(shell, version, name) + payload).encode("utf-8"))
         os.chmod(path, 0o755)
         print(f"{path}: {path.stat().st_size} bytes")
 
     # cmd reads a .bat line by line and wants CRLF
-    windows = fill((HERE / "install.ps1").read_text(encoding="utf-8"), version, "windows-vita3k-install.bat")
+    windows = fill((HERE / "install.ps1").read_text(encoding="utf-8"), version, "vita3k-windows-install.bat")
     text = windows.replace("\r\n", "\n") + "\n".join([MARKER, *lines(zip_file(files))]) + "\n"
-    path = args.out / "windows-vita3k-install.bat"
+    path = args.out / "vita3k-windows-install.bat"
     path.write_bytes(text.replace("\n", "\r\n").encode("utf-8"))
     print(f"{path}: {path.stat().st_size} bytes")
     return 0

@@ -41,7 +41,7 @@ the same system modules, such as `iTLS-Enso` or `reAuth`, matter for vitals.
 
 This uses Sony's own TLS, so it shows what your firmware does today.
 
-1. Copy `vitals-app.vpk` from the releases page to the Vita and install it with VitaShell.
+1. Copy `psv-vitals-app.vpk` from the releases page to the Vita and install it with VitaShell.
 2. Open the vitals app. It should say "This system isn't supported" and offer only the connection test
    and the documents. Write down the firmware it shows at the top.
 3. Run the **connection test**, and press **START** when it's done to save its report.
