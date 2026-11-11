@@ -11,13 +11,16 @@ TLS_HEAP_KIB ?= 64
 USER_AGENT ?= libhttp/3.74 (PS Vita)
 # Debug output on the Vita's debug console: 0 none, 1 connections and failures, 2 every TLS step
 DEBUG ?= 0
+# Where there's no kernel plugin (Vita3K, ../../vita3k): the file that makes its calls in the module
+# itself, built in place of its stub
+USER_CALLS ?=
 OUT_DIR = $(BUILD_DIR)/vitals-http$(if $(filter 0,$(DEBUG)),,-debug$(DEBUG))
 
 all:
 	cmake -S . -B $(OUT_DIR) -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
 		-DCMAKE_TOOLCHAIN_FILE=$(VITA_TOOLCHAIN) -DCMAKE_BUILD_TYPE=Release \
 		-DVITALS_DEBUG=$(DEBUG) -DVITALS_HTTP_TLS_HEAP_KIB=$(TLS_HEAP_KIB) \
-		"-DVITALS_HTTP_USER_AGENT=$(USER_AGENT)"
+		"-DVITALS_HTTP_USER_AGENT=$(USER_AGENT)" $(if $(USER_CALLS),-DVITALS_USER_CALLS=$(USER_CALLS))
 	cmake --build $(OUT_DIR)
 
 # Host tests: the library built for this machine (tests/platform_posix.c in place of the Vita's)

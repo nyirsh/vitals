@@ -6,13 +6,16 @@ VITA_TOOLCHAIN = $(VITASDK)/share/vita.toolchain.cmake
 # Debug output on the Vita's debug console: 0 none, 1 connections, failures and calls to unwritten
 # exports, 2 also Mbed TLS's own messages
 DEBUG ?= 0
+# Where there's no kernel plugin (Vita3K, ../../vita3k): the file that makes its calls in the module
+# itself, built in place of its stub
+USER_CALLS ?=
 OUT_DIR = $(BUILD_DIR)/vitals-ssl$(if $(filter 0,$(DEBUG)),,-debug$(DEBUG))
 
 all:
 	# -Wno-deprecated: upstream Mbed TLS still declares cmake_minimum_required(VERSION 3.5)
 	cmake -Wno-deprecated -S . -B $(OUT_DIR) -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
 		-DCMAKE_TOOLCHAIN_FILE=$(VITA_TOOLCHAIN) -DCMAKE_BUILD_TYPE=Release \
-		-DVITALS_DEBUG=$(DEBUG)
+		-DVITALS_DEBUG=$(DEBUG) $(if $(USER_CALLS),-DVITALS_USER_CALLS=$(USER_CALLS))
 	cmake --build $(OUT_DIR)
 
 # Host tests: the library built for this machine (tests/platform_posix.c in place of the Vita's)

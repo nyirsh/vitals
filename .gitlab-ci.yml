@@ -12,9 +12,13 @@ build-psv:
   image: vitasdk/vitasdk:latest
   script:
     - make -C psv DOCKER='sh -lc'
+    # The Vita3K installers (vita3k/), each carrying its modules
+    - make -C vita3k DOCKER='sh -lc'
   artifacts:
     paths:
       - psv/build/vitals-app/vitals-app.vpk
+      - vita3k/build/*.sh
+      - vita3k/build/*.bat
     expire_in: 1 week
 
 build-ps3:
@@ -72,3 +76,4 @@ release:
     - >-
       python3 shared/tools/release.py gitlab psv/build/vitals-app/vitals-app.vpk ps3/build/vitals-app/vitals-app.pkg
       rpcs3/build/linux-rpcs3-install.sh rpcs3/build/macos-rpcs3-install.sh rpcs3/build/windows-rpcs3-install.bat
+      vita3k/build/linux-vita3k-install.sh vita3k/build/macos-vita3k-install.sh vita3k/build/windows-vita3k-install.bat

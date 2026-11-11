@@ -155,6 +155,31 @@ char *__wrap_strchr(const char *source, int value) { return sceClibStrchr(source
 int __wrap_strcmp(const char *left, const char *right) { return sceClibStrcmp(left, right); }
 size_t __wrap_strlen(const char *source) { return sceClibStrnlen(source, UINT_MAX); }
 char *__wrap_strstr(const char *source, const char *needle) { return sceClibStrstr(source, needle); }
+#ifdef VITALS_VITA3K
+/* Vita3K's sceClibVsnprintf writes the text but returns 0, so the length is what it wrote: through a
+ * buffer of its own when the caller's is small (or none, a length query), so that a longer text still
+ * counts as too long; a full buffer of the caller's counts as too small, as it may have been cut */
+#define VSNPRINTF_SCRATCH 1024u
+int __wrap_vsnprintf(char *output, size_t capacity, const char *format, va_list args) {
+    if (capacity > UINT_MAX) return -1;
+    if (output != NULL && capacity > VSNPRINTF_SCRATCH) {
+        (void)sceClibVsnprintf(output, (SceSize)capacity, format, args);
+        output[capacity - 1] = '\0';
+        size_t length = sceClibStrnlen(output, (SceSize)capacity);
+        return length >= capacity - 1 ? (int)capacity : (int)length;
+    }
+    char scratch[VSNPRINTF_SCRATCH];
+    (void)sceClibVsnprintf(scratch, sizeof(scratch), format, args);
+    scratch[sizeof(scratch) - 1] = '\0';
+    size_t length = sceClibStrnlen(scratch, sizeof(scratch));
+    if (output != NULL && capacity != 0) {
+        size_t copy = length < capacity - 1 ? length : capacity - 1;
+        sceClibMemcpy(output, scratch, (SceSize)copy);
+        output[copy] = '\0';
+    }
+    return length >= sizeof(scratch) - 1 ? (int)sizeof(scratch) : (int)length;
+}
+#else
 int __wrap_vsnprintf(char *output, size_t capacity, const char *format, va_list args) {
     if (capacity > UINT_MAX) return -1;
     int result = sceClibVsnprintf(output, (SceSize)capacity, format, args);
@@ -162,6 +187,7 @@ int __wrap_vsnprintf(char *output, size_t capacity, const char *format, va_list 
     if (output != NULL && capacity != 0) output[capacity - 1] = '\0';
     return result;
 }
+#endif
 int __wrap_snprintf(char *output, size_t capacity, const char *format, ...) {
     va_list args;
     va_start(args, format);

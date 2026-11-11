@@ -24,6 +24,10 @@ void vitals_log_user(const char *name, const char *format, ...)
     va_start(arguments, format);
     int length = sceClibVsnprintf(line + used, sizeof(line) - (size_t)used, format, arguments);
     va_end(arguments);
+#ifdef VITALS_VITA3K
+    /* Vita3K's sceClibVsnprintf returns 0: the length is what it wrote */
+    length = (int)sceClibStrnlen(line + used, sizeof(line) - (size_t)used);
+#endif
     if (length < 0)
         return;
     length += used;

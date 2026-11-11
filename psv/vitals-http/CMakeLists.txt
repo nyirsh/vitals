@@ -87,10 +87,18 @@ foreach(line ${export_lines})
     target_link_options(vitals_libhttp PRIVATE "-Wl,--undefined=${function}")
 endforeach()
 # The host redirect list is read through the kernel plugin's system call, from the stub its build
-# generates
-set(VITALS_KERNEL_STUB "${CMAKE_BINARY_DIR}/../vitals-boot/stubs/libvitals_kernel_stub.a")
-if(NOT EXISTS "${VITALS_KERNEL_STUB}")
-    message(FATAL_ERROR "${VITALS_KERNEL_STUB} is missing; build ../vitals-boot first (make does this)")
+# generates; where there's no kernel plugin (Vita3K, ../../vita3k), VITALS_USER_CALLS is the file
+# that makes its calls in the module itself instead
+if(VITALS_USER_CALLS)
+    target_sources(vitals_libhttp PRIVATE ${VITALS_USER_CALLS})
+    # And Vita3K's own differences from the system (common/runtime)
+    target_compile_definitions(vitals_libhttp PRIVATE VITALS_VITA3K=1)
+    set(VITALS_KERNEL_STUB "")
+else()
+    set(VITALS_KERNEL_STUB "${CMAKE_BINARY_DIR}/../vitals-boot/stubs/libvitals_kernel_stub.a")
+    if(NOT EXISTS "${VITALS_KERNEL_STUB}")
+        message(FATAL_ERROR "${VITALS_KERNEL_STUB} is missing; build ../vitals-boot first (make does this)")
+    endif()
 endif()
 # Weak: a process that loads libhttp without libssl does no https, and still loads this one
 set(VITALS_SSL_STUB "${CMAKE_BINARY_DIR}/../vitals-ssl/stubs/libSceLibSsl_stub_weak.a")

@@ -62,10 +62,19 @@ foreach(line ${export_lines})
     target_link_options(vitals_libssl PRIVATE "-Wl,--undefined=${function}")
 endforeach()
 # vitals' certificate store is read through the kernel plugin's system call, from the stub its
-# build generates (no process but the kernel can open ux0:data/vitals/system)
-set(VITALS_KERNEL_STUB "${CMAKE_BINARY_DIR}/../vitals-boot/stubs/libvitals_kernel_stub.a")
-if(NOT EXISTS "${VITALS_KERNEL_STUB}")
-    message(FATAL_ERROR "${VITALS_KERNEL_STUB} is missing; build ../vitals-boot first (make does this)")
+# build generates (no process but the kernel can open ux0:data/vitals/system). Where there's no
+# kernel plugin (Vita3K, ../../vita3k), VITALS_USER_CALLS is the file that makes its calls in the
+# module itself instead
+if(VITALS_USER_CALLS)
+    target_sources(vitals_libssl PRIVATE ${VITALS_USER_CALLS})
+    # And Vita3K's own differences from the system (common/runtime)
+    target_compile_definitions(vitals_libssl PRIVATE VITALS_VITA3K=1)
+    set(VITALS_KERNEL_STUB "")
+else()
+    set(VITALS_KERNEL_STUB "${CMAKE_BINARY_DIR}/../vitals-boot/stubs/libvitals_kernel_stub.a")
+    if(NOT EXISTS "${VITALS_KERNEL_STUB}")
+        message(FATAL_ERROR "${VITALS_KERNEL_STUB} is missing; build ../vitals-boot first (make does this)")
+    endif()
 endif()
 target_link_libraries(vitals_libssl PRIVATE
     ${VITALS_KERNEL_STUB}

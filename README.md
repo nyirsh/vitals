@@ -37,6 +37,13 @@ isn't next to it), puts vitals' libssl and libhttp in place of Sony's in RPCS3's
 keeps Sony's to put back when you uninstall. RPCS3's network must be on (Configuration, Network,
 Network Status: Connected). The DNS rules don't apply in RPCS3: its own IP/Hosts switches do that.
 
+For the Vita3K emulator, the same goes with `windows-vita3k-install.bat`, `macos-vita3k-install.sh`
+and `linux-vita3k-install.sh`. They find Vita3K's folder (the one with `vs0` and `ux0`) from its
+`config.yml`, and put a Vita3K build of vitals' libssl and libhttp in place of Sony's in its `vs0`,
+keeping Sony's. The firmware must be installed in Vita3K, and its modules mode left on Automatic (or,
+in Manual, with libssl and libhttp in the list). The DNS rules don't apply in Vita3K either: they
+need vitals' kernel plugin, which Vita3K doesn't run.
+
 ## Layout
 
 - `psv/`: the Vita's kernel plugin, libssl, libhttp, browser TLS provider and app, built in
@@ -45,8 +52,11 @@ Network Status: Connected). The DNS rules don't apply in RPCS3: its own IP/Hosts
   [vitals-ps3-sdk](https://github.com/nyirsh/vitals-ps3-sdk) Docker image (`make` in `ps3/`).
 - `rpcs3/`: the RPCS3 installers for Windows, macOS and Linux, one file each with the PS3 app's
   modules inside it (`make` in `rpcs3/`, which builds the PS3 app first).
+- `vita3k/`: the Vita's libssl and libhttp built for Vita3K, which runs no kernel plugin (their
+  plugin calls made in the modules, `src/user_calls.c`), and the Vita3K installers that carry them
+  (`make` in `vita3k/`, in VitaSDK's Docker image as `psv/`).
 
-`make` at the top builds both consoles, then the RPCS3 installers. Name one to work on just that console (`make ps3`, `make psv`, `make rpcs3`), and add a command to run it: `make clean` for all of them, `make ps3 clean` or `make psv test` for one. `make art` redraws both apps' art.
+`make` at the top builds both consoles, then the RPCS3 and Vita3K installers. Name one to work on just that console (`make ps3`, `make psv`, `make rpcs3`, `make vita3k`), and add a command to run it: `make clean` for all of them, `make ps3 clean` or `make psv test` for one. `make art` redraws both apps' art.
 
 Both consoles share one version and one changelog, at the root: [VERSION](VERSION), which
 [version.cmake](version.cmake) turns into each build's version numbers, and

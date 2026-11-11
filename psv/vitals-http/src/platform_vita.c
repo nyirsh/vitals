@@ -499,10 +499,28 @@ int vh_transport_aborted(VhTransport *transport)
     return transport->aborted;
 }
 
+#ifdef VITALS_VITA3K
+#include <psp2/io/fcntl.h>
+
+/* Vita3K loads libssl from vs0, where its installer puts vitals-ssl in place of Sony's: vitals' when
+ * the file is a fake-signed SELF (0x00C0 at offset 8), as vitals' builds are and Sony's never are */
+static int vita3k_vitals_module(const char *path)
+{
+    unsigned char header[10];
+    SceUID fd = sceIoOpen(path, SCE_O_RDONLY, 0);
+    if (fd < 0)
+        return 0;
+    int got = sceIoRead(fd, header, sizeof(header));
+    sceIoClose(fd);
+    return got == (int)sizeof(header) && header[0] == 'S' && header[1] == 'C' && header[2] == 'E' && header[8] == 0xC0 &&
+           header[9] == 0x00;
+}
+#endif
+
 /* The process's SceLibSsl, by where it was loaded from: vitals-ssl's place, or Sony's (the kernel
- * plugin keeps Sony's while the Options' tls.off is there). Looked for once, at the first https
- * connection, which needs libssl loaded; until it's found it's taken for Sony's, whose functions
- * vitals-ssl has too, never the other way round */
+ * plugin keeps Sony's while the Options' tls.off is there); in Vita3K, by the file itself. Looked
+ * for once, at the first https connection, which needs libssl loaded; until it's found it's taken
+ * for Sony's, whose functions vitals-ssl has too, never the other way round */
 int vh_platform_vitals_ssl(void)
 {
     static int found;
@@ -520,7 +538,11 @@ int vh_platform_vitals_ssl(void)
             continue;
         /* ux0:data/vitals/system/libssl.suprx, however the device is written */
         info.path[sizeof(info.path) - 1] = '\0';
+#ifdef VITALS_VITA3K
+        found = vita3k_vitals_module(info.path) ? 1 : -1;
+#else
         found = strstr(info.path, "data/vitals/system/libssl.suprx") != NULL ? 1 : -1;
+#endif
         VITALS_LOG("libssl %s: %s", found > 0 ? "vitals-ssl" : "Sony's", info.path);
         return found > 0;
     }
