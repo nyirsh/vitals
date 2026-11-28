@@ -12,16 +12,18 @@
  *   of the default agent ("libhttp/4.9.3-000 (CellOS)" after "PS3Application", or the build's
  *   USER_AGENT). A game that sets its own agent keeps it, as on the Vita.
  *
- * - Upgrades to https, in the same list: "http://host[:port][/prefix] https://host[:port]" lines
- *   (shared/src/host_map.c). A transaction for an http URI whose host and port match one, and
- *   whose path starts with its prefix where a segment ends, goes over TLS to the line's server
- *   (transaction.c's take_uri, so a redirect followed too), while its scheme, host and port stay
- *   the game's view: the URI it reads back and the Host header. Only once the game has set https
- *   up (cellHttpsInit) and while tls.off isn't there: the boot plugin loaded vitals' libssl.
+ * - URL rewrites, in the same list: "scheme://host[:port][/prefix] scheme://host[:port][/path]
+ *   [downgrade]" lines (shared/src/host_map.c). A transaction whose scheme, host and port match one,
+ *   and whose path starts with its prefix where a segment ends, goes to the line's scheme, host and
+ *   port, its path with the line's in place of the prefix when it gives one (transaction.c's
+ *   take_uri, so a redirect followed too). It's changed in place, as a host redirect's host is: the
+ *   connection, the Host header, the cookies and the URI the game reads back all go by it. From
+ *   http to https only once the game has set https up (cellHttpsInit) and while tls.off isn't
+ *   there: the boot plugin loaded vitals' libssl. From https to http only with "downgrade".
  *
  * Both are read once per cellHttpInit, on first use, into the pool. A missing file changes nothing.
  * While /dev_hdd0/vitals/flags/redirects.off is there, the list isn't read: no host is redirected
- * or upgraded */
+ * and no URL rewritten */
 
 #include "vh.h"
 
@@ -44,8 +46,8 @@
 
 static VitalsHostMap g_map;
 static char *g_names;
-static VitalsUpgradeMap g_upgrades;
-static char *g_upgrade_text;
+static VitalsRewriteMap g_rewrites;
+static char *g_rewrite_text;
 static int g_loaded;
 
 typedef struct ListReader {
@@ -54,11 +56,11 @@ typedef struct ListReader {
 	size_t from[VITALS_HOST_MAP_MAX_RULES], to[VITALS_HOST_MAP_MAX_RULES];
 	size_t from_length[VITALS_HOST_MAP_MAX_RULES], to_length[VITALS_HOST_MAP_MAX_RULES];
 	size_t count;
-	/* The upgrades to https: each one's three texts in upgrade_text, by offset until the reading ends */
-	char *upgrade_text;
-	size_t upgrade_used, upgrade_capacity;
-	VitalsUpgradeRule upgrades[VITALS_UPGRADE_MAX_RULES];
-	size_t upgrade_count;
+	/* The URL rewrites: each one's four texts in rewrite_text, by offset until the reading ends */
+	char *rewrite_text;
+	size_t rewrite_used, rewrite_capacity;
+	VitalsRewriteRule rewrites[VITALS_REWRITE_MAX_RULES];
+	size_t rewrite_count;
 	int failed;
 } ListReader;
 
@@ -101,38 +103,37 @@ static int keep_rule(ListReader *reader, const VitalsHostRule *rule)
 	return 0;
 }
 
-/* Keeps one upgrade while there's room, its texts as offsets for now: 1 when memory ran out */
-static int keep_upgrade(ListReader *reader, const VitalsUpgradeRule *rule)
+/* Keeps one rewrite while there's room, its texts as offsets for now: 1 when memory ran out */
+static int keep_rewrite(ListReader *reader, const VitalsRewriteRule *rule)
 {
-	if (reader->upgrade_count == VITALS_UPGRADE_MAX_RULES)
+	if (reader->rewrite_count == VITALS_REWRITE_MAX_RULES)
 		return 0;
-	size_t from = append(&reader->upgrade_text, &reader->upgrade_used, &reader->upgrade_capacity, rule->from,
-	                     rule->from_length);
-	size_t prefix = from == (size_t)-1 ? from
-	                                   : append(&reader->upgrade_text, &reader->upgrade_used,
-	                                            &reader->upgrade_capacity, rule->prefix, rule->prefix_length);
-	size_t to = prefix == (size_t)-1 ? prefix
-	                                 : append(&reader->upgrade_text, &reader->upgrade_used, &reader->upgrade_capacity,
-	                                          rule->to, rule->to_length);
-	if (to == (size_t)-1)
-		return reader->failed = 1;
-	VitalsUpgradeRule *kept = &reader->upgrades[reader->upgrade_count++];
+	const char *texts[4] = {rule->from, rule->prefix, rule->to, rule->to_path};
+	size_t lengths[4] = {rule->from_length, rule->prefix_length, rule->to_length, rule->to_path_length};
+	size_t at[4];
+	for (int i = 0; i < 4; ++i) {
+		at[i] = append(&reader->rewrite_text, &reader->rewrite_used, &reader->rewrite_capacity, texts[i], lengths[i]);
+		if (at[i] == (size_t)-1)
+			return reader->failed = 1;
+	}
+	VitalsRewriteRule *kept = &reader->rewrites[reader->rewrite_count++];
 	*kept = *rule;
-	kept->from = (const char *)from;
-	kept->prefix = (const char *)prefix;
-	kept->to = (const char *)to;
+	kept->from = (const char *)at[0];
+	kept->prefix = (const char *)at[1];
+	kept->to = (const char *)at[2];
+	kept->to_path = (const char *)at[3];
 	return 0;
 }
 
-/* One line of the list: a host pair, an upgrade, or neither */
+/* One line of the list: a host pair, a URL rewrite, or neither */
 static int keep_line(void *context, const char *line, size_t length)
 {
 	VitalsHostRule pair;
-	VitalsUpgradeRule upgrade;
+	VitalsRewriteRule rewrite;
 	if (vitals_host_map_parse_line(line, length, &pair))
 		return keep_rule(context, &pair);
-	if (vitals_upgrade_parse_line(line, length, &upgrade))
-		return keep_upgrade(context, &upgrade);
+	if (vitals_rewrite_parse_line(line, length, &rewrite))
+		return keep_rewrite(context, &rewrite);
 	return 0;
 }
 
@@ -149,7 +150,7 @@ static void load(void)
 		return;
 	g_loaded = 1;
 	if (vh_platform_stat(VITALS_REDIRECTS_OFF) == 0) {
-		VITALS_LOG("redirects.off is there: no host redirects or upgrades");
+		VITALS_LOG("redirects.off is there: no host redirects or URL rewrites");
 		return;
 	}
 	ListReader *reader = vh_alloc(sizeof(*reader));
@@ -166,7 +167,7 @@ static void load(void)
 		VITALS_LOG("redirect list not read: 0x%08x", (unsigned)result);
 	if (result < 0 || reader->failed) {
 		vh_free(reader->names);
-		vh_free(reader->upgrade_text);
+		vh_free(reader->rewrite_text);
 		vh_free(reader);
 		return;
 	}
@@ -178,19 +179,20 @@ static void load(void)
 		g_names = reader->names;
 	} else
 		vh_free(reader->names);
-	if (reader->upgrade_count > 0) {
-		for (size_t i = 0; i < reader->upgrade_count; ++i) {
-			VitalsUpgradeRule *rule = &g_upgrades.rules[i];
-			*rule = reader->upgrades[i];
-			rule->from = reader->upgrade_text + (size_t)rule->from;
-			rule->prefix = reader->upgrade_text + (size_t)rule->prefix;
-			rule->to = reader->upgrade_text + (size_t)rule->to;
+	if (reader->rewrite_count > 0) {
+		for (size_t i = 0; i < reader->rewrite_count; ++i) {
+			VitalsRewriteRule *rule = &g_rewrites.rules[i];
+			*rule = reader->rewrites[i];
+			rule->from = reader->rewrite_text + (size_t)rule->from;
+			rule->prefix = reader->rewrite_text + (size_t)rule->prefix;
+			rule->to = reader->rewrite_text + (size_t)rule->to;
+			rule->to_path = reader->rewrite_text + (size_t)rule->to_path;
 		}
-		g_upgrades.count = reader->upgrade_count;
-		g_upgrade_text = reader->upgrade_text;
+		g_rewrites.count = reader->rewrite_count;
+		g_rewrite_text = reader->rewrite_text;
 	} else
-		vh_free(reader->upgrade_text);
-	VITALS_LOG("redirects: %u, upgrades: %u", (unsigned)g_map.count, (unsigned)g_upgrades.count);
+		vh_free(reader->rewrite_text);
+	VITALS_LOG("redirects: %u, rewrites: %u", (unsigned)g_map.count, (unsigned)g_rewrites.count);
 	vh_free(reader);
 }
 
@@ -211,47 +213,43 @@ const char *vh_redirect_host(const char *host)
 	return rule->to;
 }
 
-/* An upgrade goes over TLS only when the game set https up (cellHttpsInit, which needs its
- * cellSslInit) and vitals' libssl is the one the boot plugin loaded: not while tls.off is there,
- * as Sony's TLS is too old for most servers that would be upgraded to */
-int vh_upgrade_find(const char *host, unsigned port, const char *path, const char **to, unsigned *to_port)
+/* A rewrite from http to https goes over TLS only when the game set https up (cellHttpsInit, which
+ * needs its cellSslInit) and vitals' libssl is the one the boot plugin loaded: not while tls.off is
+ * there, as Sony's TLS is too old for most servers it would go to */
+const VitalsRewriteRule *vh_rewrite_find(int https, const char *host, unsigned port, const char *path)
 {
 	if (host == NULL)
-		return 0;
+		return NULL;
 	vh_lock();
 	load();
 	size_t path_length = path != NULL ? strlen(path) : 0;
-	const VitalsUpgradeRule *rule = vitals_upgrade_find(&g_upgrades, host, strlen(host), port, path, path_length);
-	int ready = rule != NULL && vh_tls_initialized() && vh_platform_stat(VITALS_TLS_OFF) != 0;
-	if (ready) {
-		*to = rule->to;
-		*to_port = rule->to_port;
-	}
+	const VitalsRewriteRule *rule = vitals_rewrite_find(&g_rewrites, https, host, strlen(host), port, path, path_length);
+	int ready = rule != NULL && (!rule->to_https || https || (vh_tls_initialized() && vh_platform_stat(VITALS_TLS_OFF) != 0));
 	vh_unlock();
-	/* The server's name only, never the path, which can carry a session or a token */
+	/* The servers' names only, never the path, which can carry a session or a token */
 	if (rule != NULL && !ready)
-		VITALS_LOG("upgrade http://%s:%u not made: the game has no https set up, or tls.off is there", host, port);
+		VITALS_LOG("rewrite http://%s:%u not made: the game has no https set up, or tls.off is there", host, port);
 	else if (ready)
-		VITALS_LOG("upgrade http://%s:%u -> https://%s:%u", host, port, *to, *to_port);
-	return ready;
+		VITALS_LOG("rewrite %s://%s:%u -> %s://%s:%u", https ? "https" : "http", host, port,
+		           rule->to_https ? "https" : "http", rule->to, rule->to_port);
+	return ready ? rule : NULL;
 }
 
-size_t vh_upgrade_targets(const char *host, unsigned port, const char **to, unsigned *to_port, size_t max)
+size_t vh_rewrite_targets(int https, const char *host, unsigned port, const VitalsRewriteRule **found, size_t max)
 {
-	size_t found = 0;
+	size_t count = 0;
 	if (host == NULL)
 		return 0;
 	vh_lock();
 	load();
-	for (size_t i = 0; i < g_upgrades.count && found < max; ++i) {
-		const VitalsUpgradeRule *rule = &g_upgrades.rules[i];
-		if (rule->from_port == port && strlen(host) == rule->from_length && vh_equal_nocase(host, rule->from)) {
-			to[found] = rule->to;
-			to_port[found++] = rule->to_port;
-		}
+	for (size_t i = 0; i < g_rewrites.count && count < max; ++i) {
+		const VitalsRewriteRule *rule = &g_rewrites.rules[i];
+		if ((rule->from_https != 0) == (https != 0) && rule->from_port == port && strlen(host) == rule->from_length &&
+		    vh_equal_nocase(host, rule->from))
+			found[count++] = rule;
 	}
 	vh_unlock();
-	return found;
+	return count;
 }
 
 int vh_redirect_is_target(const char *host)
@@ -324,9 +322,9 @@ void vh_redirect_end(void)
 	vh_free(g_names);
 	g_names = NULL;
 	memset(&g_map, 0, sizeof(g_map));
-	vh_free(g_upgrade_text);
-	g_upgrade_text = NULL;
-	memset(&g_upgrades, 0, sizeof(g_upgrades));
+	vh_free(g_rewrite_text);
+	g_rewrite_text = NULL;
+	memset(&g_rewrites, 0, sizeof(g_rewrites));
 	g_loaded = 0;
 	g_agent_loaded = 0;
 }

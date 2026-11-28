@@ -13,8 +13,8 @@
 
 static VitalsHostMap g_map;
 static char *g_names;
-static VitalsUpgradeMap g_upgrades;
-static char *g_upgrade_text;
+static VitalsRewriteMap g_rewrites;
+static char *g_rewrite_text;
 static int g_loaded;
 
 typedef struct ListReader
@@ -24,11 +24,11 @@ typedef struct ListReader
     size_t from[VITALS_HOST_MAP_MAX_RULES], to[VITALS_HOST_MAP_MAX_RULES];
     size_t from_length[VITALS_HOST_MAP_MAX_RULES], to_length[VITALS_HOST_MAP_MAX_RULES];
     size_t count;
-    /* The upgrades to https: each one's three texts in upgrade_text, by offset until the reading ends */
-    char *upgrade_text;
-    size_t upgrade_used, upgrade_capacity;
-    VitalsUpgradeRule upgrades[VITALS_UPGRADE_MAX_RULES];
-    size_t upgrade_count;
+    /* The URL rewrites: each one's four texts in rewrite_text, by offset until the reading ends */
+    char *rewrite_text;
+    size_t rewrite_used, rewrite_capacity;
+    VitalsRewriteRule rewrites[VITALS_REWRITE_MAX_RULES];
+    size_t rewrite_count;
     int failed;
 } ListReader;
 
@@ -71,38 +71,37 @@ static int keep_rule(ListReader *reader, const VitalsHostRule *rule)
     return 0;
 }
 
-/* Keeps one upgrade while there's room, its texts as offsets for now: 1 when memory ran out */
-static int keep_upgrade(ListReader *reader, const VitalsUpgradeRule *rule)
+/* Keeps one rewrite while there's room, its texts as offsets for now: 1 when memory ran out */
+static int keep_rewrite(ListReader *reader, const VitalsRewriteRule *rule)
 {
-    if (reader->upgrade_count == VITALS_UPGRADE_MAX_RULES)
+    if (reader->rewrite_count == VITALS_REWRITE_MAX_RULES)
         return 0;
-    size_t from = append(&reader->upgrade_text, &reader->upgrade_used, &reader->upgrade_capacity, rule->from,
-                         rule->from_length);
-    size_t prefix = from == (size_t)-1 ? from
-                                       : append(&reader->upgrade_text, &reader->upgrade_used,
-                                                &reader->upgrade_capacity, rule->prefix, rule->prefix_length);
-    size_t to = prefix == (size_t)-1 ? prefix
-                                     : append(&reader->upgrade_text, &reader->upgrade_used,
-                                              &reader->upgrade_capacity, rule->to, rule->to_length);
-    if (to == (size_t)-1)
-        return reader->failed = 1;
-    VitalsUpgradeRule *kept = &reader->upgrades[reader->upgrade_count++];
+    const char *texts[4] = {rule->from, rule->prefix, rule->to, rule->to_path};
+    size_t lengths[4] = {rule->from_length, rule->prefix_length, rule->to_length, rule->to_path_length};
+    size_t at[4];
+    for (int i = 0; i < 4; ++i) {
+        at[i] = append(&reader->rewrite_text, &reader->rewrite_used, &reader->rewrite_capacity, texts[i], lengths[i]);
+        if (at[i] == (size_t)-1)
+            return reader->failed = 1;
+    }
+    VitalsRewriteRule *kept = &reader->rewrites[reader->rewrite_count++];
     *kept = *rule;
-    kept->from = (const char *)from;
-    kept->prefix = (const char *)prefix;
-    kept->to = (const char *)to;
+    kept->from = (const char *)at[0];
+    kept->prefix = (const char *)at[1];
+    kept->to = (const char *)at[2];
+    kept->to_path = (const char *)at[3];
     return 0;
 }
 
-/* One line of the list: a host pair, an upgrade, or neither */
+/* One line of the list: a host pair, a URL rewrite, or neither */
 static int keep_line(void *context, const char *line, size_t length)
 {
     VitalsHostRule pair;
-    VitalsUpgradeRule upgrade;
+    VitalsRewriteRule rewrite;
     if (vitals_host_map_parse_line(line, length, &pair))
         return keep_rule(context, &pair);
-    if (vitals_upgrade_parse_line(line, length, &upgrade))
-        return keep_upgrade(context, &upgrade);
+    if (vitals_rewrite_parse_line(line, length, &rewrite))
+        return keep_rewrite(context, &rewrite);
     return 0;
 }
 
@@ -127,7 +126,7 @@ static void load(void)
         VITALS_LOG("redirect list not read: rc=%08X", (unsigned int)result);
     if (result < 0 || reader->failed) {
         vh_platform_free(reader->names);
-        vh_platform_free(reader->upgrade_text);
+        vh_platform_free(reader->rewrite_text);
         vh_platform_free(reader);
         return;
     }
@@ -139,19 +138,20 @@ static void load(void)
         g_names = reader->names;
     } else
         vh_platform_free(reader->names);
-    if (reader->upgrade_count > 0) {
-        for (size_t i = 0; i < reader->upgrade_count; ++i) {
-            VitalsUpgradeRule *rule = &g_upgrades.rules[i];
-            *rule = reader->upgrades[i];
-            rule->from = reader->upgrade_text + (size_t)rule->from;
-            rule->prefix = reader->upgrade_text + (size_t)rule->prefix;
-            rule->to = reader->upgrade_text + (size_t)rule->to;
+    if (reader->rewrite_count > 0) {
+        for (size_t i = 0; i < reader->rewrite_count; ++i) {
+            VitalsRewriteRule *rule = &g_rewrites.rules[i];
+            *rule = reader->rewrites[i];
+            rule->from = reader->rewrite_text + (size_t)rule->from;
+            rule->prefix = reader->rewrite_text + (size_t)rule->prefix;
+            rule->to = reader->rewrite_text + (size_t)rule->to;
+            rule->to_path = reader->rewrite_text + (size_t)rule->to_path;
         }
-        g_upgrades.count = reader->upgrade_count;
-        g_upgrade_text = reader->upgrade_text;
+        g_rewrites.count = reader->rewrite_count;
+        g_rewrite_text = reader->rewrite_text;
     } else
-        vh_platform_free(reader->upgrade_text);
-    VITALS_LOG("redirects loaded=%u upgrades=%u", (unsigned int)g_map.count, (unsigned int)g_upgrades.count);
+        vh_platform_free(reader->rewrite_text);
+    VITALS_LOG("redirects loaded=%u rewrites=%u", (unsigned int)g_map.count, (unsigned int)g_rewrites.count);
     vh_platform_free(reader);
 }
 
@@ -160,9 +160,9 @@ void vh_redirect_clear(void)
     vh_platform_free(g_names);
     g_names = NULL;
     memset(&g_map, 0, sizeof(g_map));
-    vh_platform_free(g_upgrade_text);
-    g_upgrade_text = NULL;
-    memset(&g_upgrades, 0, sizeof(g_upgrades));
+    vh_platform_free(g_rewrite_text);
+    g_rewrite_text = NULL;
+    memset(&g_rewrites, 0, sizeof(g_rewrites));
     g_loaded = 0;
 }
 
@@ -218,25 +218,22 @@ const char *vh_redirect_from(const char *host, size_t length)
     return rule != NULL ? rule->from : NULL;
 }
 
-int vh_upgrade_find(const char *host, size_t host_length, unsigned short port, const char *path,
-                    size_t path_length, const char **to, unsigned short *to_port, const char **from)
+const VitalsRewriteRule *vh_rewrite_find(int https, const char *host, size_t host_length, unsigned short port,
+                                         const char *path, size_t path_length)
 {
     if (host == NULL)
-        return 0;
+        return NULL;
     load();
-    const VitalsUpgradeRule *rule = vitals_upgrade_find(&g_upgrades, host, host_length, port, path, path_length);
+    const VitalsRewriteRule *rule = vitals_rewrite_find(&g_rewrites, https, host, host_length, port, path, path_length);
     if (rule == NULL)
-        return 0;
-    /* The server's name only, never the path, which can carry a session or a token */
-    if (!vh_tls_upgrade_ready()) {
-        VITALS_LOG("upgrade http://%.*s:%u not made: the app has no TLS set up, or it isn't vitals'", (int)host_length,
+        return NULL;
+    /* The servers' names only, never the path, which can carry a session or a token */
+    if (rule->to_https && !https && !vh_tls_upgrade_ready()) {
+        VITALS_LOG("rewrite http://%.*s:%u not made: the app has no TLS set up, or it isn't vitals'", (int)host_length,
                    host, (unsigned int)port);
-        return 0;
+        return NULL;
     }
-    VITALS_LOG("upgrade http://%.*s:%u -> https://%s:%u", (int)host_length, host, (unsigned int)port, rule->to,
-               rule->to_port);
-    *to = rule->to;
-    *to_port = (unsigned short)rule->to_port;
-    *from = rule->from;
-    return 1;
+    VITALS_LOG("rewrite %s://%.*s:%u -> %s://%s:%u", https ? "https" : "http", (int)host_length, host,
+               (unsigned int)port, rule->to_https ? "https" : "http", rule->to, rule->to_port);
+    return rule;
 }

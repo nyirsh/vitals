@@ -184,17 +184,16 @@ int cellHttpClientCloseConnections(CellHttpClientId id, const CellHttpUri *uri)
 		return 0;
 	const char *host = vh_redirect_host(uri->hostname);
 	unsigned port = uri->port != 0 ? uri->port : uri->scheme != NULL && vh_equal_nocase(uri->scheme, "https") ? 443 : 80;
-	/* And those the list's upgrades to https opened for an http URI's host, whichever path */
-	const char *upgraded[VITALS_UPGRADE_MAX_RULES];
-	unsigned upgraded_port[VITALS_UPGRADE_MAX_RULES];
-	int http = uri->scheme == NULL || vh_equal_nocase(uri->scheme, "http");
-	size_t upgrades = http ? vh_upgrade_targets(uri->hostname, port, upgraded, upgraded_port, VITALS_UPGRADE_MAX_RULES) : 0;
+	/* And those the list's URL rewrites opened for this host, whichever path */
+	const VitalsRewriteRule *rewrites[VITALS_REWRITE_MAX_RULES];
+	int https = uri->scheme != NULL && vh_equal_nocase(uri->scheme, "https");
+	size_t count = vh_rewrite_targets(https, uri->hostname, port, rewrites, VITALS_REWRITE_MAX_RULES);
 	vh_lock();
 	for (VhIdle **at = &client->idle; *at != NULL;) {
 		VhIdle *idle = *at;
 		int closing = idle->port == port && vh_equal_nocase(idle->host, host);
-		for (size_t i = 0; i < upgrades && !closing; ++i)
-			closing = idle->port == upgraded_port[i] && vh_equal_nocase(idle->host, upgraded[i]);
+		for (size_t i = 0; i < count && !closing; ++i)
+			closing = idle->port == rewrites[i]->to_port && vh_equal_nocase(idle->host, rewrites[i]->to);
 		if (closing) {
 			*at = idle->next;
 			vh_connection_closed(client, NULL, idle->fd, idle->ssl);

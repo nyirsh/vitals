@@ -1,8 +1,10 @@
 # vitals host redirects
 # One "old-host new-host" pair per line
-# An "http://host[/path] https://host" line sends that host's plain HTTP requests (only those
-# under the path, when one is given) over HTTPS instead, to the second host; only for games that
-# already use HTTPS, and while vitals' TLS is on
+# A "scheme://host[:port][/path] scheme://host[:port][/path]" line rewrites whole URLs: requests
+# under the first go to the second, its path in place of the first's when it gives one. To https
+# from http only in games that already use HTTPS and while vitals' TLS is on; from https to http
+# only with "downgrade" at the end of the line
+#   http://api.game.example/v1    https://api.game.example
 # Changes apply the next time an app or game starts
 
 native.np.ac.playstation.net native-vita.np.ac.playstation.net

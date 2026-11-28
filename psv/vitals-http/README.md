@@ -98,19 +98,19 @@ kernel plugin's `vitals_redirects_read`, which means building it needs `../vital
 first. It is read once per `sceHttpInit`, on the first connection or request, and kept in the
 pool until `sceHttpTerm`. With `DEBUG=1`, the number of rules and each rewrite are logged.
 
-The same file's `http://host[:port][/prefix] https://host[:port]` lines are upgrades to https
-(shared `host_map.c`, `vitals_upgrade_parse_line` and `vitals_upgrade_find`; the list is read line by
-line, `vitals_redirect_list_read_lines`). An http request whose host and port match one, and whose
-path starts with its prefix where a segment ends, goes over TLS to the line's server instead; the
-longest prefix wins. It's matched on the URL as the app wrote it, before any host redirect: in
-`sceHttpCreateRequestWithURL` and its kin by the URL, in `sceHttpCreateRequest` by the connection's
-server as the app named it (`VhConnection.origin_host`), and in a redirect libhttp follows by the
-Location, which also goes through the host redirects there now. The request keeps the app's view
-(`VhRequest.upgraded`, `origin_host`, `origin_port`): its cookies, and a relative Location, which
-then resolves on the http URL and is upgraded again. Both are pointers to the rule's text, so the
-request objects stay small. An upgrade is only made while the app has set libssl up
-(`sceSslInit`) and it's vitals-ssl (`vh_tls_upgrade_ready`); otherwise the request goes out as
-written. `vitalsHttpGetUrl` gives the https URL it goes to.
+The same file's `scheme://host[:port][/prefix] scheme://host[:port][/path] [downgrade]` lines are
+URL rewrites (shared `host_map.c`: `vitals_rewrite_parse_line`, `vitals_rewrite_find`,
+`vitals_rewrite_path`; the list is read line by line, `vitals_redirect_list_read_lines`). A request
+whose scheme, host and port match one, and whose path starts with its prefix where a segment ends,
+goes to the line's scheme, host and port, its path with the line's in place of the prefix when it
+gives one; the longest prefix wins. It's matched on the URL as the app wrote it, before any host
+redirect: in `sceHttpCreateRequestWithURL` and its kin by the URL, in `sceHttpCreateRequest` by the
+connection's server as the app named it (`VhConnection.origin_host`, a pointer to the host pair's
+name when one redirected it), and in a redirect libhttp follows by the Location, which also goes
+through the host redirects there now. The request is changed in place, as a host redirect changes
+its host, so its request line, Host header, cookies and a relative Location all go by where it goes.
+From http to https only while the app has set libssl up (`sceSslInit`) and it's vitals-ssl
+(`vh_tls_upgrade_ready`); otherwise the rule is skipped. `vitalsHttpGetUrl` gives the URL it goes to.
 
 `vitalsHttpGetUrl(reqId, url, size, &required)`, vitals-http's own export (library `VitalsHttp`,
 [include/vitals_http.h](include/vitals_http.h)), gives the URL a request goes to with the redirect

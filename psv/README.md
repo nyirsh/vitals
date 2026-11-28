@@ -92,19 +92,23 @@ The app's **Test connections** requests each old host as a game would, and passe
 
 For now, only up to a maximum of 32 hosts can be redirected (trying to be cautious with memory usage and performance), maybe one day after more careful testing the restriction will be lifted. Malformed host names are also ignored.
 
-### Upgrades to HTTPS
+### Rewriting URLs
 
-The same file can move a game's plain HTTP requests to HTTPS, for a whole host or only some of its paths:
+The same file can rewrite whole URLs, when a host alone isn't enough: a server that moved to another port or path, or plain HTTP that should go over HTTPS. One line per rule, the first URL as the game asks for it and the second where it should go:
 
 ```
-# http://host[:port][/path]          https://host[:port]
-http://api.game.example/v1           https://api.game.example
-http://cdn.game.example              https://cdn.example.net
+# scheme://host[:port][/path]                                  scheme://host[:port][/path]
+http://lbp2ps3.online.scea.com:10060/LITTLEBIGPLANETPS3_XML    http://lbp.lbpbonsai.com/lbp
+http://api.game.example/v1                                     https://api.game.example
+https://old.game.example:10061                                 http://new.game.example  downgrade
 ```
 
-A request to `http://api.game.example/v1/...` (the path where a segment ends: `/v1`, `/v1/x` or `/v1?x`, not `/v10`) then goes over TLS to the second host, on port 443 unless the line gives one, with its path and query kept and the certificate checked against that host. The first host's port is 80 unless given. A request without a matching line, and every other host, is left as it is. Up to 32 such lines are read, next to the host pairs.
+- A request matches when its scheme, host and port are the first URL's (the port is the scheme's own, 80 or 443, unless the line gives one) and its path starts with the first URL's path where a path segment ends: `/v1` matches `/v1`, `/v1/x` and `/v1?x`, not `/v10`. Without a path, every path of that host matches. The longest match wins.
+- It then goes to the second URL's scheme, host and port (again the scheme's own unless given). When the second URL has a path, it takes the place of the matched part: the first line sends `.../LITTLEBIGPLANETPS3_XML/login` to `http://lbp.lbpbonsai.com/lbp/login`. Without one, the path is kept as it is. The query is always kept, and the certificate, for https, is checked against the new host.
+- Going from http to https only works in games that already use HTTPS themselves (they have set up Sony's TLS library, which it needs), and only while **TLS** is **On**, as Sony's TLS is too old for most servers worth going to. Otherwise that rule is skipped and the request goes out as written.
+- Going from https to http sends what the game meant to protect (a sign-in ticket, say) unencrypted, so the line has to say `downgrade` at its end; without it the line is ignored.
 
-It only applies to games that already use HTTPS themselves (they have set up Sony's TLS library, which an upgrade needs), and only while **TLS** is **On**, as Sony's TLS is too old for most servers worth upgrading to; otherwise the request is sent as plain HTTP, as written. With HTTP on **Redirects off**, the file isn't read, so nothing is upgraded either. Redirects a game follows are upgraded too. Only requests made through Sony's HTTP library can be upgraded: a game's own network code, or an HTTP library built into it, is out of reach.
+Rules apply before the host pairs above, and to the redirects a game follows too; a relative redirect from a rewritten request resolves against where it went. Up to 32 such lines are read. With HTTP on **Redirects off** the file isn't read, so nothing is rewritten. Only requests made through Sony's HTTP library can be rewritten: a game's own network code, or an HTTP library built into it, is out of reach.
 
 ## DNS rules
 

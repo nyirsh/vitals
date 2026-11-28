@@ -5,6 +5,7 @@
  * <cell/http.h>); what each function does is checked against Sony's libhttp running in RPCS3 with
  * the probe (tests/http-probe) */
 
+#include "vitals/host_map.h"
 #include <stddef.h>
 #include <stdint.h>
 
@@ -150,10 +151,7 @@ typedef struct VhTransaction {
 	VhHeaders request;
 	int64_t content_length; /* -1 without one */
 	int fd;
-	int https;  /* it goes over TLS: the scheme is https, or an upgrade in the list made it so */
-	/* The port it connects to when an upgrade sends it elsewhere than port, else 0: the game's
-	 * scheme, host and port stay what the Host header and the URI it reads back are made of */
-	unsigned upgrade_port;
+	int https;  /* the scheme is https */
 	void *ssl;  /* libssl's connection on fd */
 	/* The SSL getters' answers, from the connection's handshake (tls.c) */
 	int has_ssl;
@@ -336,13 +334,13 @@ int vh_cookie_header(VhTransaction *t, char **value);
 const char *vh_redirect_host(const char *host);
 /* Whether host is one the list sends others to */
 int vh_redirect_is_target(const char *host);
-/* The list's upgrade to https for an http request to host and port for path (its query included):
- * 1 with the host and port to go to over TLS (*to valid until cellHttpEnd), 0 when the list has none
- * or TLS can't carry it (the game set no https up, or tls.off is there); takes the lock */
-int vh_upgrade_find(const char *host, unsigned port, const char *path, const char **to, unsigned *to_port);
-/* Where the list's upgrades send http requests to host and port, any path: up to max servers, valid
+/* The list's URL rewrite for a request with that scheme to host and port for path (its query
+ * included), valid until cellHttpEnd, or NULL when it has none, or when it goes to https from http
+ * and TLS can't carry it (the game set no https up, or tls.off is there); takes the lock */
+const VitalsRewriteRule *vh_rewrite_find(int https, const char *host, unsigned port, const char *path);
+/* The list's rewrites for requests with that scheme to host and port, any path: up to max, valid
  * until cellHttpEnd; takes the lock */
-size_t vh_upgrade_targets(const char *host, unsigned port, const char **to, unsigned *to_port, size_t max);
+size_t vh_rewrite_targets(int https, const char *host, unsigned port, const VitalsRewriteRule **found, size_t max);
 /* The default User-Agent, with useragent.txt's line in place of the library's part */
 const char *vh_default_user_agent(void);
 void vh_redirect_end(void);

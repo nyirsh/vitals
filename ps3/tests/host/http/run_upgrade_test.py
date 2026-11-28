@@ -1,4 +1,4 @@
-"""Runs test_upgrade.c (vitals_http_upgrade_tests): makes the certificates with openssl, starts the
+"""Runs test_upgrade.c (vitals_http_upgrade_tests, the URL rewrites): makes the certificates with openssl, starts the
 Vita's libhttp test server (psv/vitals-http/tests/server.py: HTTP on a port, HTTPS on the next),
 writes /dev_hdd0/vitals/redirects.txt with the upgrades it tests in a directory standing for
 /dev_hdd0, and runs the test with the port, the server's certificate as the game's CA list, and that
@@ -63,7 +63,10 @@ def main():
         (hdd / "vitals" / "redirects.txt").write_text(
             "# test_upgrade.c's\n"
             f"http://upgrade.vitals.test:{port} https://127.0.0.1:{port + 1}\n"
-            f"http://127.0.0.1:{port}/only-this https://127.0.0.1:{port + 1}/\n")
+            f"http://127.0.0.1:{port}/only-this https://127.0.0.1:{port + 1}\n"
+            f"http://rewrite.vitals.test:{port}/old http://127.0.0.1:{port}/\n"
+            f"http://rewrite.vitals.test:{port}/secure https://127.0.0.1:{port + 1}/\n"
+            f"https://down.vitals.test:{port + 1} http://127.0.0.1:{port} downgrade\n")
         try:
             time.sleep(0.1)
             environment = {"VITALS_PROBE_HDD": str(hdd), "VITALS_UPGRADE_PORT": str(port),

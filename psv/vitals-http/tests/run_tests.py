@@ -69,11 +69,14 @@ def main():
             server.wait()
         else:
             raise RuntimeError("the test server didn't start")
-        # Upgrades to https, which need the ports: a host that doesn't exist, all of it, and one path
-        # of this machine's plain server, both to its HTTPS port
+        # URL rewrites, which need the ports: upgrades to https (a host that doesn't exist, all of it,
+        # and one path of this machine's plain server), paths moved, and a downgrade
         with open(directory / "redirects.txt", "a") as redirects:
             redirects.write(f"http://upgrade.vitals.test:{port} https://127.0.0.1:{port + 1}\n"
-                            f"http://127.0.0.1:{port}/only-this https://127.0.0.1:{port + 1}/\n")
+                            f"http://127.0.0.1:{port}/only-this https://127.0.0.1:{port + 1}\n"
+                            f"http://rewrite.vitals.test:{port}/old http://127.0.0.1:{port}/\n"
+                            f"http://rewrite.vitals.test:{port}/secure https://127.0.0.1:{port + 1}/\n"
+                            f"https://down.vitals.test:{port + 1} http://127.0.0.1:{port} downgrade\n")
         try:
             time.sleep(0.1)
             return subprocess.run([binary, str(port), str(directory / "server.pem"),

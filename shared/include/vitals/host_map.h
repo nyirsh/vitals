@@ -41,38 +41,51 @@ const VitalsHostRule *vitals_host_map_find(const VitalsHostMap *map, const char 
 int vitals_host_map_rewrite_url(const VitalsHostMap *map, const char *url, char *output, size_t capacity,
     size_t *needed);
 
-/* Upgrades to https, in the same list: "http://host[:port][/prefix] https://host[:port]" sends the
- * http requests for that host and port (80 unless given) whose path starts with the prefix, where a
- * path segment ends, over TLS to the second host and port (443 unless given), the path and query
- * kept. A prefix of "/", or none, takes every path. Lines that aren't exactly that are skipped by
- * these, as the host pairs above skip these lines */
-#define VITALS_UPGRADE_MAX_RULES 32u
-#define VITALS_UPGRADE_MAX_PREFIX 255u
+/* URL rewrites, in the same list: "scheme://host[:port][/prefix] scheme://host[:port][/path]
+ * [downgrade]", the schemes http or https. A request whose scheme, host and port (the scheme's own
+ * unless given) match the first, and whose path starts with its prefix where a path segment ends,
+ * goes to the second: its scheme, host and port (that scheme's own unless given), and its path in
+ * place of the prefix when it gives one, else the request's path as it is; the query is kept. A
+ * prefix of "/", or none, takes every path. From https to http only with "downgrade" after them,
+ * as the request then crosses the network unencrypted. Lines that aren't exactly that are skipped
+ * by these, as the host pairs above skip these lines */
+#define VITALS_REWRITE_MAX_RULES 32u
+#define VITALS_REWRITE_MAX_PATH 255u
 
-typedef struct VitalsUpgradeRule {
+typedef struct VitalsRewriteRule {
+    int from_https;
     const char *from;
     size_t from_length;
     unsigned int from_port;
-    /* Without its leading part up to the host: "/v1", or empty for every path */
+    /* The path from the first '/' on: "/v1", or empty for every path */
     const char *prefix;
     size_t prefix_length;
+    int to_https;
     const char *to;
     size_t to_length;
     unsigned int to_port;
-} VitalsUpgradeRule;
+    /* Whether the target gives a path, which then takes the prefix's place (it may be "/") */
+    int to_has_path;
+    const char *to_path;
+    size_t to_path_length;
+} VitalsRewriteRule;
 
-typedef struct VitalsUpgradeMap {
-    VitalsUpgradeRule rules[VITALS_UPGRADE_MAX_RULES];
+typedef struct VitalsRewriteMap {
+    VitalsRewriteRule rules[VITALS_REWRITE_MAX_RULES];
     size_t count;
-} VitalsUpgradeMap;
+} VitalsRewriteMap;
 
 /* Finds the rule on one line (without its newline): 1 with rule pointing inside line (nothing
  * NUL-terminated), 0 for any other line */
-int vitals_upgrade_parse_line(const char *line, size_t length, VitalsUpgradeRule *rule);
-/* The rule for an http request to host (compared without case) on port for path (with its query,
- * or empty for "/"): the longest prefix that matches, or NULL */
-const VitalsUpgradeRule *vitals_upgrade_find(const VitalsUpgradeMap *map, const char *host, size_t host_length,
-    unsigned int port, const char *path, size_t path_length);
+int vitals_rewrite_parse_line(const char *line, size_t length, VitalsRewriteRule *rule);
+/* The rule for a request with that scheme to host (compared without case) and port, for path (with
+ * its query, or empty for "/"): the longest prefix that matches, or NULL */
+const VitalsRewriteRule *vitals_rewrite_find(const VitalsRewriteMap *map, int https, const char *host,
+    size_t host_length, unsigned int port, const char *path, size_t path_length);
+/* path as rule sends it, NUL-terminated into out (capacity bytes): its length, or -1 when out is too
+ * small. path must be one rule matched */
+long vitals_rewrite_path(const VitalsRewriteRule *rule, const char *path, size_t path_length, char *out,
+    size_t capacity);
 
 #ifdef __cplusplus
 }

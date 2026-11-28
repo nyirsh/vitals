@@ -1463,15 +1463,15 @@ static int went_over_tls(int request)
     return vitalsHttpGetCipher(request, cipher, sizeof(cipher)) == 0 && cipher[0] != '\0';
 }
 
-/* Upgrades to https in redirects.txt (run_tests.py): an http request for upgrade.vitals.test, or
- * for /only-this on this machine's plain server, goes over TLS to its HTTPS port. A relative
- * Location resolves on the app's http URL, so it's upgraded again */
-static void test_upgrades(int template_)
+/* URL rewrites in redirects.txt (run_tests.py): an http request for upgrade.vitals.test, or for
+ * /only-this on this machine's plain server, goes over TLS to its HTTPS port; rewrite.vitals.test's
+ * /old and /secure move to this machine's paths, and down.vitals.test's https comes down to plain HTTP */
+static void test_rewrites(int template_)
 {
     char body[64], plain[64], reached[160], expected[160];
     unsigned int required = 0;
     int status, request;
-    printf("upgrades to https\n");
+    printf("URL rewrites\n");
     snprintf(plain, sizeof(plain), "http://upgrade.vitals.test:%d", g_port);
     /* vitalsHttpGetUrl: where it went, the upgrade applied */
     snprintf(expected, sizeof(expected), "https://127.0.0.1:%d/hello", g_port + 1);
@@ -1488,6 +1488,13 @@ static void test_upgrades(int template_)
                         &request);
         CHECK(got >= 0 && status == 404 && !went_over_tls(request));
         sceHttpDeleteRequest(request);
+        sceHttpDeleteConnection(connection);
+        /* A rewrite that stays on plain HTTP needs no TLS: it's made all the same */
+        char moved[64];
+        snprintf(moved, sizeof(moved), "http://rewrite.vitals.test:%d", g_port);
+        connection = sceHttpCreateConnectionWithURL(template_, moved, 1);
+        CHECK_EQ(fetch(connection, SCE_HTTP_METHOD_GET, url(moved, "/old/hello"), NULL, &status, body, sizeof(body), NULL),
+                 11);
         sceHttpDeleteConnection(connection);
         return;
     }
@@ -1548,6 +1555,50 @@ static void test_upgrades(int template_)
     CHECK(strcmp(body, "hello world") == 0 && went_over_tls(request));
     CHECK_EQ(vitalsHttpGetUrl(request, reached, sizeof(reached), &required), 0);
     CHECK(strcmp(reached, expected) == 0);
+    sceHttpDeleteRequest(request);
+    sceHttpDeleteConnection(connection);
+
+    /* A path moved on the same scheme: the prefix replaced, by URL and on a connection made by name */
+    char moved[64], secure[64];
+    snprintf(moved, sizeof(moved), "http://rewrite.vitals.test:%d", g_port);
+    snprintf(expected, sizeof(expected), "http://127.0.0.1:%d/hello", g_port);
+    connection = sceHttpCreateConnectionWithURL(template_, moved, 1);
+    CHECK_EQ(fetch(connection, SCE_HTTP_METHOD_GET, url(moved, "/old/hello"), NULL, &status, body, sizeof(body), &request), 11);
+    CHECK(strcmp(body, "hello world") == 0 && !went_over_tls(request));
+    CHECK_EQ(vitalsHttpGetUrl(request, reached, sizeof(reached), &required), 0);
+    CHECK(strcmp(reached, expected) == 0);
+    sceHttpDeleteRequest(request);
+    /* A relative redirect resolves on where the request went: /redirect's "/hello" */
+    CHECK_EQ(fetch(connection, SCE_HTTP_METHOD_GET, url(moved, "/old/redirect"), NULL, &status, body, sizeof(body), &request),
+             11);
+    CHECK(strcmp(body, "hello world") == 0);
+    CHECK_EQ(vitalsHttpGetUrl(request, reached, sizeof(reached), &required), 0);
+    CHECK(strcmp(reached, expected) == 0);
+    sceHttpDeleteRequest(request);
+    sceHttpDeleteConnection(connection);
+    connection = sceHttpCreateConnection(template_, "rewrite.vitals.test", "http", (unsigned short)g_port, 1);
+    request = sceHttpCreateRequest(connection, SCE_HTTP_METHOD_GET, "/old/hello", 0);
+    CHECK(request > 0);
+    CHECK_EQ(sceHttpSendRequest(request, NULL, 0), 0);
+    CHECK_EQ(read_all(request, body, sizeof(body) - 1, 64), 11);
+    sceHttpDeleteConnection(connection);
+
+    /* A path moved to another scheme: over TLS on the HTTPS port */
+    connection = sceHttpCreateConnectionWithURL(template_, moved, 1);
+    CHECK_EQ(fetch(connection, SCE_HTTP_METHOD_GET, url(moved, "/secure/hello"), NULL, &status, body, sizeof(body), &request),
+             11);
+    CHECK(strcmp(body, "hello world") == 0 && went_over_tls(request));
+    snprintf(expected, sizeof(expected), "https://127.0.0.1:%d/hello", g_port + 1);
+    CHECK_EQ(vitalsHttpGetUrl(request, reached, sizeof(reached), &required), 0);
+    CHECK(strcmp(reached, expected) == 0);
+    sceHttpDeleteRequest(request);
+    sceHttpDeleteConnection(connection);
+
+    /* A downgrade the list asks for: an https URL sent as plain HTTP */
+    snprintf(secure, sizeof(secure), "https://down.vitals.test:%d", g_port + 1);
+    connection = sceHttpCreateConnectionWithURL(template_, secure, 1);
+    CHECK_EQ(fetch(connection, SCE_HTTP_METHOD_GET, url(secure, "/hello"), NULL, &status, body, sizeof(body), &request), 11);
+    CHECK(strcmp(body, "hello world") == 0 && !went_over_tls(request));
     sceHttpDeleteRequest(request);
     sceHttpDeleteConnection(connection);
 
@@ -1851,7 +1902,7 @@ int main(int argc, char **argv)
     test_console_profile(template_);
     test_cert_check();
     test_host_redirects(template_);
-    test_upgrades(template_);
+    test_rewrites(template_);
 
     /* Everything deleted, nothing left in the pool (the host redirect list is outside it) */
     CHECK_EQ(sceHttpDeleteTemplate(template_), 0);

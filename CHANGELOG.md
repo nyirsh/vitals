@@ -2,7 +2,7 @@
 
 ## 2.2
 
-- (Vita, PS3) redirects.txt can move a game's plain HTTP requests to HTTPS, for a whole host or only some of its paths, in games that already use HTTPS
+- (Vita, PS3) redirects.txt can rewrite whole URLs: scheme, host, port and path, for a whole host or only some of its paths. Moving plain HTTP to HTTPS works in games that already use HTTPS
 - (Vita3K) Installers for Windows, macOS and Linux
 
 ## 2.1

@@ -191,16 +191,20 @@ int vitals_host_map_rewrite_url(const VitalsHostMap *map, const char *url, char 
     return 1;
 }
 
-/* ---- upgrades to https ---- */
+/* ---- URL rewrites ---- */
 
-/* "scheme://" at the start of word, compared without case: what follows it, or NULL */
-static const char *after_scheme(const char *word, size_t length, const char *scheme) {
-    size_t index = 0;
+/* "http://" or "https://" at the start of word, compared without case: what follows it, or NULL,
+ * with *https. No table of names: the PS3's DNS kernel plugin links this file, and its image must
+ * need no relocating wherever it's loaded */
+static const char *after_scheme(const char *word, size_t length, int *https) {
+    size_t index = 4;
 
-    while (scheme[index] != '\0') {
-        if (index >= length || lower(word[index]) != scheme[index]) {
-            return NULL;
-        }
+    if (length < 7 || lower(word[0]) != 'h' || lower(word[1]) != 't' || lower(word[2]) != 't' ||
+        lower(word[3]) != 'p') {
+        return NULL;
+    }
+    *https = lower(word[4]) == 's';
+    if (*https) {
         ++index;
     }
     if (length - index < 3 || word[index] != ':' || word[index + 1] != '/' || word[index + 2] != '/') {
@@ -239,9 +243,46 @@ static int host_port(const char *at, const char *end, const char **host, size_t 
     return 1;
 }
 
-int vitals_upgrade_parse_line(const char *line, size_t length, VitalsUpgradeRule *rule) {
-    const char *words[2], *rest, *from_end, *to_end, *start;
-    size_t lengths[2];
+/* A path from rest to end: printable, not too long */
+static int valid_path(const char *rest, const char *end) {
+    if ((size_t)(end - rest) > VITALS_REWRITE_MAX_PATH) {
+        return 0;
+    }
+    for (const char *c = rest; c < end; ++c) {
+        if ((unsigned char)*c <= 0x20 || (unsigned char)*c >= 0x7f) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/* Splits one line into up to three whitespace-separated words: how many (4 for more) */
+static size_t split_three(const char *line, size_t length, const char *words[3], size_t lengths[3]) {
+    size_t count = 0, index = 0;
+
+    while (index < length) {
+        while (index < length && is_space(line[index])) {
+            ++index;
+        }
+        if (index == length) {
+            break;
+        }
+        if (count == 3) {
+            return 4;
+        }
+        words[count] = line + index;
+        while (index < length && !is_space(line[index])) {
+            ++index;
+        }
+        lengths[count] = (size_t)(line + index - words[count]);
+        ++count;
+    }
+    return count;
+}
+
+int vitals_rewrite_parse_line(const char *line, size_t length, VitalsRewriteRule *rule) {
+    const char *words[3], *rest, *from_end, *to_end, *start;
+    size_t lengths[3], count;
 
     if (line == NULL || rule == NULL) {
         return 0;
@@ -252,49 +293,59 @@ int vitals_upgrade_parse_line(const char *line, size_t length, VitalsUpgradeRule
             break;
         }
     }
-    if (split_words(line, length, words, lengths) != 2) {
+    count = split_three(line, length, words, lengths);
+    if (count != 2 && count != 3) {
         return 0;
     }
-    from_end = words[0] + lengths[0];
-    to_end = words[1] + lengths[1];
-    start = after_scheme(words[0], lengths[0], "http");
-    if (start == NULL || !host_port(start, from_end, &rule->from, &rule->from_length, &rule->from_port, 80u, &rest)) {
-        return 0;
-    }
-    /* The prefix: printable, without the '/' that alone means every path */
-    rule->prefix = rest;
-    rule->prefix_length = (size_t)(from_end - rest);
-    for (const char *c = rest; c < from_end; ++c) {
-        if ((unsigned char)*c <= 0x20 || (unsigned char)*c >= 0x7f) {
+    if (count == 3) {
+        static const char downgrade[] = "downgrade";
+        size_t index = 0;
+        if (lengths[2] != sizeof(downgrade) - 1) {
+            return 0;
+        }
+        while (index < lengths[2] && lower(words[2][index]) == downgrade[index]) {
+            ++index;
+        }
+        if (index != lengths[2]) {
             return 0;
         }
     }
-    if (rule->prefix_length > VITALS_UPGRADE_MAX_PREFIX) {
+    from_end = words[0] + lengths[0];
+    to_end = words[1] + lengths[1];
+    start = after_scheme(words[0], lengths[0], &rule->from_https);
+    if (start == NULL || !host_port(start, from_end, &rule->from, &rule->from_length, &rule->from_port,
+                                    rule->from_https ? 443u : 80u, &rest) ||
+        !valid_path(rest, from_end)) {
         return 0;
     }
-    if (rule->prefix_length == 1) {
-        rule->prefix_length = 0;
-    }
-    start = after_scheme(words[1], lengths[1], "https");
-    if (start == NULL || !host_port(start, to_end, &rule->to, &rule->to_length, &rule->to_port, 443u, &rest)) {
+    /* "/" alone is every path */
+    rule->prefix = rest;
+    rule->prefix_length = (size_t)(from_end - rest) == 1 ? 0 : (size_t)(from_end - rest);
+    start = after_scheme(words[1], lengths[1], &rule->to_https);
+    if (start == NULL || !host_port(start, to_end, &rule->to, &rule->to_length, &rule->to_port,
+                                    rule->to_https ? 443u : 80u, &rest) ||
+        !valid_path(rest, to_end)) {
         return 0;
     }
-    /* The target has no path of its own: the request's is kept */
-    return rest == to_end || (rest + 1 == to_end && *rest == '/');
+    rule->to_path = rest;
+    rule->to_path_length = (size_t)(to_end - rest);
+    rule->to_has_path = rule->to_path_length != 0;
+    /* Leaving TLS behind is for the user to ask for, and only that is */
+    return (rule->from_https && !rule->to_https) == (count == 3);
 }
 
-const VitalsUpgradeRule *vitals_upgrade_find(const VitalsUpgradeMap *map, const char *host, size_t host_length,
-    unsigned int port, const char *path, size_t path_length) {
-    const VitalsUpgradeRule *best = NULL;
+const VitalsRewriteRule *vitals_rewrite_find(const VitalsRewriteMap *map, int https, const char *host,
+    size_t host_length, unsigned int port, const char *path, size_t path_length) {
+    const VitalsRewriteRule *best = NULL;
 
     if (map == NULL || host == NULL || (path == NULL && path_length != 0)) {
         return NULL;
     }
     for (size_t rule_index = 0; rule_index < map->count; ++rule_index) {
-        const VitalsUpgradeRule *rule = &map->rules[rule_index];
+        const VitalsRewriteRule *rule = &map->rules[rule_index];
         size_t index;
 
-        if (rule->from_port != port || rule->from_length != host_length) {
+        if ((rule->from_https != 0) != (https != 0) || rule->from_port != port || rule->from_length != host_length) {
             continue;
         }
         for (index = 0; index < host_length && lower(host[index]) == lower(rule->from[index]); ++index) {
@@ -324,4 +375,50 @@ const VitalsUpgradeRule *vitals_upgrade_find(const VitalsUpgradeMap *map, const 
         }
     }
     return best;
+}
+
+long vitals_rewrite_path(const VitalsRewriteRule *rule, const char *path, size_t path_length, char *out,
+    size_t capacity) {
+    const char *head = path, *tail = "";
+    size_t head_length = path_length, tail_length = 0, length;
+    int slash = 0;
+
+    if (rule == NULL || out == NULL || (path == NULL && path_length != 0)) {
+        return -1;
+    }
+    if (rule->to_has_path) {
+        /* The target's path, then what followed the prefix, one '/' between them */
+        size_t skip = rule->prefix_length <= path_length ? rule->prefix_length : path_length;
+        head = rule->to_path;
+        head_length = rule->to_path_length;
+        tail = path + skip;
+        tail_length = path_length - skip;
+        if (head_length > 0 && head[head_length - 1] == '/' && tail_length > 0 && tail[0] == '/') {
+            ++tail;
+            --tail_length;
+        } else if (head_length > 0 && head[head_length - 1] != '/' && tail_length > 0 && tail[0] != '/' &&
+                   tail[0] != '?' && tail[0] != '#') {
+            slash = 1;
+        }
+    }
+    length = head_length + (size_t)slash + tail_length;
+    /* An empty path is "/" */
+    if (length == 0) {
+        head = "/";
+        head_length = length = 1;
+    }
+    if (length + 1 > capacity) {
+        return -1;
+    }
+    for (size_t index = 0; index < head_length; ++index) {
+        out[index] = head[index];
+    }
+    if (slash) {
+        out[head_length] = '/';
+    }
+    for (size_t index = 0; index < tail_length; ++index) {
+        out[head_length + (size_t)slash + index] = tail[index];
+    }
+    out[length] = '\0';
+    return (long)length;
 }
