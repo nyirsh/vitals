@@ -2,7 +2,10 @@
 # One "old-host new-host" pair per line; '#' starts a comment
 # Games and apps that use Sony's HTTP library connect to the new host instead: the scheme, port,
 # path and query are kept, and the certificate is checked against the new name
-# At most 32 pairs; changes apply the next time a game or app starts
+# An "http://host[:port][/path] https://host[:port]" line sends that host's plain HTTP requests (only
+# those under the path, when one is given) over HTTPS instead, to the second host, on 443 unless
+# given; only for games that already use HTTPS, and while vitals' TLS is on
+# At most 32 pairs and 32 upgrades; changes apply the next time a game or app starts
 # While a file named redirects.off is in the flags folder next to this one, no host is redirected
 #
 # old.server.example        new.server.example

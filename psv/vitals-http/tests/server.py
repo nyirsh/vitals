@@ -59,6 +59,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_chunked([data[i:i + 700] for i in range(0, len(data), 700)], [("Content-Encoding", "gzip")])
         elif path == "/redirect":
             self.send_body(302, b"moved", [("Location", "/hello")])
+        elif path == "/redirect-upgrade":
+            # To a host the list upgrades to https (run_tests.py): the redirect is followed over TLS
+            self.send_body(302, b"moved", [("Location", f"http://upgrade.vitals.test:{PLAIN_PORT[0]}/hello")])
         elif path == "/redirect-chain":
             self.send_body(301, b"", [("Location", "redirect")])
         elif path == "/redirect-loop":
@@ -173,6 +176,8 @@ def save_client_hellos(port, path):
 
 
 PROXY_STATS = {"connects": 0, "forwards": 0, "last": ""}
+# The plain port, for a redirect that names it
+PLAIN_PORT = [0]
 
 
 def relay(source, destination):
@@ -245,6 +250,7 @@ def serve_proxy(port):
 
 def main():
     port, cert, key, client_ca = int(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4]
+    PLAIN_PORT[0] = port
     hello_path = sys.argv[5]
     plain = Server(("127.0.0.1", port), Handler)
     secure = Server(("127.0.0.1", port + 1), Handler)

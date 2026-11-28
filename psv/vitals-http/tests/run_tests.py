@@ -69,6 +69,11 @@ def main():
             server.wait()
         else:
             raise RuntimeError("the test server didn't start")
+        # Upgrades to https, which need the ports: a host that doesn't exist, all of it, and one path
+        # of this machine's plain server, both to its HTTPS port
+        with open(directory / "redirects.txt", "a") as redirects:
+            redirects.write(f"http://upgrade.vitals.test:{port} https://127.0.0.1:{port + 1}\n"
+                            f"http://127.0.0.1:{port}/only-this https://127.0.0.1:{port + 1}/\n")
         try:
             time.sleep(0.1)
             return subprocess.run([binary, str(port), str(directory / "server.pem"),

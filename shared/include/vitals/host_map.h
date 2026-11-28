@@ -41,6 +41,39 @@ const VitalsHostRule *vitals_host_map_find(const VitalsHostMap *map, const char 
 int vitals_host_map_rewrite_url(const VitalsHostMap *map, const char *url, char *output, size_t capacity,
     size_t *needed);
 
+/* Upgrades to https, in the same list: "http://host[:port][/prefix] https://host[:port]" sends the
+ * http requests for that host and port (80 unless given) whose path starts with the prefix, where a
+ * path segment ends, over TLS to the second host and port (443 unless given), the path and query
+ * kept. A prefix of "/", or none, takes every path. Lines that aren't exactly that are skipped by
+ * these, as the host pairs above skip these lines */
+#define VITALS_UPGRADE_MAX_RULES 32u
+#define VITALS_UPGRADE_MAX_PREFIX 255u
+
+typedef struct VitalsUpgradeRule {
+    const char *from;
+    size_t from_length;
+    unsigned int from_port;
+    /* Without its leading part up to the host: "/v1", or empty for every path */
+    const char *prefix;
+    size_t prefix_length;
+    const char *to;
+    size_t to_length;
+    unsigned int to_port;
+} VitalsUpgradeRule;
+
+typedef struct VitalsUpgradeMap {
+    VitalsUpgradeRule rules[VITALS_UPGRADE_MAX_RULES];
+    size_t count;
+} VitalsUpgradeMap;
+
+/* Finds the rule on one line (without its newline): 1 with rule pointing inside line (nothing
+ * NUL-terminated), 0 for any other line */
+int vitals_upgrade_parse_line(const char *line, size_t length, VitalsUpgradeRule *rule);
+/* The rule for an http request to host (compared without case) on port for path (with its query,
+ * or empty for "/"): the longest prefix that matches, or NULL */
+const VitalsUpgradeRule *vitals_upgrade_find(const VitalsUpgradeMap *map, const char *host, size_t host_length,
+    unsigned int port, const char *path, size_t path_length);
+
 #ifdef __cplusplus
 }
 #endif

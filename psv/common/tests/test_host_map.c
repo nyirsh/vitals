@@ -111,5 +111,75 @@ int main(void) {
     VitalsHostMap empty = {0};
     assert(vitals_host_map_rewrite_url(&empty, cases[0][0], output, sizeof(output), &needed) == 0);
     puts("host map: list parsing, case-insensitive lookup and URL host rewrite PASS");
+
+    /* Upgrades to https: the forms that parse, and what each one holds */
+    VitalsUpgradeMap upgrades = {0};
+    static const char *const good[] = {
+        "http://api.example.com https://api.example.com",
+        "HTTP://Api.Example.com/v1 HTTPS://secure.example.net/   # with a comment",
+        "http://api.example.com:8080/v2/ https://api.example.com:8443",
+        "\thttp://api.example.com/ https://other.example.org\r",
+        "http://cdn.example.com/a/b?x https://cdn.example.com",
+    };
+    for (size_t i = 0; i < sizeof(good) / sizeof(good[0]); ++i)
+        assert(vitals_upgrade_parse_line(good[i], strlen(good[i]), &upgrades.rules[upgrades.count++]));
+    const VitalsUpgradeRule *u = &upgrades.rules[0];
+    assert(u->from_length == 15 && u->from_port == 80 && u->prefix_length == 0 && u->to_port == 443);
+    u = &upgrades.rules[1];
+    assert(u->prefix_length == 3 && memcmp(u->prefix, "/v1", 3) == 0 && u->to_length == 18 &&
+           memcmp(u->to, "secure.example.net", 18) == 0);
+    u = &upgrades.rules[2];
+    assert(u->from_port == 8080 && u->prefix_length == 4 && u->to_port == 8443);
+    /* "/" alone is every path */
+    assert(upgrades.rules[3].prefix_length == 0 && upgrades.rules[3].to_length == 17);
+
+    /* And the lines that don't: none of them is a host pair either way round */
+    static const char *const bad[] = {
+        "api.example.com other.example.com",
+        "https://api.example.com https://api.example.com",
+        "http://api.example.com http://api.example.com",
+        "http://api.example.com https://api.example.com/path",
+        "http://api.example.com:0 https://api.example.com",
+        "http://api.example.com:70000 https://api.example.com",
+        "http://api.example.com:80x https://api.example.com",
+        "http://bad_host.example.com https://api.example.com",
+        "http:/api.example.com https://api.example.com",
+        "http://api.example.com https://api.example.com extra",
+        "http://api.example.com",
+        "# http://api.example.com https://api.example.com",
+    };
+    VitalsUpgradeRule ignored;
+    VitalsHostRule pair;
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); ++i)
+        assert(!vitals_upgrade_parse_line(bad[i], strlen(bad[i]), &ignored));
+    for (size_t i = 0; i < sizeof(good) / sizeof(good[0]); ++i)
+        assert(!vitals_host_map_parse_line(good[i], strlen(good[i]), &pair));
+
+    /* Matching: host without case, port, the path's start at a segment end, the longest prefix */
+    const VitalsUpgradeRule *found;
+    found = vitals_upgrade_find(&upgrades, "API.example.com", 15, 80, "/anything?q=1", 13);
+    assert(found == &upgrades.rules[0]);
+    found = vitals_upgrade_find(&upgrades, "api.example.com", 15, 80, "", 0);
+    assert(found == &upgrades.rules[0] || found == &upgrades.rules[3]);
+    assert(vitals_upgrade_find(&upgrades, "api.example.com", 15, 81, "/", 1) == NULL);
+    assert(vitals_upgrade_find(&upgrades, "api.example.org", 15, 80, "/", 1) == NULL);
+    assert(vitals_upgrade_find(&upgrades, "api.example.com", 15, 8080, "/v2/x", 5) == &upgrades.rules[2]);
+    assert(vitals_upgrade_find(&upgrades, "api.example.com", 15, 8080, "/v2", 3) == NULL);
+    assert(vitals_upgrade_find(&upgrades, "api.example.com", 15, 8080, "/v3/x", 5) == NULL);
+    VitalsUpgradeMap paths = {0};
+    static const char *const path_rules[] = {
+        "http://a.example.com/v1 https://one.example.com",
+        "http://a.example.com/v1/deep https://two.example.com",
+    };
+    for (size_t i = 0; i < 2; ++i)
+        assert(vitals_upgrade_parse_line(path_rules[i], strlen(path_rules[i]), &paths.rules[paths.count++]));
+    assert(vitals_upgrade_find(&paths, "a.example.com", 13, 80, "/v1", 3) == &paths.rules[0]);
+    assert(vitals_upgrade_find(&paths, "a.example.com", 13, 80, "/v1/x", 5) == &paths.rules[0]);
+    assert(vitals_upgrade_find(&paths, "a.example.com", 13, 80, "/v1?x=1", 7) == &paths.rules[0]);
+    assert(vitals_upgrade_find(&paths, "a.example.com", 13, 80, "/v1/deep/z", 10) == &paths.rules[1]);
+    assert(vitals_upgrade_find(&paths, "a.example.com", 13, 80, "/v10", 4) == NULL);
+    assert(vitals_upgrade_find(&paths, "a.example.com", 13, 80, "/V1", 3) == NULL);
+    assert(vitals_upgrade_find(&paths, "a.example.com", 13, 80, "/", 1) == NULL);
+    puts("host map: upgrade rules parsed and matched by host, port and path prefix PASS");
     return 0;
 }

@@ -1456,6 +1456,110 @@ static void test_host_redirects(int template_)
     sceHttpDeleteConnection(connection);
 }
 
+/* The request's cipher: empty when it didn't go over TLS */
+static int went_over_tls(int request)
+{
+    char cipher[64] = "x";
+    return vitalsHttpGetCipher(request, cipher, sizeof(cipher)) == 0 && cipher[0] != '\0';
+}
+
+/* Upgrades to https in redirects.txt (run_tests.py): an http request for upgrade.vitals.test, or
+ * for /only-this on this machine's plain server, goes over TLS to its HTTPS port. A relative
+ * Location resolves on the app's http URL, so it's upgraded again */
+static void test_upgrades(int template_)
+{
+    char body[64], plain[64], reached[160], expected[160];
+    unsigned int required = 0;
+    int status, request;
+    printf("upgrades to https\n");
+    snprintf(plain, sizeof(plain), "http://upgrade.vitals.test:%d", g_port);
+    /* vitalsHttpGetUrl: where it went, the upgrade applied */
+    snprintf(expected, sizeof(expected), "https://127.0.0.1:%d/hello", g_port + 1);
+
+    /* On Sony's libssl (tls.off: this run's VH_TEST_SONY_SSL) nothing is upgraded: the host
+     * doesn't exist, so the request fails, and the path stays plain HTTP */
+    const char *sony = getenv("VH_TEST_SONY_SSL");
+    if (sony != NULL && sony[0] != '\0' && sony[0] != '0') {
+        int connection = sceHttpCreateConnectionWithURL(template_, plain, 1);
+        CHECK(fetch(connection, SCE_HTTP_METHOD_GET, url(plain, "/hello"), NULL, &status, body, sizeof(body), NULL) < 0);
+        sceHttpDeleteConnection(connection);
+        connection = sceHttpCreateConnectionWithURL(template_, g_base, 1);
+        int got = fetch(connection, SCE_HTTP_METHOD_GET, url(g_base, "/only-this/x"), NULL, &status, body, sizeof(body),
+                        &request);
+        CHECK(got >= 0 && status == 404 && !went_over_tls(request));
+        sceHttpDeleteRequest(request);
+        sceHttpDeleteConnection(connection);
+        return;
+    }
+
+    /* The server's certificate, trusted as itself, as an app would load it */
+    char pem[4096];
+    SceHttpsData server = {pem, (unsigned int)read_file(g_cert_path, pem, sizeof(pem))};
+    const SceHttpsData *list[] = {&server};
+    CHECK_EQ(sceHttpsLoadCert(1, list, NULL, NULL), 0);
+
+    /* A request with a URL */
+    int connection = sceHttpCreateConnectionWithURL(template_, plain, 1);
+    CHECK(connection > 0);
+    CHECK_EQ(fetch(connection, SCE_HTTP_METHOD_GET, url(plain, "/hello"), NULL, &status, body, sizeof(body), &request), 11);
+    CHECK(strcmp(body, "hello world") == 0 && status == 200);
+    CHECK(went_over_tls(request));
+    CHECK_EQ(vitalsHttpGetUrl(request, reached, sizeof(reached), &required), 0);
+    CHECK(strcmp(reached, expected) == 0);
+    sceHttpDeleteRequest(request);
+    sceHttpDeleteConnection(connection);
+
+    /* A path on a connection made by name, the name in another case */
+    connection = sceHttpCreateConnection(template_, "Upgrade.Vitals.Test", "http", (unsigned short)g_port, 1);
+    request = sceHttpCreateRequest(connection, SCE_HTTP_METHOD_GET, "/hello", 0);
+    CHECK(request > 0);
+    CHECK_EQ(sceHttpSendRequest(request, NULL, 0), 0);
+    CHECK_EQ(read_all(request, body, sizeof(body) - 1, 64), 11);
+    CHECK(went_over_tls(request));
+    CHECK_EQ(vitalsHttpGetUrl(request, reached, sizeof(reached), &required), 0);
+    CHECK(strcmp(reached, expected) == 0);
+    sceHttpDeleteConnection(connection);
+
+    /* One path of a server: under it over TLS, beside it and elsewhere as plain HTTP (404s here) */
+    connection = sceHttpCreateConnectionWithURL(template_, g_base, 1);
+    int got = fetch(connection, SCE_HTTP_METHOD_GET, url(g_base, "/only-this/x"), NULL, &status, body, sizeof(body), &request);
+    CHECK(got >= 0 && status == 404 && went_over_tls(request));
+    sceHttpDeleteRequest(request);
+    got = fetch(connection, SCE_HTTP_METHOD_GET, url(g_base, "/only-thisx"), NULL, &status, body, sizeof(body), &request);
+    CHECK(got >= 0 && status == 404 && !went_over_tls(request));
+    sceHttpDeleteRequest(request);
+    CHECK_EQ(fetch(connection, SCE_HTTP_METHOD_GET, url(g_base, "/hello"), NULL, &status, body, sizeof(body), &request), 11);
+    CHECK(!went_over_tls(request));
+    sceHttpDeleteRequest(request);
+
+    /* A redirect libhttp follows to an http URL the list upgrades, from a plain server */
+    CHECK_EQ(fetch(connection, SCE_HTTP_METHOD_GET, url(g_base, "/redirect-upgrade"), NULL, &status, body, sizeof(body),
+                   &request),
+             11);
+    CHECK(strcmp(body, "hello world") == 0 && went_over_tls(request));
+    CHECK_EQ(vitalsHttpGetUrl(request, reached, sizeof(reached), &required), 0);
+    CHECK(strcmp(reached, expected) == 0);
+    sceHttpDeleteRequest(request);
+    sceHttpDeleteConnection(connection);
+
+    /* A relative redirect from an upgraded request: on the app's view of it, so upgraded again */
+    connection = sceHttpCreateConnectionWithURL(template_, plain, 1);
+    CHECK_EQ(fetch(connection, SCE_HTTP_METHOD_GET, url(plain, "/redirect"), NULL, &status, body, sizeof(body), &request), 11);
+    CHECK(strcmp(body, "hello world") == 0 && went_over_tls(request));
+    CHECK_EQ(vitalsHttpGetUrl(request, reached, sizeof(reached), &required), 0);
+    CHECK(strcmp(reached, expected) == 0);
+    sceHttpDeleteRequest(request);
+    sceHttpDeleteConnection(connection);
+
+    /* And when the process's libssl turns out to be Sony's, the same request isn't upgraded */
+    setenv("VH_TEST_SONY_SSL", "1", 1);
+    connection = sceHttpCreateConnectionWithURL(template_, plain, 1);
+    CHECK(fetch(connection, SCE_HTTP_METHOD_GET, url(plain, "/hello"), NULL, &status, body, sizeof(body), NULL) < 0);
+    sceHttpDeleteConnection(connection);
+    unsetenv("VH_TEST_SONY_SSL");
+    CHECK_EQ(sceHttpsUnloadCert(), 0);
+}
+
 static void test_uri(void)
 {
     char out[256];
@@ -1747,6 +1851,7 @@ int main(int argc, char **argv)
     test_console_profile(template_);
     test_cert_check();
     test_host_redirects(template_);
+    test_upgrades(template_);
 
     /* Everything deleted, nothing left in the pool (the host redirect list is outside it) */
     CHECK_EQ(sceHttpDeleteTemplate(template_), 0);

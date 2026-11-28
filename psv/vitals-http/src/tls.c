@@ -340,6 +340,11 @@ static int sony_start(VhTls *tls, const VhOpen *open, int *ssl_error, unsigned i
     return result;
 }
 
+int vh_tls_upgrade_ready(void)
+{
+    return sceSslInternalIsInitalized() == 0 && vh_platform_vitals_ssl();
+}
+
 int vh_tls_start(VhTls **out, VhTransport *transport, const VhOpen *open, int *ssl_error, unsigned int *ssl_detail)
 {
     *out = NULL;

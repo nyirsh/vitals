@@ -133,6 +133,9 @@ typedef struct VhConnection
     int https;
     char host[VH_HOST_MAX];
     unsigned short port;
+    /* The server as the app named it when the list redirected it (the rule's name, valid until
+     * sceHttpTerm), else NULL: what its requests' upgrades to https go by, with port */
+    const char *origin_host;
     int keep_alive;
     /* The open socket of the last request, kept for the next one when the server allows it, and
      * whether it goes through a proxy */
@@ -152,6 +155,12 @@ typedef struct VhRequest
     char host[VH_HOST_MAX];
     unsigned short port;
     int https;
+    /* Sent over https by an upgrade in the list (redirect.c), to host and port, while the app's
+     * view of it stays its http URL, on origin_host (the rule's name, valid until sceHttpTerm) and
+     * origin_port. Pointers, not copies: the PS Store's shell fills a small pool with requests */
+    int upgraded;
+    unsigned short origin_port;
+    const char *origin_host;
     /* Its last exchange went through a proxy */
     int proxied;
     /* Set by the app with the request or sceHttpSetRequestContentLength; -1 when not */
@@ -305,6 +314,17 @@ char *vh_redirect_url(const char *url);
 /* Forgets the list, for sceHttpTerm, with the lock held */
 void vh_redirect_clear(void);
 int vh_redirect_is_target(const char *host);
+/* The list's upgrade to https for an http request to host and port for path (its query included):
+ * 1 with the host and port to go to over TLS (*to valid until sceHttpTerm), 0 when the list has none
+ * or TLS can't carry it (vh_tls_upgrade_ready); with the lock held */
+int vh_upgrade_find(const char *host, size_t host_length, unsigned short port, const char *path,
+                    size_t path_length, const char **to, unsigned short *to_port, const char **from);
+/* The list's name for host when a host pair redirects it (valid until sceHttpTerm), else NULL;
+ * with the lock held */
+const char *vh_redirect_from(const char *host, size_t length);
+/* Whether an upgrade can go over TLS: the app set libssl up (sceSslInit), and it's vitals-ssl, as
+ * Sony's TLS is too old for most servers that would be upgraded to (tls.c) */
+int vh_tls_upgrade_ready(void);
 const char *vh_user_agent_suffix(void);
 void vh_user_agent_clear(void);
 int vh_platform_useragent_read(void *buffer, unsigned int size);

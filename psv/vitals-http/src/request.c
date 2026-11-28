@@ -154,7 +154,7 @@ int sceHttpDeleteTemplate(int tmplId)
 }
 
 static int create_connection(int tmplId, const char *host, size_t host_length, int https, unsigned short port,
-                             int keep_alive)
+                             int keep_alive, const char *origin_host)
 {
     if (host_length == 0)
         return (int)SCE_HTTP_ERROR_INVALID_VALUE;
@@ -174,6 +174,7 @@ static int create_connection(int tmplId, const char *host, size_t host_length, i
             connection->https = https;
             copy_text(connection->host, sizeof(connection->host), host, host_length);
             connection->port = port;
+            connection->origin_host = origin_host;
             connection->keep_alive = keep_alive != 0;
             result = object->id;
         }
@@ -205,11 +206,12 @@ int sceHttpCreateConnection(int tmplId, const char *serverName, const char *sche
     char host[VH_HOST_MAX];
     vh_lock();
     const char *target = vh_redirect_host(serverName);
+    const char *origin = vh_redirect_from(serverName, strlen(serverName));
     int fits = copy_text(host, sizeof(host), target, strlen(target));
     vh_unlock();
     if (!fits)
         return (int)SCE_HTTP_ERROR_OUT_OF_SIZE;
-    return create_connection(tmplId, host, strlen(host), https, port, enableKeepalive);
+    return create_connection(tmplId, host, strlen(host), https, port, enableKeepalive, origin);
 }
 
 int sceHttpCreateConnectionWithURL(int tmplId, const char *url, int enableKeepalive)
@@ -226,8 +228,17 @@ int sceHttpCreateConnectionWithURL(int tmplId, const char *url, int enableKeepal
     if (result < 0)
         VITALS_LOG("create connection with url failed rc=%08X length=%u start=%.8s", (unsigned int)result,
                    (unsigned int)strlen(url), url);
+    /* The server the app named, when the list redirected it */
+    const char *origin = NULL;
+    VhUrl named;
+    if (result >= 0 && redirected != NULL && vh_parse_url(url, &named) == 0) {
+        vh_lock();
+        origin = vh_redirect_from(named.host, named.host_length);
+        vh_unlock();
+    }
     if (result >= 0)
-        result = create_connection(tmplId, parts.host, parts.host_length, parts.https, parts.port, enableKeepalive);
+        result = create_connection(tmplId, parts.host, parts.host_length, parts.https, parts.port, enableKeepalive,
+                                   origin);
     vh_free(redirected);
     return result;
 }
@@ -292,9 +303,31 @@ static int set_host(VhObject *object)
     return vh_add_header(&object->settings, "Host", host, SCE_HTTP_HEADER_OVERWRITE);
 }
 
-/* target is a path, or an absolute URL, which can name another server than the connection's */
+/* An upgrade to https made for a request: where it goes over TLS, and the app's http server (the
+ * rule's name for it, and its port) */
+typedef struct VhUpgrade
+{
+    const char *host;
+    unsigned short port;
+    const char *origin_host;
+    unsigned short origin_port;
+} VhUpgrade;
+
+/* Points the request at the upgrade's server over TLS, keeping the app's view; with the lock held */
+static void upgrade_request(VhRequest *request, const VhUpgrade *upgrade)
+{
+    copy_text(request->host, sizeof(request->host), upgrade->host, strlen(upgrade->host));
+    request->port = upgrade->port;
+    request->https = 1;
+    request->upgraded = 1;
+    request->origin_host = upgrade->origin_host;
+    request->origin_port = upgrade->origin_port;
+}
+
+/* target is a path, or an absolute URL, which can name another server than the connection's; an
+ * upgrade, when the URL's server has one */
 static int create_request_at(int connId, const char *method, const char *target, int with_url,
-                             unsigned long long content_length);
+                             unsigned long long content_length, const VhUpgrade *upgrade);
 
 static int create_request(int connId, const char *method, const char *target, int with_url,
                           unsigned long long content_length)
@@ -308,16 +341,25 @@ static int create_request(int connId, const char *method, const char *target, in
     /* As Sony's, a "URL" that is a path names the connection's server: the PS Store asks for
      * /nsx/sec/... that way, LiveArea and the update check too */
     with_url = (with_url && target[0] != '/') || is_url(target);
-    /* A URL's host goes through the host redirect list */
+    /* A URL's server goes through the list: an upgrade to https for an http one first, which keeps
+     * the URL as it is, else the host redirect */
     char *redirected = NULL;
+    VhUpgrade upgrade, *upgrading = NULL;
     if (with_url) {
+        VhUrl url;
         vh_lock();
-        redirected = vh_redirect_url(target);
+        if (vh_parse_url(target, &url) == 0 && !url.https &&
+            vh_upgrade_find(url.host, url.host_length, url.port, url.path, url.path_length, &upgrade.host,
+                            &upgrade.port, &upgrade.origin_host)) {
+            upgrade.origin_port = url.port;
+            upgrading = &upgrade;
+        } else
+            redirected = vh_redirect_url(target);
         vh_unlock();
         if (redirected != NULL)
             target = redirected;
     }
-    int result = create_request_at(connId, method, target, with_url, content_length);
+    int result = create_request_at(connId, method, target, with_url, content_length, upgrading);
 #if VITALS_DEBUG >= 1
     /* Why one was refused: the server and the target's length, never the path, which can carry a
      * session or a token */
@@ -334,7 +376,7 @@ static int create_request(int connId, const char *method, const char *target, in
 }
 
 static int create_request_at(int connId, const char *method, const char *target, int with_url,
-                             unsigned long long content_length)
+                             unsigned long long content_length, const VhUpgrade *upgrade)
 {
     VhUrl url;
     const char *path = target;
@@ -374,6 +416,17 @@ static int create_request_at(int connId, const char *method, const char *target,
                 request->port = c->port;
                 request->https = c->https;
             }
+            /* A path on an http connection: the upgrade goes by the server the app named for it */
+            VhUpgrade by_connection;
+            const char *named = c->origin_host != NULL ? c->origin_host : c->host;
+            if (upgrade == NULL && !with_url && !c->https &&
+                vh_upgrade_find(named, strlen(named), c->port, path, path_length, &by_connection.host,
+                                &by_connection.port, &by_connection.origin_host)) {
+                by_connection.origin_port = c->port;
+                upgrade = &by_connection;
+            }
+            if (upgrade != NULL)
+                upgrade_request(request, upgrade);
             request->content_length =
                 content_length == 0 && body_less(method) ? -1 : (long long)content_length;
             request->response_content_length = -1;
@@ -550,12 +603,28 @@ static int failed(VhRequest *request, int error)
     return error;
 }
 
-static void current_url(const VhRequest *request, char *url, size_t capacity)
+/* The URL the request goes to, the list applied: a redirected host's new name, an upgrade's https
+ * server (vitalsHttpGetUrl, and the log) */
+static void sent_url(const VhRequest *request, char *url, size_t capacity)
 {
     char port[8] = "";
     if (request->port != (request->https ? 443 : 80))
         snprintf(port, sizeof(port), ":%u", (unsigned int)request->port);
     snprintf(url, capacity, "%s://%s%s%s", request->https ? "https" : "http", request->host, port,
+             request->path[0] != '\0' ? request->path : "/");
+}
+
+/* The request's URL as the app sees it: an upgraded one's is still its http URL, so its cookies, a
+ * relative Location and what the app reads back all stay with the server it named */
+static void current_url(const VhRequest *request, char *url, size_t capacity)
+{
+    char port[8] = "";
+    int https = request->https && !request->upgraded;
+    unsigned int number = request->upgraded ? request->origin_port : request->port;
+    if (number != (https ? 443u : 80u))
+        snprintf(port, sizeof(port), ":%u", number);
+    const char *host = request->upgraded ? request->origin_host : request->host;
+    snprintf(url, capacity, "%s://%s%s%s", https ? "https" : "http", host, port,
              request->path[0] != '\0' ? request->path : "/");
 }
 
@@ -927,7 +996,8 @@ static int exchange(VhObject *object, VhObject *connection, const VhObject *temp
     VITALS_VERBOSE("exchange request %d %s %s body=%u", object->id, request->method, url, (unsigned int)body_size);
     vh_lock();
     if (object->settings.cookie_enabled == SCE_HTTP_ENABLE)
-        cookie = vh_cookie_header(request->host, request->path, request->https);
+        cookie = vh_cookie_header(request->upgraded ? request->origin_host : request->host, request->path,
+                                  request->https && !request->upgraded);
     SceHttpCookieSendCallback cookie_callback = object->settings.cookie_send_callback;
     void *cookie_argument = object->settings.cookie_send_argument;
     vh_unlock();
@@ -1087,9 +1157,23 @@ static int follow_redirect(VhObject *object, VhObject *connection, int *drop_bod
         if (proceed) {
             vh_lock();
             reset_response(connection, request);
-            copy_text(request->host, sizeof(request->host), url.host, url.host_length);
-            request->port = url.port;
-            request->https = url.https;
+            /* The Location goes through the list as a new request's URL does: an upgrade to https
+             * for an http one (a relative one comes from the app's view of an upgraded request, so
+             * it's upgraded again), else the host redirect */
+            VhUpgrade upgrade;
+            request->upgraded = 0;
+            if (!url.https && vh_upgrade_find(url.host, url.host_length, url.port, url.path, url.path_length,
+                                              &upgrade.host, &upgrade.port, &upgrade.origin_host)) {
+                upgrade.origin_port = url.port;
+                upgrade_request(request, &upgrade);
+            } else {
+                char named[VH_HOST_MAX];
+                copy_text(named, sizeof(named), url.host, url.host_length);
+                const char *redirected_host = vh_redirect_host(named);
+                copy_text(request->host, sizeof(request->host), redirected_host, strlen(redirected_host));
+                request->port = url.port;
+                request->https = url.https;
+            }
             copy_text(request->path, sizeof(request->path), url.path, url.path_length);
             result = set_host(object);
             if (next != method && next >= 0) {
@@ -1388,7 +1472,7 @@ void vh_request_sent(VhObject *object, int result)
     VhRequest *request = &object->as.request;
 #if VITALS_DEBUG >= 1
     char url[VH_URL_MAX];
-    current_url(request, url, sizeof(url));
+    sent_url(request, url, sizeof(url));
 #if VITALS_DEBUG >= 2
     VITALS_LOG("request %d %s %s rc=%08X status=%d", object->id, request->method, url, (unsigned int)result,
                result == 0 ? request->status_code : 0);
@@ -1730,7 +1814,7 @@ int sceHttpGetStatusCode(int reqId, int *statusCode)
     return result;
 }
 
-/* vitals_http.h: the URL as sent, a host redirect applied */
+/* vitals_http.h: the URL as sent, a host redirect or an upgrade to https applied */
 int vitalsHttpGetUrl(int reqId, char *url, unsigned int size, unsigned int *required)
 {
     VH_TRACE();
@@ -1742,7 +1826,7 @@ int vitalsHttpGetUrl(int reqId, char *url, unsigned int size, unsigned int *requ
     vh_lock();
     VhObject *object = vh_find(reqId, VH_REQUEST);
     if (object != NULL)
-        current_url(&object->as.request, text, sizeof(text));
+        sent_url(&object->as.request, text, sizeof(text));
     vh_unlock();
     if (object == NULL)
         return (int)SCE_HTTP_ERROR_INVALID_ID;

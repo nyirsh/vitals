@@ -190,3 +190,138 @@ int vitals_host_map_rewrite_url(const VitalsHostMap *map, const char *url, char 
     }
     return 1;
 }
+
+/* ---- upgrades to https ---- */
+
+/* "scheme://" at the start of word, compared without case: what follows it, or NULL */
+static const char *after_scheme(const char *word, size_t length, const char *scheme) {
+    size_t index = 0;
+
+    while (scheme[index] != '\0') {
+        if (index >= length || lower(word[index]) != scheme[index]) {
+            return NULL;
+        }
+        ++index;
+    }
+    if (length - index < 3 || word[index] != ':' || word[index + 1] != '/' || word[index + 2] != '/') {
+        return NULL;
+    }
+    return word + index + 3;
+}
+
+/* host[:port] from at up to end or the first '/': 1 with the parts, 0 when invalid */
+static int host_port(const char *at, const char *end, const char **host, size_t *host_length, unsigned int *port,
+    unsigned int default_port, const char **rest) {
+    const char *cursor = at;
+
+    while (cursor < end && *cursor != ':' && *cursor != '/') {
+        ++cursor;
+    }
+    if (!valid_host(at, (size_t)(cursor - at))) {
+        return 0;
+    }
+    *host = at;
+    *host_length = (size_t)(cursor - at);
+    *port = default_port;
+    if (cursor < end && *cursor == ':') {
+        unsigned int value = 0;
+        const char *digits = ++cursor;
+        while (cursor < end && *cursor >= '0' && *cursor <= '9' && cursor - digits < 5) {
+            value = value * 10u + (unsigned int)(*cursor - '0');
+            ++cursor;
+        }
+        if (cursor == digits || value == 0 || value > 65535u || (cursor < end && *cursor != '/')) {
+            return 0;
+        }
+        *port = value;
+    }
+    *rest = cursor;
+    return 1;
+}
+
+int vitals_upgrade_parse_line(const char *line, size_t length, VitalsUpgradeRule *rule) {
+    const char *words[2], *rest, *from_end, *to_end, *start;
+    size_t lengths[2];
+
+    if (line == NULL || rule == NULL) {
+        return 0;
+    }
+    for (size_t index = 0; index < length; ++index) {
+        if (line[index] == '#') {
+            length = index;
+            break;
+        }
+    }
+    if (split_words(line, length, words, lengths) != 2) {
+        return 0;
+    }
+    from_end = words[0] + lengths[0];
+    to_end = words[1] + lengths[1];
+    start = after_scheme(words[0], lengths[0], "http");
+    if (start == NULL || !host_port(start, from_end, &rule->from, &rule->from_length, &rule->from_port, 80u, &rest)) {
+        return 0;
+    }
+    /* The prefix: printable, without the '/' that alone means every path */
+    rule->prefix = rest;
+    rule->prefix_length = (size_t)(from_end - rest);
+    for (const char *c = rest; c < from_end; ++c) {
+        if ((unsigned char)*c <= 0x20 || (unsigned char)*c >= 0x7f) {
+            return 0;
+        }
+    }
+    if (rule->prefix_length > VITALS_UPGRADE_MAX_PREFIX) {
+        return 0;
+    }
+    if (rule->prefix_length == 1) {
+        rule->prefix_length = 0;
+    }
+    start = after_scheme(words[1], lengths[1], "https");
+    if (start == NULL || !host_port(start, to_end, &rule->to, &rule->to_length, &rule->to_port, 443u, &rest)) {
+        return 0;
+    }
+    /* The target has no path of its own: the request's is kept */
+    return rest == to_end || (rest + 1 == to_end && *rest == '/');
+}
+
+const VitalsUpgradeRule *vitals_upgrade_find(const VitalsUpgradeMap *map, const char *host, size_t host_length,
+    unsigned int port, const char *path, size_t path_length) {
+    const VitalsUpgradeRule *best = NULL;
+
+    if (map == NULL || host == NULL || (path == NULL && path_length != 0)) {
+        return NULL;
+    }
+    for (size_t rule_index = 0; rule_index < map->count; ++rule_index) {
+        const VitalsUpgradeRule *rule = &map->rules[rule_index];
+        size_t index;
+
+        if (rule->from_port != port || rule->from_length != host_length) {
+            continue;
+        }
+        for (index = 0; index < host_length && lower(host[index]) == lower(rule->from[index]); ++index) {
+        }
+        if (index != host_length) {
+            continue;
+        }
+        if (rule->prefix_length != 0) {
+            /* The path starts with it, case and all, and a segment ends where it does */
+            if (path_length < rule->prefix_length) {
+                continue;
+            }
+            for (index = 0; index < rule->prefix_length && path[index] == rule->prefix[index]; ++index) {
+            }
+            if (index != rule->prefix_length) {
+                continue;
+            }
+            if (rule->prefix[rule->prefix_length - 1] != '/' && path_length > rule->prefix_length) {
+                char next = path[rule->prefix_length];
+                if (next != '/' && next != '?' && next != '#') {
+                    continue;
+                }
+            }
+        }
+        if (best == NULL || rule->prefix_length > best->prefix_length) {
+            best = rule;
+        }
+    }
+    return best;
+}

@@ -55,13 +55,21 @@ static unsigned default_port(const char *scheme)
 	return vh_equal_nocase(scheme, "https") ? 443 : 80;
 }
 
+/* Where the transaction connects: an upgrade's port (take_uri), else the URI's */
+static unsigned connect_port(const VhTransaction *t)
+{
+	return t->upgrade_port != 0 ? t->upgrade_port : t->port;
+}
+
 static int host_header(VhTransaction *t)
 {
 	char host[300];
-	if (t->port == default_port(t->scheme))
+	/* An upgraded transaction names the server it goes to: its port unless it's https' own */
+	int usual = t->upgrade_port != 0 ? t->upgrade_port == 443 : t->port == default_port(t->scheme);
+	if (usual)
 		snprintf(host, sizeof(host), "%s", t->host);
 	else
-		snprintf(host, sizeof(host), "%s:%u", t->host, t->port);
+		snprintf(host, sizeof(host), "%s:%u", t->host, connect_port(t));
 	return vh_headers_set(&t->request, "Host", host);
 }
 
@@ -116,9 +124,18 @@ static int take_uri(VhTransaction *t, const CellHttpUri *uri)
 	int https = uri->scheme != NULL && vh_equal_nocase(uri->scheme, "https");
 	if (https && !vh_tls_initialized())
 		return VH_ERROR_INVALID_URI;
+	/* An upgrade to https in the list for an http URI (redirect.c): its host, over TLS on its port,
+	 * while the scheme and port stay the game's, which the Host header and the URI it reads back
+	 * are made of; else the host redirect list's host, when it has one for this one */
+	const char *upgrade_host = NULL;
+	unsigned upgrade_port = 0;
+	int http = uri->scheme == NULL || vh_equal_nocase(uri->scheme, "http");
+	unsigned named_port = uri->port != 0 ? uri->port : 80;
+	if (http && !vh_upgrade_find(uri->hostname, named_port, uri->path != NULL && uri->path[0] != '\0' ? uri->path : "/",
+	                             &upgrade_host, &upgrade_port))
+		upgrade_host = NULL;
 	char *scheme = vh_strdup(uri->scheme != NULL ? uri->scheme : "http");
-	/* The host redirect list's host, when it has one for this one (redirect.c) */
-	char *host = vh_strdup(vh_redirect_host(uri->hostname));
+	char *host = vh_strdup(upgrade_host != NULL ? upgrade_host : vh_redirect_host(uri->hostname));
 	char *path = vh_strdup(uri->path != NULL && uri->path[0] != '\0' ? uri->path : "/");
 	char *username = vh_strdup(uri->username != NULL ? uri->username : "");
 	char *password = vh_strdup(uri->password != NULL ? uri->password : "");
@@ -132,8 +149,9 @@ static int take_uri(VhTransaction *t, const CellHttpUri *uri)
 	t->path = path;
 	t->username = username;
 	t->password = password;
-	t->https = https;
+	t->https = https || upgrade_host != NULL;
 	t->port = uri->port != 0 ? uri->port : default_port(scheme);
+	t->upgrade_port = upgrade_host != NULL ? upgrade_port : 0;
 	return 0;
 }
 
@@ -225,7 +243,7 @@ static void release_connection(VhTransaction *t, int keep)
 	               vh_client(t->client) != NULL;
 	if (keep && keepable) {
 		char key[600];
-		vh_client_keep_idle(t->client, idle_key(t, key, sizeof(key)), t->port, t->fd, t->ssl);
+		vh_client_keep_idle(t->client, idle_key(t, key, sizeof(key)), connect_port(t), t->fd, t->ssl);
 	} else if (keep == KEEP_OR_LEAVE)
 		return;
 	else
@@ -431,8 +449,8 @@ static int tunnel(VhTransaction *t)
 {
 	char text[600];
 	int length = snprintf(text, sizeof(text), "CONNECT %s:%u HTTP/%u.%u\r\nHost: %s:%u\r\nProxy-Connection: Keep-Alive\r\n\r\n",
-	                      t->host, t->port, (unsigned)t->client->major, (unsigned)t->client->minor, t->host, t->port);
-	VITALS_VERBOSE("transaction %p: CONNECT %s:%u through the proxy", (void *)t, t->host, t->port);
+	                      t->host, connect_port(t), (unsigned)t->client->major, (unsigned)t->client->minor, t->host, connect_port(t));
+	VITALS_VERBOSE("transaction %p: CONNECT %s:%u through the proxy", (void *)t, t->host, connect_port(t));
 	int rc = send_all(t, text, (size_t)length);
 	if (rc != 0)
 		return rc;
@@ -462,7 +480,7 @@ static int open_and_send_head(VhTransaction *t)
 	void *ssl = NULL;
 	t->via_proxy = proxied(t);
 	char key[600];
-	int fd = vh_client_take_idle(client, idle_key(t, key, sizeof(key)), t->port, t->https, &ssl);
+	int fd = vh_client_take_idle(client, idle_key(t, key, sizeof(key)), connect_port(t), t->https, &ssl);
 	if (fd >= 0) {
 		t->fd = fd;
 		t->ssl = ssl;
@@ -485,17 +503,17 @@ static int open_and_send_head(VhTransaction *t)
 		t->ssl = NULL;
 	}
 	const char *to = t->via_proxy ? client->proxy.host : t->host;
-	unsigned to_port = t->via_proxy ? client->proxy.port : t->port;
+	unsigned to_port = t->via_proxy ? client->proxy.port : connect_port(t);
 	/* A redirected host gets 30 seconds at least to answer, as on the Vita */
 	int64_t recv_timeout = client->recv_timeout;
 	if (recv_timeout > 0 && recv_timeout < VH_REDIRECT_RECV_TIMEOUT && vh_redirect_is_target(t->host))
 		recv_timeout = VH_REDIRECT_RECV_TIMEOUT;
 	fd = vh_platform_connect(to, to_port, client->conn_timeout, client->send_timeout, recv_timeout);
 	if (fd < 0) {
-		VITALS_LOG("transaction %p can't connect to %s:%u: 0x%08x", (void *)t, t->host, t->port, (unsigned)fd);
+		VITALS_LOG("transaction %p can't connect to %s:%u: 0x%08x", (void *)t, t->host, connect_port(t), (unsigned)fd);
 		return fd;
 	}
-	VITALS_VERBOSE("transaction %p connects to %s:%u: socket %d", (void *)t, t->host, t->port, fd);
+	VITALS_VERBOSE("transaction %p connects to %s:%u: socket %d", (void *)t, t->host, connect_port(t), fd);
 	t->fd = fd;
 	int rc = t->https && t->via_proxy ? tunnel(t) : 0;
 	if (rc == 0 && t->https)
@@ -1192,7 +1210,7 @@ static void close_own_connection(VhTransaction *t)
 	else if (t->head_sent && !t->released) {
 		char key[600];
 		void *ssl = NULL;
-		int fd = vh_client_take_idle(t->client, idle_key(t, key, sizeof(key)), t->port, t->https, &ssl);
+		int fd = vh_client_take_idle(t->client, idle_key(t, key, sizeof(key)), connect_port(t), t->https, &ssl);
 		if (fd >= 0)
 			vh_connection_closed(t->client, t, fd, ssl);
 	}
@@ -1290,7 +1308,7 @@ int cellHttpTransactionReleaseConnection(CellHttpTransId id, int *sid)
 	if (fd < 0)
 	{
 		char key[600];
-		fd = vh_client_take_idle(t->client, idle_key(t, key, sizeof(key)), t->port, t->https, &t->ssl);
+		fd = vh_client_take_idle(t->client, idle_key(t, key, sizeof(key)), connect_port(t), t->https, &t->ssl);
 	}
 	if (fd < 0)
 		return VH_ERROR_NO_CONNECTION;

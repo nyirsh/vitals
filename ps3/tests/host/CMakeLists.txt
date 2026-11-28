@@ -116,6 +116,50 @@ if(EXISTS ${VITALS_PS3DK_INCLUDE}/cell/http.h)
 	add_test(NAME vitals_http_probe
 		COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/../../tools/http_probe.sh host $<TARGET_FILE:vitals_http_probe>)
 	set_tests_properties(vitals_http_probe PROPERTIES TIMEOUT 300)
+
+	# Upgrades to https in the redirect list (http/test_upgrade.c) on the same libhttp and libssl,
+	# against the Vita's libhttp test server, which serves HTTP and HTTPS (run_upgrade_test.py)
+	add_executable(vitals_http_upgrade_tests
+		${HTTP}/src/core.c
+		${HTTP}/src/client.c
+		${HTTP}/src/headers.c
+		${HTTP}/src/transaction.c
+		${HTTP}/src/tls.c
+		${HTTP}/src/proxy.c
+		${HTTP}/src/cookie.c
+		${HTTP}/src/md5.c
+		${HTTP}/src/auth.c
+		${HTTP}/src/cache.c
+		${HTTP}/src/inflate.c
+		${HTTP}/src/unnamed.c
+		${HTTP}/src/util.c
+		${HTTP}/src/redirect.c
+		${SHARED}/src/host_map.c
+		${SHARED}/src/redirect_list.c
+		http/platform_http_posix.c
+		http/probe_host.c
+		${SSL}/src/core.c
+		${SSL}/src/ca_store.c
+		${SSL}/../../shared/src/ca_scan.c
+		${SSL}/src/sha1.c
+		${SSL}/src/certificate.c
+		${SSL}/src/connection.c
+		${SSL}/src/public.c
+		${SSL}/src/platform/gmtime.c
+		platform_posix.c
+		pool_posix.c
+		crypto_platform_posix.c
+		http/test_upgrade.c)
+	set_source_files_properties(http/test_upgrade.c
+		PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/http/include;${VITALS_PS3DK_INCLUDE}")
+	target_compile_definitions(vitals_http_upgrade_tests PRIVATE VITALS_DEBUG=2)
+	target_compile_options(vitals_http_upgrade_tests PRIVATE -std=gnu11 -g -Wall -Wextra -Werror
+		-fsanitize=address,undefined -fno-omit-frame-pointer)
+	target_link_options(vitals_http_upgrade_tests PRIVATE -fsanitize=address,undefined)
+	target_link_libraries(vitals_http_upgrade_tests PRIVATE mbedtls mbedx509 tfpsacrypto Threads::Threads)
+	add_test(NAME vitals_http_upgrade
+		COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/http/run_upgrade_test.py $<TARGET_FILE:vitals_http_upgrade_tests>)
+	set_tests_properties(vitals_http_upgrade PROPERTIES TIMEOUT 180)
 else()
 	message(STATUS "No PS3DK headers in ${VITALS_PS3DK_INCLUDE}: the libhttp probe's host run isn't built")
 endif()

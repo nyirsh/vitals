@@ -28,6 +28,14 @@ typedef int (*VitalsRedirectListKeep)(void *context, const VitalsHostRule *rule)
 int vitals_redirect_list_read(VitalsRedirectListRead read, char *work, VitalsRedirectListKeep keep,
     void *context);
 
+/* Called for each line (without its newline, a cut one only when the cut fell inside a comment),
+ * which points into the reader's line buffer; returns nonzero to stop reading */
+typedef int (*VitalsRedirectListLine)(void *context, const char *line, size_t length);
+/* As vitals_redirect_list_read, but every line goes to line, for a caller that reads more than the
+ * host pairs from the list (the upgrades to https, host_map.h) */
+int vitals_redirect_list_read_lines(VitalsRedirectListRead read, char *work, VitalsRedirectListLine line,
+    void *context);
+
 #ifdef __cplusplus
 }
 #endif

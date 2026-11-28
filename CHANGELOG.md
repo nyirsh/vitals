@@ -1,10 +1,14 @@
 # Changelog
 
+## 2.2
+
+- (Vita, PS3) redirects.txt can move a game's plain HTTP requests to HTTPS, for a whole host or only some of its paths, in games that already use HTTPS
+- (Vita3K) Installers for Windows, macOS and Linux
+
 ## 2.1
 
 - (PS3) Brought vitals to PS3 too with the same functionalities, except that the XMB is not yet supported
 - (RPCS3) Installers for Windows, macOS and Linux
-- (Vita3K) Installers for Windows, macOS and Linux
 - (vitals-app) Improved app UI, added DNS redirection tests too
 - (vitals-app) Added options, you can now disable specific functions on the fly
 - (Vita) All vitals files are moved to ux0:data/vitals/system: not writing to vs0 anymore makes it safer

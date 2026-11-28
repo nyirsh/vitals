@@ -92,6 +92,20 @@ The app's **Test connections** requests each old host as a game would, and passe
 
 For now, only up to a maximum of 32 hosts can be redirected (trying to be cautious with memory usage and performance), maybe one day after more careful testing the restriction will be lifted. Malformed host names are also ignored.
 
+### Upgrades to HTTPS
+
+The same file can move a game's plain HTTP requests to HTTPS, for a whole host or only some of its paths:
+
+```
+# http://host[:port][/path]          https://host[:port]
+http://api.game.example/v1           https://api.game.example
+http://cdn.game.example              https://cdn.example.net
+```
+
+A request to `http://api.game.example/v1/...` (the path where a segment ends: `/v1`, `/v1/x` or `/v1?x`, not `/v10`) then goes over TLS to the second host, on port 443 unless the line gives one, with its path and query kept and the certificate checked against that host. The first host's port is 80 unless given. A request without a matching line, and every other host, is left as it is. Up to 32 such lines are read, next to the host pairs.
+
+It only applies to games that already use HTTPS themselves (they have set up Sony's TLS library, which an upgrade needs), and only while **TLS** is **On**, as Sony's TLS is too old for most servers worth upgrading to; otherwise the request is sent as plain HTTP, as written. With HTTP on **Redirects off**, the file isn't read, so nothing is upgraded either. Redirects a game follows are upgraded too. Only requests made through Sony's HTTP library can be upgraded: a game's own network code, or an HTTP library built into it, is out of reach.
+
 ## DNS rules
 
 `redirects.txt` is for the HTTP library only. For every other lookup (a game's own UDP or TCP connections, and the other system libraries), put rules in `ux0:data/vitals/dns.txt`, one `host target` pair per line, where the target is another host name, an IPv4 address, or `block`:
