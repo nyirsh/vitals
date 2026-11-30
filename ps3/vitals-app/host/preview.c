@@ -89,7 +89,7 @@ int main(int argc, char **argv)
 	/* An unsupported system: nothing to install */
 	AppHome unsupported = {{0, 0, "", NULL, "4.92 CEX, PS3HEN 3.4.1", NULL, 0},
 	                       "This system isn't supported",
-	                       "4.92 CEX, PS3HEN 3.4.1. vitals is made for 4.93 CEX with Cobra, so it can't be installed here",
+	                       "4.92 CEX, PS3HEN 3.4.1. vitals is made for 4.92 or 4.93 CEX with Cobra, so it can't be installed here",
 	                       fresh + 1, 3, 0, NULL, 0};
 	app_draw_home(canvas, &unsupported);
 	save(out, "home-unsupported");

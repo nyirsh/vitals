@@ -84,6 +84,25 @@ static int sony_ca_path(const SonyCa *ca, char path[256], char file[16])
 	return vs_platform_sony_cert_path(path, 256, file) != 0 ? -1 : 0;
 }
 
+/* Whether this firmware's flash has the CA. The table is 4.93's, whose CA_LIST.cer ends with four
+ * roots 4.92's doesn't have (4.92's file is the first 41174 bytes of 4.93's): on 4.92 those parts
+ * are past its end, so they are names Sony's doesn't know, which Mozilla's bundle has (the app
+ * leaves out of it only the Sony CAs it can read). The CAnn files are the same on both */
+static int sony_ca_on_flash(const SonyCa *ca)
+{
+	if (ca->number != 0)
+		return 1;
+	char path[256], file[16];
+	if (sony_ca_path(ca, path, file) != 0)
+		return 0;
+	int fd = vs_platform_file_open(path);
+	if (fd < 0)
+		return 0;
+	int64_t size = vs_platform_file_size(fd);
+	vs_platform_file_close(fd);
+	return size >= (int64_t)ca->offset + ca->length;
+}
+
 static int read_sony_ca(const SonyCa *ca, char *buffer, size_t size, uint32_t *required, int writing)
 {
 	char path[256], file[16];
@@ -446,7 +465,7 @@ const char *vs_ca_store_source(const unsigned char *der, size_t length, char tex
 {
 	uint32_t hash = vs_name_hash_raw(der, length);
 	for (size_t i = 0; i < VS_SONY_CAS; ++i) {
-		if (k_sony_cas[i].hash != hash)
+		if (k_sony_cas[i].hash != hash || !sony_ca_on_flash(&k_sony_cas[i]))
 			continue;
 		if (k_sony_cas[i].number == 0)
 			return "Sony's CA_LIST.cer";
@@ -470,8 +489,9 @@ void vs_ca_store_end(void)
 /* NID 0x68D3409E (0x2028): the PEM of the CA whose subject is the name, into buffer (size bytes,
  * zeroed first), and its size into *required, which is enough without a buffer. Sony's CAs first,
  * the first entry with the name's hash: one with a flag must have a bit of the mask, and a mask
- * with only CA01 to CA05's bits gets only those. A name Sony's table doesn't have is looked for in
- * Mozilla's bundle (once cellSslInit has run), whatever the mask. 0; 0x80740004 with neither buffer
+ * with only CA01 to CA05's bits gets only those. A name Sony's table doesn't have, or that isn't on
+ * this firmware's flash (sony_ca_on_flash), is looked for in Mozilla's bundle (once cellSslInit has
+ * run), whatever the mask. 0; 0x80740004 with neither buffer
  * nor required; 0x80740035 for a buffer too small; 0x80740037 for a CA that isn't there or isn't
  * allowed */
 int cellSsl_68D3409E(const void *name, char *buffer, size_t size, size_t *required, uint64_t mask)
@@ -488,7 +508,7 @@ int cellSsl_68D3409E(const void *name, char *buffer, size_t size, size_t *requir
 	for (size_t i = 0; i < VS_SONY_CAS && ca == NULL; ++i)
 		if (k_sony_cas[i].hash == hash)
 			ca = &k_sony_cas[i];
-	if (ca == NULL)
+	if (ca == NULL || !sony_ca_on_flash(ca))
 		return bundle_root(name, hash, buffer, size, required, writing);
 	if (ca->flag != 0 && (mask & mask_of(ca)) == 0)
 		return VS_ERROR_UNKNOWN_LOAD_CERT;

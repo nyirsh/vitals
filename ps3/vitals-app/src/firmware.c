@@ -134,8 +134,10 @@ const ConsoleInfo *console_info(void)
 		snprintf(info->text, sizeof(info->text), "RPCS3, %s", firmware);
 	else
 		snprintf(info->text, sizeof(info->text), "%s%s, %s", firmware, types[info->type], payload);
-	info->supported = info->major == 4 && info->minor == 93 && info->type == CONSOLE_TYPE_CEX && !info->hen &&
-	                  info->cobra;
+	/* 4.92 runs the same kernel code at the same addresses, the same libhttp and the same CAs but
+	 * four (ca_store.c's sony_ca_on_flash) */
+	info->supported = info->major == 4 && (info->minor == 92 || info->minor == 93) &&
+	                  info->type == CONSOLE_TYPE_CEX && !info->hen && info->cobra;
 	return info;
 }
 

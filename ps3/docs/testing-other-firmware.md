@@ -1,7 +1,7 @@
 # Helping vitals support your firmware
 
-vitals is tested on firmware 4.93 with Evilnat's Cobra CFW. If you're on another firmware (for
-example 4.92) or on PS3HEN, these steps collect what's needed to support it. Nothing here changes
+vitals is tested on firmware 4.92 / 4.93 with Evilnat's Cobra CFW. If
+you're on another firmware (for example 4.91) or on PS3HEN, these steps collect what's needed to support it. Nothing here changes
 your console until step 4, and you can undo step 4 from the vitals app.
 
 You need: webMAN MOD running, the PS3 and a computer on the same network, and an FTP client on the
@@ -16,9 +16,9 @@ vitals app first and reboot.
 Copy this and fill it in:
 
 ```
-Firmware version (e.g. 4.92):
+Firmware version (e.g. 4.91):
 CEX or DEX:
-CFW or HEN, and its version (e.g. Evilnat 4.92 Cobra, or PS3HEN 3.x):
+CFW or HEN, and its version (e.g. Evilnat 4.91 Cobra, or PS3HEN 3.x):
 webMAN MOD version:
 ```
 
@@ -61,7 +61,7 @@ dump (`/dump.ps3?lv2`): it can contain your console's unique IDs.
 ## 4. A test run
 
 1. Install the vitals app: copy the vitals `.pkg` to the PS3 and install it from Package Manager.
-2. The app only installs vitals on 4.93 CEX with Cobra; elsewhere it says "This system isn't
+2. The app only installs vitals on 4.92 or 4.93 CEX with Cobra; elsewhere it says "This system isn't
    supported". To install it anyway for this test, create an empty file named `unsupported.ok` in
    `/dev_hdd0/vitals/flags/` over FTP (create the `vitals` and `flags` folders if they aren't there;
    in FileZilla: right-click, Create new file). The app then says "installing anyway".
@@ -110,3 +110,18 @@ All seven matching means the DNS plugin's addresses (vitals-dns/src/lv2_493.h) h
 firmware too; the plugin still checks its function signatures itself at load, and the test run's
 vitals.log says whether it hooked. Taken with vitals' DNS plugin loaded but not hooked (no rules),
 so the syscall table held lv2's own descriptors.
+
+## For maintainers: 4.92 CEX, compared with 4.93
+
+```
+libssl.sprx   192687 bytes  cc16c5e22e5da4e5c74932b754dc73da232879a1177a0639d7c4932ae613d838
+libhttp.sprx  121490 bytes  323038053c91a528b25863375fe0d73ea947988813a178d5b702f5cefc5b5450
+```
+
+The seven lv2 lines are 4.93's, byte for byte, on a 4.92 CEX console. Both modules' headers (the
+parts of a SELF that aren't encrypted) match 4.93's: libhttp's segments are the same sizes, and
+libssl's code is, its data 192 bytes smaller (four of the CA table's 48-byte entries). The CA files
+(RPCS3's install of Sony's 4.92 update, whose two modules have the hashes above) are 4.93's, except
+CA_LIST.cer: 4.92's is the first 41174 bytes of 4.93's, which adds IdenTrust Commercial Root CA 1
+and three SSL.com roots. vitals' libssl looks those up in Mozilla's bundle on 4.92
+(vitals-ssl/src/ca_store.c, sony_ca_on_flash).

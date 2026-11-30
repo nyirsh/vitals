@@ -1000,6 +1000,38 @@ static void check_ca_by_name(const void *name, uint64_t mask, const unsigned cha
 	free(buffer);
 }
 
+/* 4.93's last four CA_LIST.cer roots, which 4.92's flash doesn't have: Sony's parts on 4.93; on
+ * 4.92 (sony-492/, its CA_LIST.cer cut where 4.92's ends) Mozilla's bundle's roots, whatever the mask,
+ * while the parts 4.92 has stay Sony's */
+static void test_sony_cas_492(const unsigned char *list, size_t list_length)
+{
+	/* IdenTrust Commercial Root CA 1, the first of the four */
+	int used = 0;
+	size_t required = 0, length;
+	void *ca = cellSsl_9447404F((unsigned char *)list + 41212, (unsigned char *)list + list_length, &used);
+	CHECK(ca != NULL);
+	void *name = SSLCERT_get_subject_name(ca);
+	void *first = cellSsl_9447404F((unsigned char *)list + 25, (unsigned char *)list + list_length, &used);
+	CHECK(first != NULL);
+	check_ca_by_name(name, UINT64_C(1) << 40, list + 41212, 1954);
+	CHECK_EQ(cellSsl_68D3409E(name, NULL, 0, &required, 0x1F), CA_UNKNOWN);
+
+	vs_ca_store_end();
+	snprintf(vs_test_sony_cert_directory, sizeof(vs_test_sony_cert_directory), "%s/sony-492", g_directory);
+	snprintf(vs_test_bundle_path, sizeof(vs_test_bundle_path), "%s/bundle-492.pem", g_directory);
+	unsigned char *text = read_file("bundle-492.pem", &length);
+	check_ca_by_name(name, 0x1F, text, length);
+	check_ca_by_name(SSLCERT_get_subject_name(first), UINT64_C(1) << 40, list + 25, 1224);
+	CHECK_EQ(cellSsl_68D3409E(SSLCERT_get_subject_name(first), NULL, 0, &required, 0x1F), CA_UNKNOWN);
+	free(text);
+
+	vs_ca_store_end();
+	snprintf(vs_test_sony_cert_directory, sizeof(vs_test_sony_cert_directory), "%s/sony", g_directory);
+	snprintf(vs_test_bundle_path, sizeof(vs_test_bundle_path), "%s/bundle.pem", g_directory);
+	SSLCERT_free(first);
+	SSLCERT_free(ca);
+}
+
 /* With the console's own CA files: what Sony's table says of them */
 static void test_sony_cas(void)
 {
@@ -1056,6 +1088,10 @@ static void test_sony_cas(void)
 	CHECK_EQ(cellSsl_68D3409E(name, NULL, 0, &required, 0x1F), CA_UNKNOWN);
 	check_ca_by_name(name, UINT64_C(1) << 40, list + 25, 1224);
 	SSLCERT_free(ca);
+
+	/* 4.93's files: what 4.92's lack */
+	if (list_length >= 41212 + 1954)
+		test_sony_cas_492(list, list_length);
 
 	/* The games Sony's knows get CA05 alone */
 	size_t ca05_length;

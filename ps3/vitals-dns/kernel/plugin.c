@@ -468,7 +468,7 @@ int plugin_main(uint64_t base, uint64_t sendto_entry, uint64_t recvfrom_entry)
 		/* The log needs cellFs: only when its four functions are the ones expected (indices 0 to 3) */
 		if (mismatch >= STATUS_SIGNATURE + 4 || mismatch < STATUS_SIGNATURE)
 			if (verify_lv2_files()) {
-				VITALS_LOG("not 4.93's lv2, nothing hooked; status 0x%016llx", (unsigned long long)mismatch);
+				VITALS_LOG("not 4.92 or 4.93's lv2, nothing hooked; status 0x%016llx", (unsigned long long)mismatch);
 			}
 		return 0;
 	}

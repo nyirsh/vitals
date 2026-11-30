@@ -78,6 +78,14 @@ def main():
         if (SONY_CERTS / "CA_LIST.cer").is_file():
             for certificate in SONY_CERTS.glob("CA*.cer"):
                 shutil.copy(certificate, sony / certificate.name)
+            # 4.92's flash: the same files, but CA_LIST.cer without the four roots 4.93 added at its
+            # end (4.92's is the first 41174 bytes of 4.93's); and a bundle with the first of them,
+            # IdenTrust Commercial Root CA 1, as the app writes it there
+            sony_492 = directory / "sony-492"
+            shutil.copytree(sony, sony_492)
+            list_493 = (sony / "CA_LIST.cer").read_bytes()
+            (sony_492 / "CA_LIST.cer").write_bytes(list_493[:41174])
+            (directory / "bundle-492.pem").write_bytes(list_493[41212:41212 + 1954])
         else:
             (sony / "CA02.cer").write_bytes(b"not CA02\n")
             (sony / "CA05.cer").write_bytes(b"not CA05\n")

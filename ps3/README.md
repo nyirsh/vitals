@@ -123,7 +123,8 @@ debug"): whether vitals' TLS is on (On, or Off and if not by a switch, why) and 
 off and an error sign when something failed. So if it ever freezes the console, cutting the power gives a boot without
 it, from which `dns.off` (or uninstalling) keeps it off. It reads `dns.txt` when it's loaded. It hooks nothing when:
 
-- lv2 isn't the one its addresses are for (4.93 CEX): it checks lv2's code before calling into it;
+- lv2 isn't the one its addresses are for (4.92 or 4.93 CEX, which have the same): it checks lv2's code before
+  calling into it;
 - `/dev_hdd0/vitals/flags/dns.off` is there;
 - `dns.txt` has no rules.
 
@@ -193,7 +194,9 @@ The certificate must also name the host games connect to: combined with
 
 The vitals app is in the XMB's Network column. Under its version it shows what the console runs
 (firmware, CEX or DEX, Cobra or PS3HEN, read as webMAN MOD reads them), and the connection test's
-report has the same line. vitals is made and tested for **4.93 CEX with Cobra**: on any other system
+report has the same line. vitals is made and tested for **4.93 CEX with Cobra**, and supports **4.92 CEX
+with Cobra**, which has the same kernel addresses, the same libhttp and Sony's CAs but the four 4.93
+added to `CA_LIST.cer` (libssl then gives Mozilla's copies of those). On any other system
 the app says so and offers no Install, Update, Reinstall or Options (Uninstall, the test and the
 documents stay). An empty `flags/unsupported.ok` lets it install anyway, for testing.
 
@@ -280,6 +283,8 @@ Decrypted modules (RPCS3: Utilities → Decrypt PS3 Binaries) are kept in the re
 with the console's CA files in `cert/` for the libssl host test and the XMB in `vsh/<cfw>/` (a custom
 firmware may patch it; the modules are Sony's on any), and the Vita's in `dumps/psv/3.65/`. Its
 `SOURCE.txt` says where they came from. The addresses the code quotes from Sony's modules are 4.93's.
+`dumps/ps3/4.92-cex/` has 4.92's `libssl.sprx` and `libhttp.sprx` (encrypted, as on the flash), its
+`cert/` and `version.txt`, from RPCS3's install of Sony's 4.92 CEX update, which match a 4.92 console's.
 
 ```
 python3 tools/prx_report.py ../dumps/ps3/4.93-cex/libssl.prx --exports

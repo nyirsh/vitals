@@ -6,7 +6,9 @@
  * console's lv2 (webMAN's /dump.ps3?lv2): the syscall table's 1024 entries end in zeros, every
  * descriptor in it has this TOC, and each function below has an lv2 descriptor pointing at it
  * (tools/lv2_symbols.py checks a dump again). Only addresses come from Mamba,
- * not its code (GPL-3.0) */
+ * not its code (GPL-3.0). 4.92 CEX's lv2 has the same: a 4.92 console's TOC, the descriptors of
+ * syscalls 707 and 710, sendto's and recvfrom's, and their first instructions are 4.93's
+ * (docs/testing-other-firmware.md) */
 
 #define LV2_BASE 0x8000000000000000ULL
 #define LV2_TOC 0x34FBB0

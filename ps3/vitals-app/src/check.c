@@ -243,7 +243,7 @@ static void report_about(CheckReport *report, const CheckService *s)
 	                 HTTP_ATTEMPTS);
 	const ConsoleInfo *console = console_info();
 	check_report_add(report, "console=%s (%s)\n", console->text,
-	                 console->supported ? "supported" : "not supported: vitals is made for 4.93 CEX with Cobra");
+	                 console->supported ? "supported" : "not supported: vitals is made for 4.92 or 4.93 CEX with Cobra");
 	(void)s;
 	check_report_add(report, "parts=HTTP: %s%s, TLS: %s%s in this process\n",
 	                 vitals_http < 0 ? "?" : vitals_http ? "vitals' libhttp " : "Sony's libhttp", http_release,

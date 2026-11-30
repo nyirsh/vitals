@@ -34,11 +34,12 @@ assert data[:8] == b"vitalsdn", data[:16]
 sendto, recvfrom, queries, rules, rewritten, renamed, status = struct.unpack(">QQQQQQQ", data[8:64])
 STATUS = {1: "started", 3: "off (dns.off)", 4: "no rules in dns.txt",
           5: "not hooked: the syscall table isn't lv2's own", 6: "hooked",
-          0x100: "not 4.93's lv2: the syscall dispatcher differs", 0x101: "not 4.93's lv2: its TOC isn't where expected"}
+          0x100: "not 4.92 or 4.93's lv2: the syscall dispatcher differs",
+          0x101: "not 4.92 or 4.93's lv2: its TOC isn't where expected"}
 SIGNED = ("cellFsOpen", "cellFsClose", "cellFsRead", "cellFsWrite", "copy_from_user", "copy_to_user",
           "recvfrom's handler", "sendto's handler")
-text = STATUS.get(status) or (f"not 4.93's lv2: {SIGNED[status - 0x200]} differs" if 0x200 <= status < 0x200 + len(SIGNED)
-                              else f"{status:#x}")
+text = STATUS.get(status) or (f"not 4.92 or 4.93's lv2: {SIGNED[status - 0x200]} differs"
+                              if 0x200 <= status < 0x200 + len(SIGNED) else f"{status:#x}")
 print(f"status: {text}")
 print(f"sendto {sendto}, recvfrom {recvfrom}, DNS queries seen {queries}, rules {rules}, queries renamed {renamed}, "
       f"answers rewritten {rewritten}")

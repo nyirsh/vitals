@@ -11,7 +11,7 @@ the same functions, so they work unchanged.
 | Console | Folder | Runs on | What it covers |
 |---|---|---|---|
 | PS Vita | [psv/](psv/) | firmware 3.60 or 3.65, taiHEN | the browser, apps and games |
-| PlayStation 3 | [ps3/](ps3/) | firmware 4.93 CEX, Evilnat's Cobra CFW | games and apps (the XMB, with PSN and the browser, keeps Sony's) |
+| PlayStation 3 | [ps3/](ps3/) | firmware 4.92 or 4.93 CEX, Cobra CFW (Evilnat's) | games and apps (the XMB, with PSN and the browser, keeps Sony's) |
 
 Each folder's README covers installing, using and building that console's vitals.
 
