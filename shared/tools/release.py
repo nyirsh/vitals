@@ -7,7 +7,8 @@ stopped halfway gets its release.
 
     shared/tools/release.py github|gitlab FILE... [--dry-run]
 
-GitHub: GITHUB_TOKEN (contents: write), GITHUB_REPOSITORY, GITHUB_SHA, GITHUB_API_URL. GitLab:
+GitHub: GITHUB_TOKEN (contents: write), GITHUB_REPOSITORY, GITHUB_SHA, GITHUB_API_URL; when GitHub only
+mirrors the repository, it first waits for the commit to get there. GitLab:
 CI_JOB_TOKEN, CI_PROJECT_ID, CI_COMMIT_SHA, CI_API_V4_URL; the files go to the project's generic
 package registry, linked from the release. Only the standard library is used."""
 import argparse
@@ -16,6 +17,7 @@ import os
 from pathlib import Path
 import re
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -73,7 +75,28 @@ class GitHub:
                          self.headers)
         return status != 404
 
+    def wait_for_commit(self, timeout=600, every=15):
+        """A repository that mirrors another gets the commit on the mirror's own schedule: a tag can only
+        go on a commit GitHub has, so wait for it (GitHub answers 422 for a commit it doesn't have)"""
+        url = f"{self.api}/repos/{self.repository}/commits/{self.commit}"
+        deadline = time.monotonic() + timeout
+        while True:
+            request = urllib.request.Request(url, headers=self.headers)
+            try:
+                with urllib.request.urlopen(request, timeout=60):
+                    return
+            except urllib.error.HTTPError as error:
+                error.close()
+                if error.code not in (404, 409, 422):
+                    raise SystemExit(f"GET {url}: {error.code}")
+            if time.monotonic() > deadline:
+                raise SystemExit(f"{self.repository} still doesn't have {self.commit} after {timeout} s: "
+                                 "is the mirror running?")
+            print(f"waiting for {self.commit[:8]} to reach {self.repository}")
+            time.sleep(every)
+
     def publish(self, release, text, files):
+        self.wait_for_commit()
         _, status = call("GET", f"{self.api}/repos/{self.repository}/git/ref/tags/{urllib.parse.quote(release)}",
                          self.headers)
         if status == 404:

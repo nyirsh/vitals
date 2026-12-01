@@ -21,6 +21,9 @@ The releases pages on [GitHub](https://github.com/nyirsh/vitals/releases) and
 [GitLab](https://gitlab.com/nyirsh/vitals/-/releases) have the Vita's `psv-vitals-app.vpk` and the PS3's
 `ps3-vitals-app.pkg`.
 
+vitals lives on [GitLab](https://gitlab.com/nyirsh/vitals), which builds and publishes every
+release; the [GitHub](https://github.com/nyirsh/vitals) repository mirrors it, releases included.
+
 For the RPCS3 emulator, download the installer for your system. Each is a single file with vitals
 inside it, and shows a menu like the app's: install, update or uninstall, update the certificates,
 the options, the changelog and the credits. Close RPCS3 first; the PS3 firmware must already be
@@ -49,7 +52,7 @@ need vitals' kernel plugin, which Vita3K doesn't run.
 - `psv/`: the Vita's kernel plugin, libssl, libhttp, browser TLS provider and app, built in
   VitaSDK's Docker image (`make` in `psv/`).
 - `ps3/`: the PS3's libssl, libhttp, boot plugin, DNS kernel plugin and app, built in the
-  [vitals-ps3-sdk](https://github.com/nyirsh/vitals-ps3-sdk) Docker image (`make` in `ps3/`).
+  [vitals-ps3-sdk](https://gitlab.com/nyirsh/vitals-ps3-sdk) Docker image (`make` in `ps3/`).
 - `rpcs3/`: the RPCS3 installers for Windows, macOS and Linux, one file each with the PS3 app's
   modules inside it (`make` in `rpcs3/`, which builds the PS3 app first).
 - `vita3k/`: the Vita's libssl and libhttp built for Vita3K, which runs no kernel plugin (their

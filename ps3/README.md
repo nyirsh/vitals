@@ -247,7 +247,7 @@ it's needed; to get a newer one:
 make pull
 ```
 
-The image's Dockerfile and its CI are [vitals-ps3-sdk](https://github.com/nyirsh/vitals-ps3-sdk); `make IMAGE=...` builds with
+The image's Dockerfile and its CI are [vitals-ps3-sdk](https://gitlab.com/nyirsh/vitals-ps3-sdk); `make IMAGE=...` builds with
 another image or tag.
 
 Then:
@@ -308,7 +308,7 @@ Not covered by it:
   decrypted modules from outside it.
 - **Function names** in `tools/names/` come from RPCS3's module tables (GPL-2.0); they are the
   names of Sony's API, not RPCS3's code.
-- **PS3DK**, the build environment, is fetched and built by [vitals-ps3-sdk](https://github.com/nyirsh/vitals-ps3-sdk) under its
+- **PS3DK**, the build environment, is fetched and built by [vitals-ps3-sdk](https://gitlab.com/nyirsh/vitals-ps3-sdk) under its
   own licenses (MIT for its own code, GPL for GCC and binutils), with vitals' patch to its prx-gen.
   Only the linker script derived from its own is in this repository, under its MIT license.
 - **Mbed TLS**, which libssl links, is under the Apache License 2.0, and is downloaded at build time;
