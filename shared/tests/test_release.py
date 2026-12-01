@@ -96,7 +96,11 @@ class ReleaseTests(unittest.TestCase):
         return mock.patch.dict(os.environ, {"CI_API_V4_URL": self.base + "/api/v4", "CI_PROJECT_ID": "7",
                                             "CI_COMMIT_SHA": "abc", "CI_JOB_TOKEN": "t"})
 
+    # The commit is on GitHub already, as release.py waits for it there first
+    COMMIT = "/repos/o/r/commits/abc"
+
     def test_github_releases_with_tag_and_files(self):
+        Recorder.existing = {self.COMMIT}
         with self.github(), redirect_stdout(io.StringIO()):
             host = release.GitHub()
             self.assertFalse(host.released("2.1"))
@@ -109,10 +113,17 @@ class ReleaseTests(unittest.TestCase):
         self.assertTrue(all(h.get("Authorization") == "Bearer t" for _, _, _, h in Recorder.calls))
 
     def test_github_finishes_a_tag_left_without_its_release(self):
-        Recorder.existing = {"/repos/o/r/git/ref/tags/2.1"}
+        Recorder.existing = {self.COMMIT, "/repos/o/r/git/ref/tags/2.1"}
         with self.github(), redirect_stdout(io.StringIO()):
             release.GitHub().publish("2.1", "- one\n", self.files)
         self.assertNotIn("/repos/o/r/git/refs", [path for method, path, _, _ in Recorder.calls if method == "POST"])
+
+    def test_github_waits_for_the_mirror_then_gives_up(self):
+        with self.github(), redirect_stdout(io.StringIO()):
+            with self.assertRaises(SystemExit) as stopped:
+                release.GitHub().wait_for_commit(timeout=0, every=0)
+        self.assertIn("is the mirror running?", str(stopped.exception))
+        self.assertEqual([path for method, path, _, _ in Recorder.calls if method == "POST"], [])
 
     def test_gitlab_uploads_then_releases(self):
         with self.gitlab(), redirect_stdout(io.StringIO()):
