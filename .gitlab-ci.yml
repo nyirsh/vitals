@@ -3,10 +3,18 @@
 # once all of that passed, the release VERSION names is published when it isn't yet
 # (shared/tools/release.py): on GitLab, and on the GitHub mirror. GitLab is the project's home; the
 # GitHub repository only mirrors it (GitLab's push mirror), with no CI of its own
+#
+# Every job runs on this project's self-hosted runner, tagged vitals: a Docker executor that only
+# pulls the jobs' images (VitaSDK's, vitals-ps3-sdk), with no access to its host's Docker. Up to
+# three jobs run at once (both builds and the Vita's tests), so it has limit = 3. With the
+# project's instance runners off, nothing runs on GitLab's hosted runners
 stages:
   - build
   - test
   - release
+
+default:
+  tags: [vitals]
 
 build-psv:
   stage: build
