@@ -50,8 +50,19 @@ turns it back on:
 | `dns.off`       | the DNS rules                                                                                            |
 | `redirects.off` | the host redirects; vitals' libhttp stays                                                                |
 
+`resumption.fast` and `resumption.off` are the Options' **Resumption: Fast** and **Off**, which libssl
+reads when a game starts it (Off resumes nothing, every handshake a full one). A
+second connection to a server resumes the first's TLS session, which skips checking its certificates
+again (libhttp's check and the game's SSL callback still run, on the certificates the server sent
+then). **Safe**, the default, resumes TLS 1.3 sessions only, each with a fresh key exchange, as
+browsers do; **Fast** also resumes TLS 1.2 sessions (those with the extended master secret) and lets a
+TLS 1.3 server skip the key exchange: quicker, but a connection resumed that way is only as secret as
+the session it came from. Most TLS 1.3 servers don't allow skipping it, so Fast mostly helps TLS 1.2
+servers. The sessions are kept in libssl's pool (a sixteenth of it at most) for 10 minutes, never on
+disk, and never for PSN's sign-in or a server that asked for a client certificate.
+
 The vitals app's **Options** screen turns TLS, HTTP and the DNS rules on or off with Left and Right
-(and picks the debug output). HTTP has three: On (vitals' libhttp with the host redirects), Redirects
+(and picks the resumption and the debug output). HTTP has three: On (vitals' libhttp with the host redirects), Redirects
 off (in orange: vitals' libhttp without them, `redirects.off`) and Off (Sony's libhttp, which has
 none, `http.off`), as the redirects are vitals' libhttp's; START there ("Apply and reboot") writes the switches to `flags/` and installs the debug
 output's builds, showing each step, then reboots the console after 3 seconds. Back leaves it all as

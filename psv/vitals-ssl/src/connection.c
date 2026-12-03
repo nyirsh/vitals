@@ -289,6 +289,7 @@ void sceSslInternalFree(void *handle)
         return;
     mbedtls_ssl_free(&ssl->tls);
     mbedtls_ssl_config_free(&ssl->config);
+    vitals_session_free(ssl->offered);
     if (ssl->client_cert != NULL)
         (void)sceSslInternalCertFree(ssl->client_cert);
     if (ssl->client_key != NULL)
@@ -473,17 +474,13 @@ static uint32_t refused_flags(int reason)
 /* With a verify callback: Mbed TLS's own findings are dropped, and once it has the server's chain
  * (depth 0 is called last) the callback decides, as Sony's calls it, with the certificates as the
  * server sent them */
-static int verify_with_callback(void *context, mbedtls_x509_crt *certificate, int depth, uint32_t *flags)
+static int run_verify_callback(VsSsl *ssl, mbedtls_x509_crt *certificate)
 {
-    VsSsl *ssl = context;
-    *flags = 0;
-    if (depth > 0)
-        return 0;
     VsCert *certs = calloc(MAX_CHAIN, sizeof(*certs));
     void *handles[MAX_CHAIN];
     if (certs == NULL) {
         vs_note_out_of_memory();
-        return MBEDTLS_ERR_X509_ALLOC_FAILED;
+        return -1;
     }
     int count = 0;
     for (mbedtls_x509_crt *crt = certificate; crt != NULL && crt->raw.p != NULL && count < MAX_CHAIN; crt = crt->next) {
@@ -507,6 +504,18 @@ static int verify_with_callback(void *context, mbedtls_x509_crt *certificate, in
         vs_cert_return(&certs[i]);
     free(certs);
     VITALS_VERBOSE("ssl %p verify callback %d reason=%d chain=%d", (void *)ssl, accepted, ssl->verify_result, count);
+    return accepted != 0;
+}
+
+static int verify_with_callback(void *context, mbedtls_x509_crt *certificate, int depth, uint32_t *flags)
+{
+    VsSsl *ssl = context;
+    *flags = 0;
+    if (depth > 0)
+        return 0;
+    int accepted = run_verify_callback(ssl, certificate);
+    if (accepted < 0)
+        return MBEDTLS_ERR_X509_ALLOC_FAILED;
     if (!accepted)
         *flags = refused_flags(ssl->verify_result);
     return 0;
@@ -574,6 +583,40 @@ static int certificate_request(void *context, mbedtls_ssl_context *tls, const un
     return mbedtls_ssl_set_hs_own_cert(tls, (mbedtls_x509_crt *)crt, pk);
 }
 
+/* The key a connection's sessions are kept under (vitals/session_cache.h): the server's name and
+ * all its trust in the server rested on, so that a session is only resumed under the same checks:
+ * how the certificate is checked, the callback and its argument (libhttp's flags), the context's own
+ * CAs (by their digest) and whether the bundle counts, a client identity, the suites and ALPN names
+ * offered. 0, or -1 (no resumption for the connection) */
+static int make_session_key(VsSsl *ssl, const char *host)
+{
+    const VsContext *context = ssl->context;
+    const void *const *argument = context->verify_argument;
+    uintptr_t tags[] = {
+        (uintptr_t)ssl->check,
+        (uintptr_t)context->verify_callback,
+        (uintptr_t)context->verify_argument,
+        ssl->check == VS_CHECK_CALLBACK && argument != NULL ? (uintptr_t)argument[0] : 0,
+        (uintptr_t)context->no_bundle,
+        (uintptr_t)context->own_certificate,
+        (uintptr_t)ssl->check_address,
+        (uintptr_t)context->profile,
+    };
+    unsigned char bytes[32 + sizeof(context->suites) + 256];
+    size_t size = 32;
+    vs_store_digest(context->store, bytes);
+    memcpy(bytes + size, context->suites, sizeof(context->suites));
+    size += sizeof(context->suites);
+    for (int i = 0; i < 5 && context->alpn[i] != NULL; ++i) {
+        size_t length = strlen(context->alpn[i]) + 1;
+        if (length > sizeof(bytes) - size)
+            return -1;
+        memcpy(bytes + size, context->alpn[i], length);
+        size += length;
+    }
+    return vitals_session_key(&ssl->session_key, host, tags, sizeof(tags) / sizeof(tags[0]), bytes, size);
+}
+
 /* Mbed TLS for one connection, on its first connect: TLS 1.2 to 1.3, the host name the read BIO
  * carries as SNI and for the certificate check; an IPv4 address isn't sent, as Sony's */
 static int setup(VsSsl *ssl)
@@ -631,6 +674,15 @@ static int setup(VsSsl *ssl)
         mbedtls_ssl_conf_ca_cb(&ssl->config, vs_find_issuers_with_store, ssl);
         mbedtls_ssl_conf_verify(&ssl->config, verify_certificate, ssl);
     }
+    ssl->check = !verify                                 ? VS_CHECK_NONE
+                 : deferred                              ? VS_CHECK_DEFERRED
+                 : ssl->context->verify_callback != NULL ? VS_CHECK_CALLBACK
+                                                         : VS_CHECK_MBEDTLS;
+    /* Sessions are kept for a server whose certificate is checked, and never with the console's
+     * own ClientHello (which asks for no tickets) */
+    int resumable = ssl->check != VS_CHECK_NONE && ssl->context->profile != VITALS_SSL_PROFILE_CONSOLE;
+    if (resumable)
+        vitals_session_configure(&ssl->config);
     mbedtls_ssl_conf_cert_request_cb(&ssl->config, certificate_request, ssl);
     if (ssl->context->own_certificate != NULL && ssl->context->own_key != NULL) {
         result = mbedtls_ssl_conf_own_cert(&ssl->config, ssl->context->own_certificate, ssl->context->own_key);
@@ -654,6 +706,10 @@ static int setup(VsSsl *ssl)
     result = mbedtls_ssl_set_hostname(&ssl->tls, ssl->check_address ? NULL : host);
     if (result != 0)
         return result;
+    if (resumable && host != NULL && make_session_key(ssl, host) == 0) {
+        ssl->has_session_key = 1;
+        ssl->offered = vitals_session_offer(&ssl->session_key, &ssl->tls);
+    }
     mbedtls_ssl_set_bio(&ssl->tls, ssl, tls_send, tls_recv, NULL);
     ssl->ready = 1;
     VITALS_VERBOSE("ssl %p host=%s verify=%d", (void *)ssl, host != NULL ? host : "-", verify);
@@ -702,6 +758,89 @@ static int failed(VsSsl *ssl, int result)
     return -1;
 }
 
+/* What the connection's check found, for a session kept from it: Mbed TLS's flags for a deferred
+ * check (vitalsSslGetVerifyResult), the callback's reason, or 0 */
+static uint32_t check_found(const VsSsl *ssl)
+{
+    if (ssl->resumed)
+        return vitals_session_verify(ssl->offered);
+    if (ssl->check == VS_CHECK_DEFERRED)
+        return mbedtls_ssl_get_verify_result(&ssl->tls);
+    return ssl->check == VS_CHECK_CALLBACK ? (uint32_t)ssl->verify_result : 0;
+}
+
+/* After a handshake, and after each TLS 1.3 ticket: the session kept for the next connection */
+static void keep_session(VsSsl *ssl)
+{
+    if (!ssl->has_session_key)
+        return;
+    vitals_session_keep(&ssl->session_key, &ssl->tls, check_found(ssl),
+                        ssl->resumed ? NULL : mbedtls_ssl_get_peer_cert(&ssl->tls), ssl->resumed ? ssl->offered : NULL,
+                        ssl->certificate_requested);
+}
+
+typedef struct Replay {
+    VsSsl *ssl;
+    int accepted;
+} Replay;
+
+/* The callback's check of a resumed session's chain, as the server sent it then */
+static void replay(void *argument)
+{
+    Replay *run = argument;
+    VsSsl *ssl = run->ssl;
+    mbedtls_x509_crt chain;
+    mbedtls_x509_crt_init(&chain);
+    run->accepted = 0;
+    int count = vitals_session_chain_length(ssl->offered);
+    for (int i = 0; i < count; ++i) {
+        const unsigned char *der = NULL;
+        size_t size = 0;
+        if (vitals_session_chain(ssl->offered, i, &der, &size) != 0 ||
+            mbedtls_x509_crt_parse_der(&chain, der, size) != 0) {
+            mbedtls_x509_crt_free(&chain);
+            return;
+        }
+    }
+    run->accepted = count > 0 && run_verify_callback(ssl, &chain) == 1;
+    mbedtls_x509_crt_free(&chain);
+}
+
+/* The handshake is done. A session offered and not resumed is let go; one resumed is the
+ * connection's: its check is replayed with the chain it had (a callback's; a deferred check's
+ * flags are given back as they were found, vitalsSslGetVerifyResult), and when the callback
+ * refuses now the connection ends as a refused handshake does. Then the session is kept for the
+ * next connection (TLS 1.2's now; TLS 1.3's tickets arrive with the data). 0, or -1 when refused */
+static int finish_handshake(VsSsl *ssl, int large_stack)
+{
+    int resumed = mbedtls_ssl_vitals_resumed(&ssl->tls);
+    if (resumed == 0 || ssl->offered == NULL) {
+        vitals_session_free(ssl->offered);
+        ssl->offered = NULL;
+        resumed = 0;
+    }
+    ssl->resumed = resumed != 0;
+    if (ssl->resumed && ssl->check == VS_CHECK_CALLBACK) {
+        Replay run = {ssl, 0};
+        if (!large_stack || vs_platform_run_on_large_stack(replay, &run) != 0)
+            replay(&run);
+        if (!run.accepted) {
+            VITALS_LOG("ssl %p resumed, and the check refused its chain now: reason=%d", (void *)ssl,
+                       ssl->verify_result);
+            (void)mbedtls_ssl_send_alert_message(&ssl->tls, MBEDTLS_SSL_ALERT_LEVEL_FATAL,
+                                                 MBEDTLS_SSL_ALERT_MSG_BAD_CERT);
+            ssl->refused = 1;
+            ssl->failure = VS_FAILED_TLS;
+            ssl->tls_result = MBEDTLS_ERR_X509_CERT_VERIFY_FAILED;
+            return -1;
+        }
+    }
+    if (ssl->resumed)
+        VITALS_LOG("ssl %p resumed a session%s", (void *)ssl, resumed == 2 ? " without a key exchange" : "");
+    keep_session(ssl);
+    return 0;
+}
+
 typedef struct Handshake {
     VsSsl *ssl;
     int result;
@@ -720,6 +859,10 @@ static int connect_now(VsSsl *ssl)
         ssl->failure = VS_FAILED_TLS;
         return -1;
     }
+    if (ssl->refused) {
+        ssl->failure = VS_FAILED_TLS;
+        return -1;
+    }
     int result = setup(ssl);
     if (result != 0)
         return failed(ssl, result);
@@ -734,6 +877,8 @@ static int connect_now(VsSsl *ssl)
                        (unsigned int)mbedtls_ssl_get_verify_result(&ssl->tls));
         return returned;
     }
+    if (finish_handshake(ssl, 1) != 0)
+        return -1;
     ssl->handshake_done = 1;
     VITALS_LOG("ssl %p connected %s %s", (void *)ssl, mbedtls_ssl_get_version(&ssl->tls),
                mbedtls_ssl_get_ciphersuite(&ssl->tls));
@@ -752,7 +897,7 @@ int vitalsSslHandshake(void *handle)
     if (ssl->handshake_done)
         return 1;
     ssl->failure = VS_FAILED_NOTHING;
-    if (!vs_initialized()) {
+    if (!vs_initialized() || ssl->refused) {
         ssl->failure = VS_FAILED_TLS;
         return -1;
     }
@@ -766,6 +911,8 @@ int vitalsSslHandshake(void *handle)
                        (unsigned int)mbedtls_ssl_get_verify_result(&ssl->tls));
         return returned;
     }
+    if (finish_handshake(ssl, 0) != 0)
+        return -1;
     ssl->handshake_done = 1;
     VITALS_LOG("ssl %p connected %s %s", (void *)ssl, mbedtls_ssl_get_version(&ssl->tls),
                mbedtls_ssl_get_ciphersuite(&ssl->tls));
@@ -816,8 +963,11 @@ int sceSslInternalRead(void *handle, void *buffer, int size)
             result = MBEDTLS_ERR_SSL_CONN_EOF;
         /* TLS 1.3's session tickets, read on the way to the data, which Mbed TLS 4 reports: first as
          * a want-read with the transport untouched (it only took the message in), then as a ticket */
-        if (result == MBEDTLS_ERR_SSL_RECEIVED_NEW_SESSION_TICKET ||
-            (result == MBEDTLS_ERR_SSL_WANT_READ && ssl->failure == VS_FAILED_NOTHING))
+        if (result == MBEDTLS_ERR_SSL_RECEIVED_NEW_SESSION_TICKET) {
+            keep_session(ssl);
+            continue;
+        }
+        if (result == MBEDTLS_ERR_SSL_WANT_READ && ssl->failure == VS_FAILED_NOTHING)
             continue;
         return failed(ssl, result);
     }
@@ -846,8 +996,10 @@ int sceSslInternalWrite(void *handle, const void *buffer, int size)
         int result = mbedtls_ssl_write(&ssl->tls, (const unsigned char *)buffer + written,
                                        (size_t)(size - written));
         /* A TLS 1.3 session ticket read on the way, which Mbed TLS 4 reports */
-        if (result == MBEDTLS_ERR_SSL_RECEIVED_NEW_SESSION_TICKET)
+        if (result == MBEDTLS_ERR_SSL_RECEIVED_NEW_SESSION_TICKET) {
+            keep_session(ssl);
             continue;
+        }
         if (result <= 0)
             return written > 0 ? written : failed(ssl, result == 0 ? MBEDTLS_ERR_SSL_WANT_WRITE : result);
         written += result;

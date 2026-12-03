@@ -45,6 +45,16 @@ int vitals_redirects_read(unsigned int offset, void *buffer, unsigned int size)
     return read_file(VITALS_REDIRECTS_PATH, offset, buffer, size);
 }
 
+/* The TLS switches for libssl (vitals/switches.h) */
+int vitals_tls_options(void)
+{
+    SceIoStat status;
+    int options = sceIoGetstat(VITALS_RESUMPTION_FAST, &status) >= 0 ? VITALS_TLS_OPTION_FAST_RESUMPTION : 0;
+    if (sceIoGetstat(VITALS_RESUMPTION_OFF, &status) >= 0)
+        options |= VITALS_TLS_OPTION_NO_RESUMPTION;
+    return options;
+}
+
 int vitals_useragent_read(void *buffer, unsigned int size)
 {
     return read_file(VITALS_USERAGENT_PATH, 0, buffer, size);

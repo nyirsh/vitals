@@ -86,8 +86,9 @@ INSTALLED = SYSTEM + "/installed.txt"
 # What the boot plugin wrote on earlier releases, which uninstalling still deletes
 EARLIER_MARKERS = (SYSTEM + "/libhttp.active", SYSTEM + "/libssl.active")
 # Each component's switch: while it's there, that component is off from the next boot
-# (xmb-tls.off and xmb-http.off count only for a boot plugin built with XMB=1, which isn't installed)
-SWITCHES = [FLAGS + "/" + name for name in ("tls.off", "http.off", "dns.off", "redirects.off")]
+# (xmb-tls.off and xmb-http.off count only for a boot plugin built with XMB=1, which isn't installed);
+# and resumption.fast and resumption.off, the Options' Resumption, which libssl reads at cellSslInit
+SWITCHES = [FLAGS + "/" + name for name in ("tls.off", "http.off", "dns.off", "redirects.off", "resumption.fast", "resumption.off")]
 DNS_OFF = FLAGS + "/dns.off"
 LOG = LOGS + "/vitals.log"
 APP_LOG = LOGS + "/vitals-app.log"

@@ -7,6 +7,7 @@
 
 #include <mbedtls/platform.h>
 #include <mbedtls/platform_util.h>
+#include <psa/crypto.h>
 
 #include <stdlib.h>
 #include <string.h>
@@ -351,6 +352,25 @@ void vs_context_free_additions(VsContext *context)
     context->store = NULL;
 }
 
+/* A SHA-256 of the store's certificates, for a session's key (connection.c): a session kept while
+ * the context trusted some CAs is only resumed while it trusts the same. All zero without one */
+void vs_store_digest(const struct VsStore *store, unsigned char digest[32])
+{
+    memset(digest, 0, 32);
+    if (!is_store(store) || store->empty)
+        return;
+    psa_hash_operation_t hash = PSA_HASH_OPERATION_INIT;
+    size_t made = 0;
+    int ok = psa_hash_setup(&hash, PSA_ALG_SHA_256) == PSA_SUCCESS;
+    for (const mbedtls_x509_crt *crt = &store->chain; ok && crt != NULL && crt->raw.p != NULL; crt = crt->next)
+        ok = psa_hash_update(&hash, crt->raw.p, crt->raw.len) == PSA_SUCCESS;
+    if (!ok || psa_hash_finish(&hash, digest, 32, &made) != PSA_SUCCESS) {
+        psa_hash_abort(&hash);
+        /* Not 0: a store that can't be told apart is never another's */
+        memset(digest, 0xFF, 32);
+    }
+}
+
 /* Copies the store's certificates that issued child onto *candidates, which Mbed TLS frees */
 static int store_find(const VsStore *store, const mbedtls_x509_crt *child, mbedtls_x509_crt **candidates)
 {
@@ -457,7 +477,12 @@ unsigned int vitalsSslCheckChain(void *const certificates[], int count, const ch
 unsigned int vitalsSslGetVerifyResult(void *handle)
 {
     VsSsl *ssl = ssl_of(handle);
-    return ssl != NULL && ssl->ready ? (unsigned int)mbedtls_ssl_get_verify_result(&ssl->tls) : 0xFFFFFFFFu;
+    if (ssl == NULL || !ssl->ready)
+        return 0xFFFFFFFFu;
+    /* A resumed session's, as its check found it then (Mbed TLS checks nothing on resumption) */
+    if (ssl->resumed)
+        return (unsigned int)vitals_session_verify(ssl->offered);
+    return (unsigned int)mbedtls_ssl_get_verify_result(&ssl->tls);
 }
 
 /* NID 0x7B93015B */
@@ -503,6 +528,9 @@ int vitalsSslGetPeerCertificate(void *handle, int index, const unsigned char **d
     VsSsl *ssl = ssl_of(handle);
     if (ssl == NULL || !ssl->ready || index < 0 || der == NULL || size == NULL)
         return VS_ERROR_INVALID_VALUE;
+    /* A resumed session's chain, as the server sent it then */
+    if (ssl->resumed)
+        return vitals_session_chain(ssl->offered, index, der, size) == 0 ? 0 : VS_ERROR_INVALID_VALUE;
     const mbedtls_x509_crt *certificate = mbedtls_ssl_get_peer_cert(&ssl->tls);
     while (certificate != NULL && certificate->raw.p != NULL && index-- > 0)
         certificate = certificate->next;

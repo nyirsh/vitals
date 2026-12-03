@@ -18,6 +18,7 @@
 #                           VitaShell to install (tools/vita_comms.py)
 #   make plugin|ssl|http|browser|app [DEBUG=N]   one module (the PS3's names), with what it links first
 #   make http-burst         the burst's VPK (tests/http-burst), for tools/http_burst.sh
+#   make crypto-timing      the crypto timing's VPK (tests/crypto-timing)
 #   make pull               pulls the newest published image (vitasdk/vitasdk:latest)
 #   make editor             VS Code's navigation and errors with the image's headers (after make)
 #   make preview            the app's screens on this Mac with made-up data (../ps3/build/preview/)
@@ -79,6 +80,11 @@ app: vitals-app
 http-burst:
 	$(DOCKER) 'cmake -S tests/http-burst -B build/http-burst -DCMAKE_TOOLCHAIN_FILE=$$VITASDK/share/vita.toolchain.cmake -DCMAKE_BUILD_TYPE=Release && cmake --build build/http-burst'
 
+# The crypto timing (tests/crypto-timing): what a handshake's key exchange and signature checks cost on
+# the Vita; build/crypto-timing/vitals-timing.vpk, whose lines go to ux0:data/vitals-timing.txt
+crypto-timing:
+	$(DOCKER) 'cmake -S tests/crypto-timing -B build/crypto-timing -DCMAKE_TOOLCHAIN_FILE=$$VITASDK/share/vita.toolchain.cmake -DCMAKE_BUILD_TYPE=Release && cmake --build build/crypto-timing'
+
 # Drawn by the PS3's preview, which has the Vita's size too
 preview:
 	$(MAKE) -C ../ps3 preview
@@ -99,4 +105,4 @@ log app-log fetch status:
 clean:
 	$(foreach component,$(COMPONENTS),$(MAKE) -C $(component) clean;)
 
-.PHONY: all clean test update-certs upload-app http-burst log app-log fetch status preview pull editor plugin ssl http browser app stubs-plugin stubs-ssl $(COMPONENTS)
+.PHONY: all clean test update-certs upload-app http-burst crypto-timing log app-log fetch status preview pull editor plugin ssl http browser app stubs-plugin stubs-ssl $(COMPONENTS)

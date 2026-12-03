@@ -2,6 +2,7 @@
 
 #include "ca_index.h"
 #include "vitals/log.h"
+#include "vitals/signature_memo.h"
 
 #include <mbedtls/asn1.h>
 #include <mbedtls/base64.h>
@@ -623,12 +624,20 @@ int sceSslInternalCertVerifySignature(void *handle, void *key_handle, int *valid
     unsigned char hash[MBEDTLS_MD_MAX_SIZE];
     size_t hash_length;
     *valid = 0;
+    /* Found good before (vitals/signature_memo.h): libhttp checks the same server's chain on each
+     * connection */
+    if (vitals_signature_memo_known_key(crt->raw.p, crt->raw.len, &key->pk)) {
+        *valid = 1;
+        return 0;
+    }
     /* As Mbed TLS checks a chain: the signed part's hash, then the key's verification of it */
     if (psa_hash_compute(mbedtls_md_psa_alg_from_type(crt->MBEDTLS_PRIVATE(sig_md)), crt->tbs.p, crt->tbs.len,
                          hash, sizeof(hash), &hash_length) != PSA_SUCCESS)
         return 0;
     *valid = mbedtls_pk_verify_ext(crt->MBEDTLS_PRIVATE(sig_pk), &key->pk, crt->MBEDTLS_PRIVATE(sig_md), hash,
                                    hash_length, crt->MBEDTLS_PRIVATE(sig).p, crt->MBEDTLS_PRIVATE(sig).len) == 0;
+    if (*valid)
+        vitals_signature_memo_add_key(crt->raw.p, crt->raw.len, &key->pk);
     return 0;
 }
 

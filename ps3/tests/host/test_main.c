@@ -10,12 +10,16 @@
 
 #include "ca_saved.h"
 #include "ca_store.h"
+#include "certificate.h"
 #include "core.h"
 #include "ssl_api.h"
 #include "vs.h"
+#include "vitals/session_cache.h"
+#include "vitals/signature_memo.h"
 
 #include <mbedtls/platform_time.h>
 #include <mbedtls/platform_util.h>
+#include <mbedtls/x509_crt.h>
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -872,6 +876,58 @@ static void test_certificates(void)
 	SSLCERT_free(NULL);
 }
 
+/* The memo of signatures found good (vitals/signature_memo.h): a good one is remembered, by
+ * SSLCERT_verify and by Mbed TLS's own chain check; a bad one never is, and a certificate changed in
+ * its signature is still refused after the original was remembered */
+static void test_signature_memo(void)
+{
+	vitals_signature_memo_stop();
+	vitals_signature_memo_start(vs_lock, vs_unlock);
+	void *ca = read_certificate("ca.pem");
+	void *leaf = read_certificate("leaf.pem");
+	const mbedtls_x509_crt *ca_crt = vs_cert_crt(ca), *leaf_crt = vs_cert_crt(leaf);
+	mbedtls_pk_context *ca_key = vs_key_pk(SSLCERT_get_pubkey(ca));
+	mbedtls_pk_context *leaf_key = vs_key_pk(SSLCERT_get_pubkey(leaf));
+	CHECK(ca_crt != NULL && leaf_crt != NULL && ca_key != NULL && leaf_key != NULL);
+	CHECK_EQ(vitals_signature_memo_known_key(leaf_crt->raw.p, leaf_crt->raw.len, ca_key), 0);
+	CHECK_EQ(SSLCERT_verify(leaf, SSLCERT_get_pubkey(ca)), 1);
+	CHECK_EQ(vitals_signature_memo_known_key(leaf_crt->raw.p, leaf_crt->raw.len, ca_key), 1);
+	/* Asked again, from the memo */
+	CHECK_EQ(SSLCERT_verify(leaf, SSLCERT_get_pubkey(ca)), 1);
+	CHECK_EQ(SSLCERT_verify(ca, SSLCERT_get_pubkey(leaf)), 0);
+	CHECK_EQ(vitals_signature_memo_known_key(ca_crt->raw.p, ca_crt->raw.len, leaf_key), 0);
+
+	/* Mbed TLS's chain check, through signature-memo.patch: the same leaf and CA, as parsed by it */
+	vitals_signature_memo_stop();
+	vitals_signature_memo_start(vs_lock, vs_unlock);
+	mbedtls_x509_crt trusted, chain, changed;
+	mbedtls_x509_crt_init(&trusted);
+	mbedtls_x509_crt_init(&chain);
+	mbedtls_x509_crt_init(&changed);
+	CHECK_EQ(mbedtls_x509_crt_parse_der(&trusted, ca_crt->raw.p, ca_crt->raw.len), 0);
+	CHECK_EQ(mbedtls_x509_crt_parse_der(&chain, leaf_crt->raw.p, leaf_crt->raw.len), 0);
+	uint32_t flags = 0;
+	CHECK_EQ(mbedtls_x509_crt_verify(&chain, &trusted, NULL, NULL, &flags, NULL, NULL), 0);
+	CHECK_EQ(vitals_signature_memo_known(leaf_crt->raw.p, leaf_crt->raw.len, ca_crt->pk_raw.p, ca_crt->pk_raw.len), 1);
+	CHECK_EQ(mbedtls_x509_crt_verify(&chain, &trusted, NULL, NULL, &flags, NULL, NULL), 0);
+	/* The last byte is the signature's: the original's memo doesn't vouch for it */
+	unsigned char *bytes = malloc(leaf_crt->raw.len);
+	CHECK(bytes != NULL);
+	memcpy(bytes, leaf_crt->raw.p, leaf_crt->raw.len);
+	bytes[leaf_crt->raw.len - 1] ^= 0x01;
+	CHECK_EQ(mbedtls_x509_crt_parse_der(&changed, bytes, leaf_crt->raw.len), 0);
+	flags = 0;
+	CHECK(mbedtls_x509_crt_verify(&changed, &trusted, NULL, NULL, &flags, NULL, NULL) != 0);
+	CHECK((flags & MBEDTLS_X509_BADCERT_NOT_TRUSTED) != 0);
+	CHECK_EQ(vitals_signature_memo_known(bytes, leaf_crt->raw.len, ca_crt->pk_raw.p, ca_crt->pk_raw.len), 0);
+	free(bytes);
+	mbedtls_x509_crt_free(&changed);
+	mbedtls_x509_crt_free(&chain);
+	mbedtls_x509_crt_free(&trusted);
+	SSLCERT_free(leaf);
+	SSLCERT_free(ca);
+}
+
 /* libhttp's check on a connection: called once with the server's chain, the server's certificate
  * first; when it refuses, no connection (SSL_get_error 1) */
 static void test_verify_chain(void)
@@ -902,7 +958,94 @@ static void test_verify_chain(void)
 	g_check = NULL;
 	SSLCERT_free(g_trusted);
 	ERR_clear_error();
+	/* The first connection's session is kept (vitals/session_cache.h), the second's not: the pool
+	 * is back where it was once that goes */
+	unsigned kept = 0;
+	vitals_session_cache_use(&kept, NULL);
+	CHECK_EQ(kept, 1);
+	vitals_session_cache_clear();
 	CHECK_EQ(vs_test_pool_used, g_between_connections);
+}
+
+/* Session resumption (vitals/session_cache.h): the second connection to a server resumes the
+ * first's TLS 1.3 session, and libhttp's check runs again on the chain the server sent then */
+extern int vs_test_resumption;
+
+static int resumed_connection(const char *host, int expected)
+{
+	Connection connection;
+	int result = libhttp_connect(&connection, g_port + 2, host, 1, 0);
+	CHECK_EQ(result, expected);
+	int resumed = ((VsSsl *)connection.ssl)->resumed;
+	if (result == 1) {
+		char line[256];
+		/* TLS 1.3's tickets come before the first line */
+		CHECK(read_line(connection.ssl, line, sizeof(line)) > 0);
+		CHECK(strncmp(line, "sni=", 4) == 0);
+	}
+	libhttp_close(&connection);
+	return resumed;
+}
+
+static void test_resumption(void)
+{
+	g_trusted = read_certificate("ca.pem");
+	g_check = libhttp_check;
+	vitals_session_cache_clear();
+	CHECK_EQ(vitals_session_cache_fast(), 0);
+	g_check_calls = 0;
+	CHECK_EQ(resumed_connection("chain.test", 1), 0);
+	CHECK_EQ(g_check_calls, 1);
+	unsigned kept = 0;
+	vitals_session_cache_use(&kept, NULL);
+	CHECK(kept >= 1);
+	/* Resumed: the check replayed on the two certificates the server sent */
+	g_check_chain = 0;
+	CHECK_EQ(resumed_connection("chain.test", 1), 1);
+	CHECK_EQ(g_check_calls, 2);
+	CHECK_EQ(g_check_chain, 2);
+	CHECK_EQ(resumed_connection("chain.test", 1), 1);
+	vitals_session_cache_use(&kept, NULL);
+	CHECK(kept <= VITALS_SESSIONS_PER_SERVER);
+	/* The check refuses now: the resumed connection fails as a refused handshake */
+	g_check_refuses = 1;
+	CHECK_EQ(resumed_connection("chain.test", -KIND_SSL), 1);
+	g_check_refuses = 0;
+	ERR_clear_error();
+	/* Without a check, nothing is kept */
+	vitals_session_cache_clear();
+	Connection connection;
+	CHECK_EQ(libhttp_connect(&connection, g_port + 2, "chain.test", 0, 0), 1);
+	char line[256];
+	CHECK(read_line(connection.ssl, line, sizeof(line)) > 0);
+	libhttp_close(&connection);
+	vitals_session_cache_use(&kept, NULL);
+	CHECK_EQ(kept, 0);
+	/* The Options' Fast, read at cellSslInit: TLS 1.3 still resumes */
+	CHECK_EQ(cellSslEnd(), 0);
+	vs_test_resumption = VITALS_SESSIONS_FAST;
+	CHECK_EQ(cellSslInit(g_pool, sizeof(g_pool)), 0);
+	CHECK_EQ(vitals_session_cache_fast(), 1);
+	CHECK_EQ(resumed_connection("chain.test", 1), 0);
+	CHECK_EQ(resumed_connection("chain.test", 1), 1);
+	CHECK_EQ(cellSslEnd(), 0);
+	/* Off: nothing kept, nothing resumed */
+	vs_test_resumption = VITALS_SESSIONS_OFF;
+	CHECK_EQ(cellSslInit(g_pool, sizeof(g_pool)), 0);
+	g_check_calls = 0;
+	CHECK_EQ(resumed_connection("chain.test", 1), 0);
+	CHECK_EQ(resumed_connection("chain.test", 1), 0);
+	CHECK_EQ(g_check_calls, 2);
+	vitals_session_cache_use(&kept, NULL);
+	CHECK_EQ(kept, 0);
+	CHECK_EQ(cellSslEnd(), 0);
+	vs_test_resumption = VITALS_SESSIONS_SAFE;
+	CHECK_EQ(cellSslInit(g_pool, sizeof(g_pool)), 0);
+	vitals_session_cache_use(&kept, NULL);
+	CHECK_EQ(kept, 0);
+	g_check = NULL;
+	SSLCERT_free(g_trusted);
+	ERR_clear_error();
 }
 
 /* libhttp's client certificate (0x26058): the key written into a memory BIO a byte at a time, read
@@ -1575,6 +1718,7 @@ int main(int argc, char **argv)
 	test_convert();
 	test_gmtime();
 	test_certificates();
+	test_signature_memo();
 	test_verify_chain();
 	test_client_key();
 	test_public();
@@ -1582,6 +1726,8 @@ int main(int argc, char **argv)
 	test_saved_index();
 	test_ca_reading();
 	test_rsa_verify();
+	/* Last: it ends and starts the library again */
+	test_resumption();
 	CHECK_EQ(cellSslEnd(), 0);
 	test_loader_without_init("after cellSslEnd");
 	load_every_ca(&after);

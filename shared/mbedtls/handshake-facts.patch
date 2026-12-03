@@ -1,0 +1,97 @@
+vitals-ssl: what the last handshake was, which Mbed TLS forgets once it's done: whether it resumed a
+session, with a fresh key exchange or without, and whether TLS 1.2's used the extended master secret
+(mbedtls_ssl_vitals_resumed, mbedtls_ssl_vitals_extended_ms), for libssl's session cache
+(../shared/src/session_cache.c). Applied to the Mbed TLS 4.2 release by apply_patch.cmake
+
+--- a/include/mbedtls/ssl.h
++++ b/include/mbedtls/ssl.h
+@@ -1887,6 +1887,11 @@
+     mbedtls_ssl_user_data_t MBEDTLS_PRIVATE(user_data);
+ 
+     mbedtls_ssl_unused_data_t MBEDTLS_PRIVATE(unused);
++
++    /* vitals: how the last handshake went, which its own state no longer says once it's done
++     * (handshake-facts.patch): mbedtls_ssl_vitals_resumed(), mbedtls_ssl_vitals_extended_ms() */
++    unsigned char MBEDTLS_PRIVATE(vitals_resumed);
++    unsigned char MBEDTLS_PRIVATE(vitals_extended_ms);
+ };
+ 
+ /**
+@@ -4709,6 +4714,22 @@
+ const char *mbedtls_ssl_get_version(const mbedtls_ssl_context *ssl);
+ 
+ /**
++ * \brief          vitals: whether the last handshake resumed a session
++ *                 (handshake-facts.patch): 0 for a full handshake, 1 for a
++ *                 session resumed with a fresh key exchange (TLS 1.3's
++ *                 psk_dhe_ke), 2 for one resumed without (TLS 1.2's
++ *                 resumption, or TLS 1.3's psk_ke)
++ */
++int mbedtls_ssl_vitals_resumed(const mbedtls_ssl_context *ssl);
++
++/**
++ * \brief          vitals: 1 when the last handshake was TLS 1.2's with the
++ *                 extended master secret (RFC 7627), 0 otherwise
++ *                 (handshake-facts.patch)
++ */
++int mbedtls_ssl_vitals_extended_ms(const mbedtls_ssl_context *ssl);
++
++/**
+  * \brief          Return the (maximum) number of bytes added by the record
+  *                 layer: header + encryption/MAC overhead (inc. padding)
+  *
+--- a/library/ssl_tls.c
++++ b/library/ssl_tls.c
+@@ -1358,6 +1358,8 @@
+     mbedtls_ssl_handshake_set_state(ssl, MBEDTLS_SSL_HELLO_REQUEST);
+     ssl->flags &= MBEDTLS_SSL_CONTEXT_FLAGS_KEEP_AT_SESSION;
+     ssl->tls_version = ssl->conf->max_tls_version;
++    ssl->vitals_resumed = 0;
++    ssl->vitals_extended_ms = 0;
+ 
+     ssl->badmac_seen = 0;
+ 
+@@ -2825,8 +2827,19 @@
+     }
+ 
+     return mbedtls_ssl_get_ciphersuite_name(ssl->session->ciphersuite);
++}
++
++/* vitals: handshake-facts.patch */
++int mbedtls_ssl_vitals_resumed(const mbedtls_ssl_context *ssl)
++{
++    return ssl->vitals_resumed;
+ }
+ 
++int mbedtls_ssl_vitals_extended_ms(const mbedtls_ssl_context *ssl)
++{
++    return ssl->vitals_extended_ms;
++}
++
+ const char *mbedtls_ssl_get_version(const mbedtls_ssl_context *ssl)
+ {
+ #if defined(MBEDTLS_SSL_PROTO_DTLS)
+@@ -7382,6 +7395,10 @@
+ void mbedtls_ssl_handshake_wrapup(mbedtls_ssl_context *ssl)
+ {
+     int resume = ssl->handshake->resume;
++
++    /* vitals: handshake-facts.patch */
++    ssl->vitals_resumed = resume ? 2 : 0;
++    ssl->vitals_extended_ms = ssl->handshake->extended_ms == MBEDTLS_SSL_EXTENDED_MS_ENABLED;
+ 
+     MBEDTLS_SSL_DEBUG_MSG(3, ("=> handshake wrapup"));
+ 
+--- a/library/ssl_tls13_generic.c
++++ b/library/ssl_tls13_generic.c
+@@ -1248,6 +1248,10 @@
+ 
+ void mbedtls_ssl_tls13_handshake_wrapup(mbedtls_ssl_context *ssl)
+ {
++    /* vitals: handshake-facts.patch */
++    ssl->vitals_resumed = !mbedtls_ssl_tls13_key_exchange_mode_with_psk(ssl) ? 0 :
++                          mbedtls_ssl_tls13_key_exchange_mode_with_ephemeral(ssl) ? 1 : 2;
++    ssl->vitals_extended_ms = 0;
+ 
+     MBEDTLS_SSL_DEBUG_MSG(3, ("=> handshake wrapup"));
+ 

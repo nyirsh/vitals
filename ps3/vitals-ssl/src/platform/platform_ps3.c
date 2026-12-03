@@ -208,6 +208,15 @@ int vs_platform_file_stamp(const char *path, uint64_t *size, int64_t *modified)
 	return 0;
 }
 
+int vs_platform_resumption(void)
+{
+	CellFsStat status;
+	if (cellFsStat(VITALS_RESUMPTION_OFF, &status) == CELL_FS_SUCCEEDED)
+		return VITALS_SESSIONS_OFF;
+	return cellFsStat(VITALS_RESUMPTION_FAST, &status) == CELL_FS_SUCCEEDED ? VITALS_SESSIONS_FAST
+	                                                                       : VITALS_SESSIONS_SAFE;
+}
+
 int vs_platform_readable(const void *pointer)
 {
 	/* sys_page_attr_t: 24 bytes (two 64-bit words and the page size), which a 16-byte buffer here

@@ -541,11 +541,11 @@ void app_draw_options(uint32_t *p, const AppOptions *options)
 {
 	header(p, &options->status);
 	text(p, X(28), Y(97), "Options", white, 23);
-	/* Five items under the title fit above the note with the shorter cards, six with the home
-	 * screen's tight ones */
-	menu(p, options->items, options->count, options->selected, Y(135), options->count >= 6 ? 2 : 1);
+	/* The note on the title's line, at the right. The cards are the home screen's, whatever their
+	 * count: Options is on it only with seven items, which are drawn tight */
 	static const char note[] = "Reboot the console to apply the changes";
-	text(p, (CHECK_WIDTH - width(note, 15)) / 2, Y(482), note, muted, 15);
+	text(p, X(932) - width(note, 15), Y(104), note, muted, 15);
+	menu(p, options->items, options->count, options->selected, Y(135), 2);
 	footer(p, options->hints, options->hint_count);
 }
 

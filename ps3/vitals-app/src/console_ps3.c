@@ -1,5 +1,5 @@
 /* The PS3's part of the shared app (console.h): what the system is (firmware.c), the words that
- * are the PS3's, the four switches in /dev_hdd0/vitals/flags, the network for the app's downloads, and
+ * are the PS3's, the switches in /dev_hdd0/vitals/flags, the network for the app's downloads, and
  * where the app's files are. vitals' operations themselves are install.c's */
 
 #include "console.h"
@@ -33,8 +33,8 @@ const ConsoleWords *console_words(void)
 }
 
 /* Each one's .off in /dev_hdd0/vitals/flags, which the boot plugin and vitals' libhttp read at the
- * next boot (common/vitals_paths.h). The XMB's own TLS and HTTP stay Sony's: no switch here
- * (vitals-boot/src/boot.c) */
+ * next boot (common/vitals_paths.h), and resumption.fast and .off, which libssl reads at cellSslInit. The
+ * XMB's own TLS and HTTP stay Sony's: no switch here (vitals-boot/src/boot.c) */
 static const ConsoleSwitchState tls_states[] = {
     {"On", "vitals TLS enabled", CONSOLE_TONE_USUAL, 0},
     {"Off", "Sony TLS enabled", CONSOLE_TONE_RED, 1},
@@ -50,10 +50,19 @@ static const ConsoleSwitchState dns_states[] = {
     {"On", "vitals DNS rules enabled", CONSOLE_TONE_USUAL, 0},
     {"Off", "vitals DNS rules disabled", CONSOLE_TONE_RED, 1},
 };
+/* How TLS sessions are resumed (shared/include/vitals/session_cache.h): Safe, TLS 1.3's with a
+ * fresh key exchange, as browsers; Fast also without one, and TLS 1.2's (resumption.fast); Off, none
+ * (resumption.off) */
+static const ConsoleSwitchState resumption_states[] = {
+    {"Safe", "TLS 1.3 sessions resumed with a fresh key exchange", CONSOLE_TONE_USUAL, 0},
+    {"Fast", "Also TLS 1.2 sessions, and TLS 1.3 without a key exchange", CONSOLE_TONE_ORANGE, 2},
+    {"Off", "No session resumed: every handshake a full one", CONSOLE_TONE_RED, 1},
+};
 static const ConsoleSwitch switches[] = {
     {"TLS", {VITALS_TLS_OFF, NULL, NULL}, tls_states, 2},
     {"HTTP", {VITALS_HTTP_OFF, VITALS_REDIRECTS_OFF, NULL}, http_states, 3},
     {"DNS rules", {VITALS_DNS_OFF, NULL, NULL}, dns_states, 2},
+    {"Resumption", {VITALS_RESUMPTION_OFF, VITALS_RESUMPTION_FAST, NULL}, resumption_states, 3},
 };
 
 /* Only a file here: the PS3 has no way to send its lines over the network */

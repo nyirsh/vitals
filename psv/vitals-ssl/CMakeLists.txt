@@ -29,6 +29,8 @@ add_executable(vitals_libssl
     src/platform_shims.c
     src/ca_index.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../../shared/src/ca_scan.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../shared/src/signature_memo.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../shared/src/session_cache.c
     ${VITALS_COMMON_DIR}/runtime/user_runtime.c
 )
 # The debug builds' log lines (vitals_log_sink.h)

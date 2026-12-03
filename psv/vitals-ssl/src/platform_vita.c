@@ -3,6 +3,7 @@
 #include "vitals/log.h"
 #include "user_runtime.h"
 #include "vitals/ca_store.h"
+#include "vitals/switches.h"
 
 #include <string.h>
 
@@ -207,4 +208,11 @@ int vs_platform_ca_saved_read(void *context, uint32_t offset, void *buffer, uint
 {
     (void)context;
     return vitals_ca_saved_read(offset, buffer, size);
+}
+
+int vs_platform_tls_options(void)
+{
+    int options = vitals_tls_options();
+    /* A kernel plugin without the call: none */
+    return options < 0 ? 0 : options;
 }

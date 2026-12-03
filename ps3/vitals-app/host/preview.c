@@ -128,7 +128,7 @@ int main(int argc, char **argv)
 	    {"TLS", "vitals TLS enabled", "On", 1, 1, 0, APP_TONE_USUAL, NULL, 0},
 	    {"HTTP", "Sony HTTP enabled", "Off", 1, 0, 1, APP_TONE_RED, NULL, 0},
 	    {"DNS rules", "vitals DNS rules disabled", "Off", 0, 0, 1, APP_TONE_RED, NULL, 0},
-	    {"Redirects", "vitals redirects enabled", "On", 1, 1, 0, APP_TONE_USUAL, NULL, 0},
+	    {"Resumption", "TLS 1.3 sessions resumed with a fresh key exchange", "Safe", 1, 1, 0, APP_TONE_USUAL, NULL, 0},
 	    {"Debug output", "For debugging only: logs the calls and any failures", "Basic debug", 1, 0, 0, APP_TONE_ORANGE, NULL, 0},
 	    {"Logs", "Debug output goes to vitals.log and vitals-app.log in /dev_hdd0/vitals/logs", "File", 1, 1, 1, APP_TONE_USUAL, NULL, 0},
 	};
@@ -144,6 +144,11 @@ int main(int argc, char **argv)
 	screen.selected = 4;
 	app_draw_options(canvas, &screen);
 	save(out, "options-debug");
+	/* Debug output off: no Logs line, the cards the same size */
+	screen.count = 5;
+	screen.status.debug_output = NULL;
+	app_draw_options(canvas, &screen);
+	save(out, "options-no-debug");
 	static const char *const applying[] = {"DNS rules off: wrote /dev_hdd0/vitals/flags/dns.off",
 	                                       "Debug output: Full debug",
 	                                       "Copied libssl-debug2.sprx to /dev_hdd0/vitals/system/libssl.sprx",

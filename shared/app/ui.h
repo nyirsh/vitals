@@ -94,8 +94,8 @@ typedef struct {
 	unsigned hint_count;
 } AppHome;
 
-/* The Options screen: the four switches (On or Off) and the debug output, with the note that a
- * reboot applies them */
+/* The Options screen: the switches, the debug output and, while it's on, where its lines go, with
+ * the note that a reboot applies them */
 typedef struct {
 	AppStatus status;
 	const AppMenuItem *items;

@@ -1,0 +1,67 @@
+vitals-ssl: a memo of the certificate signatures already found good, which a chain checked again
+(the same server's, on its next connection) skips: libssl sets mbedtls_x509_crt_signature_memo
+(../shared/src/signature_memo.c), and the rest of Mbed TLS sees no change. Only a
+certificate's signature by its issuer's key is remembered, never the server's handshake signature.
+Applied to the Mbed TLS 4.2 release by apply_patch.cmake
+
+--- a/include/mbedtls/x509_crt.h
++++ b/include/mbedtls/x509_crt.h
+@@ -597,6 +597,21 @@
+ #endif /* !MBEDTLS_X509_REMOVE_INFO */
+ 
+ /**
++ * \brief          vitals: signatures already found good, so that a chain checked
++ *                 again skips them (signature-memo.patch). Called with
++ *                 \p verified -1 before a certificate's signature is checked: 1
++ *                 when the key whose SubjectPublicKeyInfo is \p key made the
++ *                 signature of the certificate whose whole DER is \p signed_der,
++ *                 which is then taken as checked; and with \p verified 1 after
++ *                 a check that found it good. NULL (the default): every
++ *                 signature is checked.
++ */
++typedef int mbedtls_x509_crt_signature_memo_t(const mbedtls_x509_buf *signed_der,
++                                              const mbedtls_x509_buf *key,
++                                              int verified);
++extern mbedtls_x509_crt_signature_memo_t *mbedtls_x509_crt_signature_memo;
++
++/**
+  * \brief          Verify a chain of certificates.
+  *
+  *                 The verify callback is a user-supplied callback that
+--- a/library/x509_crt.c
++++ b/library/x509_crt.c
+@@ -2103,12 +2103,34 @@
+ }
+ #endif /* MBEDTLS_X509_CRL_PARSE_C */
+ 
++/* vitals: signatures already found good (signature-memo.patch) */
++mbedtls_x509_crt_signature_memo_t *mbedtls_x509_crt_signature_memo = NULL;
++
+ /*
+  * Check the signature of a certificate by its parent
+  */
++static int x509_crt_check_signature_uncached(const mbedtls_x509_crt *child,
++                                             mbedtls_x509_crt *parent,
++                                             mbedtls_x509_crt_restart_ctx *rs_ctx);
++
+ static int x509_crt_check_signature(const mbedtls_x509_crt *child,
+                                     mbedtls_x509_crt *parent,
+                                     mbedtls_x509_crt_restart_ctx *rs_ctx)
++{
++    mbedtls_x509_crt_signature_memo_t *memo = mbedtls_x509_crt_signature_memo;
++    if (memo != NULL && rs_ctx == NULL && memo(&child->raw, &parent->pk_raw, -1) == 1) {
++        return 0;
++    }
++    int ret = x509_crt_check_signature_uncached(child, parent, rs_ctx);
++    if (memo != NULL && ret == 0) {
++        (void) memo(&child->raw, &parent->pk_raw, 1);
++    }
++    return ret;
++}
++
++static int x509_crt_check_signature_uncached(const mbedtls_x509_crt *child,
++                                             mbedtls_x509_crt *parent,
++                                             mbedtls_x509_crt_restart_ctx *rs_ctx)
+ {
+     size_t hash_len;
+     unsigned char hash[MBEDTLS_MD_MAX_SIZE];

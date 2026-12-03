@@ -172,8 +172,9 @@ void vitals_reboot(void)
 
 /* ---- the switches ---- */
 
-/* Each one's .off in ux0:data/vitals/flags, the PS3's four (vitals/switches.h), which the app writes
- * and deletes and the kernel plugin reads */
+/* Each one's .off in ux0:data/vitals/flags, as the PS3's (vitals/switches.h), which the app writes
+ * and deletes and the kernel plugin reads; and resumption.fast and .off, which libssl asks the kernel
+ * plugin for at sceSslInit (vitals_tls_options) */
 static const ConsoleSwitchState tls_states[] = {
     {"On", "vitals TLS enabled", CONSOLE_TONE_USUAL, 0},
     {"Off", "Sony TLS enabled", CONSOLE_TONE_RED, 1},
@@ -189,10 +190,19 @@ static const ConsoleSwitchState dns_states[] = {
     {"On", "vitals DNS rules enabled", CONSOLE_TONE_USUAL, 0},
     {"Off", "vitals DNS rules disabled", CONSOLE_TONE_RED, 1},
 };
+/* How TLS sessions are resumed (shared/include/vitals/session_cache.h): Safe, TLS 1.3's with a
+ * fresh key exchange, as browsers; Fast also without one, and TLS 1.2's (resumption.fast); Off, none
+ * (resumption.off) */
+static const ConsoleSwitchState resumption_states[] = {
+    {"Safe", "TLS 1.3 sessions resumed with a fresh key exchange", CONSOLE_TONE_USUAL, 0},
+    {"Fast", "Also TLS 1.2 sessions, and TLS 1.3 without a key exchange", CONSOLE_TONE_ORANGE, 2},
+    {"Off", "No session resumed: every handshake a full one", CONSOLE_TONE_RED, 1},
+};
 static const ConsoleSwitch switches[] = {
     {"TLS", {VITALS_TLS_OFF, NULL, NULL}, tls_states, 2},
     {"HTTP", {VITALS_HTTP_OFF, VITALS_REDIRECTS_OFF, NULL}, http_states, 3},
     {"DNS rules", {VITALS_DNS_OFF, NULL, NULL}, dns_states, 2},
+    {"Resumption", {VITALS_RESUMPTION_OFF, VITALS_RESUMPTION_FAST, NULL}, resumption_states, 3},
 };
 
 /* The debug console, which a network logger (catlog) reads, or a file */

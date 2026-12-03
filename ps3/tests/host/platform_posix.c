@@ -186,6 +186,14 @@ int vs_platform_file_stamp(const char *path, uint64_t *size, int64_t *modified)
 	return 0;
 }
 
+/* VITALS_SESSIONS_*, which the tests set before cellSslInit */
+int vs_test_resumption;
+
+int vs_platform_resumption(void)
+{
+	return vs_test_resumption;
+}
+
 int vs_platform_readable(const void *pointer)
 {
 	return pointer != NULL;

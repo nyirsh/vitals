@@ -3,6 +3,9 @@
 #include "ca_index.h"
 #include "crypto_platform.h"
 #include "vitals/log.h"
+#include "vitals/session_cache.h"
+#include "vitals/signature_memo.h"
+#include "vitals/switches.h"
 
 #include <mbedtls/platform_util.h>
 #include <psa/crypto.h>
@@ -35,6 +38,8 @@ void vs_note_out_of_memory(void)
     vs_lock();
     g_out_of_memory = 1;
     vs_unlock();
+    /* The kept sessions give their memory back to the connections */
+    vitals_session_cache_clear();
 }
 
 int vs_take_out_of_memory(void)
@@ -116,6 +121,15 @@ int vs_library_init(unsigned int pool_size)
         g_initialized = 1;
         g_out_of_memory = 0;
         g_ca_index_state = 0;
+        vitals_signature_memo_start(vs_lock, vs_unlock);
+        /* A sixteenth of the pool for kept sessions (a few KB each), the Options' Fast from the
+         * kernel plugin */
+        int options = vs_platform_tls_options();
+        vitals_session_cache_start(pool_size > 0 ? pool_size / 16 : VS_SESSION_BUDGET,
+                                   options & VITALS_TLS_OPTION_NO_RESUMPTION     ? VITALS_SESSIONS_OFF
+                                   : options & VITALS_TLS_OPTION_FAST_RESUMPTION ? VITALS_SESSIONS_FAST
+                                                                                 : VITALS_SESSIONS_SAFE,
+                                   vs_lock, vs_unlock);
     }
     vs_unlock();
     VITALS_LOG("init pool=%u rc=%08X", pool_size, (unsigned int)result);
@@ -141,6 +155,8 @@ int sceSslTerm(void)
     if (g_ca_index_state > 0)
         vitals_ca_index_free(&g_ca_index);
     g_ca_index_state = 0;
+    vitals_session_cache_stop();
+    vitals_signature_memo_stop();
     mbedtls_psa_crypto_free();
     vitals_crypto_platform_free();
     vs_platform_heap_destroy();

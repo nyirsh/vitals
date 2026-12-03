@@ -1,5 +1,6 @@
 #include "vs.h"
 #include "vitals/error_map.h"
+#include "vitals/switches.h"
 #include "vitals_ssl.h"
 
 #include <mbedtls/x509_crt.h>
@@ -1313,6 +1314,156 @@ static void test_remaining(void)
     sceSslInternalCtxFree(tls10);
 }
 
+/* ---- session resumption (vitals/session_cache.h) ---- */
+
+extern int vs_test_tls_options;
+
+static void restart(int options)
+{
+    CHECK_EQ(sceSslTerm(), 0);
+    snprintf(vs_test_ca_path, sizeof(vs_test_ca_path), "%s", g_bundle);
+    vs_test_tls_options = options;
+    CHECK_EQ(sceSslInit(256 * 1024), 0);
+}
+
+static unsigned kept_sessions(void)
+{
+    unsigned count = 0;
+    vitals_session_cache_use(&count, NULL);
+    return count;
+}
+
+/* A deferred check (as the browser's) against the server the store trusts: 1 when the
+ * connection resumed a session */
+static int store_connection(void *store, const int *suites, const char *version)
+{
+    char line[128];
+    Browser browser;
+    open_nonblocking(&browser, suites, NULL, store, 0);
+    CHECK_EQ(wait_for(browser.transport.fd, browser.ssl, handshake_call, NULL, 0), 1);
+    CHECK(strcmp(vitalsSslGetVersion(browser.ssl), version) == 0);
+    /* A resumed connection gets the check and the chain of the one that made the session */
+    CHECK_EQ(vitalsSslGetCertificateFlags(browser.ssl), 0);
+    const unsigned char *der = NULL;
+    size_t der_size = 0;
+    CHECK_EQ(vitalsSslGetPeerCertificate(browser.ssl, 0, &der, &der_size), 0);
+    CHECK(der != NULL && der_size > 100 && der[0] == 0x30);
+    /* TLS 1.3's tickets come before the first line */
+    CHECK(read_line_nonblocking(&browser.transport, browser.ssl, line, sizeof(line)) > 0);
+    CHECK(strcmp(line, "sni=vitals-ssl.test\n") == 0);
+    int resumed = ((VsSsl *)browser.ssl)->resumed;
+    close_nonblocking(&browser);
+    return resumed;
+}
+
+static void test_resumption(void)
+{
+    char line[128];
+    static const int tls13_only[] = {0x1301, 0x1302, 0};
+    static const int tls12_only[] = {0xC02F, 0xC02B, 0};
+    restart(0);
+    CHECK_EQ(vitals_session_cache_fast(), 0);
+    void *store = vitalsSslStoreNew();
+    size_t size = 0;
+    char *pem = read_text(g_server_pem, &size);
+    CHECK_EQ(vitalsSslStoreAdd(store, pem, size), 0);
+    free(pem);
+
+    /* TLS 1.3: the first connection's ticket is kept, and the next resumes it (taking it out;
+     * its own ticket is kept in its place) */
+    CHECK_EQ(kept_sessions(), 0);
+    CHECK_EQ(store_connection(store, tls13_only, "TLSv1.3"), 0);
+    CHECK(kept_sessions() >= 1);
+    CHECK_EQ(store_connection(store, tls13_only, "TLSv1.3"), 1);
+    CHECK_EQ(store_connection(store, tls13_only, "TLSv1.3"), 1);
+    CHECK(kept_sessions() <= VITALS_SESSIONS_PER_SERVER);
+    /* Another store: other trust, so a key of its own, and nothing to resume */
+    void *other = vitalsSslStoreNew();
+    pem = read_text(g_server_pem, &size);
+    CHECK_EQ(vitalsSslStoreAdd(other, pem, size), 0);
+    free(pem);
+    pem = read_text(g_other_root, &size);
+    CHECK_EQ(vitalsSslStoreAdd(other, pem, size), 0);
+    free(pem);
+    CHECK_EQ(store_connection(other, tls13_only, "TLSv1.3"), 0);
+    vitalsSslStoreRelease(other);
+    /* Safe: TLS 1.2's sessions aren't kept */
+    vitals_session_cache_clear();
+    CHECK_EQ(store_connection(store, tls12_only, "TLSv1.2"), 0);
+    CHECK_EQ(kept_sessions(), 0);
+    CHECK_EQ(store_connection(store, tls12_only, "TLSv1.2"), 0);
+
+    /* The game's callback: replayed on the chain the session had, its signature check remembered */
+    g_callback_calls = 0;
+    Connection connection = open_checked("chain.test");
+    CHECK_EQ(sceSslInternalConnect(connection.ssl), 1);
+    CHECK(read_line(connection.ssl, line, sizeof(line)) > 0);
+    CHECK_EQ(((VsSsl *)connection.ssl)->resumed, 0);
+    close_connection(&connection);
+    connection = open_checked("chain.test");
+    CHECK_EQ(sceSslInternalConnect(connection.ssl), 1);
+    CHECK_EQ(((VsSsl *)connection.ssl)->resumed, 1);
+    CHECK_EQ(g_callback_calls, 2);
+    CHECK_EQ(g_callback_count, 2);
+    CHECK_EQ(((VsSsl *)connection.ssl)->verify_result, 0);
+    CHECK(read_line(connection.ssl, line, sizeof(line)) > 0);
+    CHECK(strcmp(line, "sni=chain.test\n") == 0);
+    close_connection(&connection);
+    /* It refuses now: the resumed connection fails as a refused handshake, with its reason */
+    g_callback_refuse = 1;
+    connection = open_checked("chain.test");
+    int result = sceSslInternalConnect(connection.ssl);
+    CHECK_EQ(result, -1);
+    CHECK_EQ(sceSslInternalGetError(connection.ssl, result), VS_KIND_SSL);
+    CHECK_EQ(((VsSsl *)connection.ssl)->resumed, 1);
+    CHECK_EQ(((VsSsl *)connection.ssl)->verify_result, 4);
+    close_connection(&connection);
+    g_callback_refuse = 0;
+    /* Another host name: a key of its own */
+    connection = open_checked("not-the-name.test");
+    CHECK_EQ(sceSslInternalConnect(connection.ssl), 1);
+    CHECK_EQ(((VsSsl *)connection.ssl)->resumed, 0);
+    close_connection(&connection);
+    /* Without a check, nothing is kept or offered */
+    vitals_session_cache_clear();
+    for (int i = 0; i < 2; ++i) {
+        connection = open_connection(g_port + 2, "chain.test", 0, 5000);
+        CHECK_EQ(sceSslInternalConnect(connection.ssl), 1);
+        CHECK(read_line(connection.ssl, line, sizeof(line)) > 0);
+        CHECK_EQ(((VsSsl *)connection.ssl)->resumed, 0);
+        close_connection(&connection);
+    }
+    CHECK_EQ(kept_sessions(), 0);
+
+    /* Fast: TLS 1.2's are kept too (the server uses the extended master secret) */
+    vitalsSslStoreRelease(store);
+    restart(VITALS_TLS_OPTION_FAST_RESUMPTION);
+    CHECK_EQ(vitals_session_cache_fast(), 1);
+    store = vitalsSslStoreNew();
+    pem = read_text(g_server_pem, &size);
+    CHECK_EQ(vitalsSslStoreAdd(store, pem, size), 0);
+    free(pem);
+    CHECK_EQ(store_connection(store, tls12_only, "TLSv1.2"), 0);
+    CHECK_EQ(kept_sessions(), 1);
+    CHECK_EQ(store_connection(store, tls12_only, "TLSv1.2"), 1);
+    CHECK_EQ(store_connection(store, tls13_only, "TLSv1.3"), 0);
+    CHECK_EQ(store_connection(store, tls13_only, "TLSv1.3"), 1);
+    vitalsSslStoreRelease(store);
+    /* Off (Off wins over Fast): nothing kept, nothing resumed */
+    restart(VITALS_TLS_OPTION_NO_RESUMPTION | VITALS_TLS_OPTION_FAST_RESUMPTION);
+    store = vitalsSslStoreNew();
+    pem = read_text(g_server_pem, &size);
+    CHECK_EQ(vitalsSslStoreAdd(store, pem, size), 0);
+    free(pem);
+    CHECK_EQ(store_connection(store, tls13_only, "TLSv1.3"), 0);
+    CHECK_EQ(store_connection(store, tls13_only, "TLSv1.3"), 0);
+    CHECK_EQ(kept_sessions(), 0);
+    vitalsSslStoreRelease(store);
+    /* Ended: everything let go */
+    restart(0);
+    CHECK_EQ(kept_sessions(), 0);
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 10) {
@@ -1352,6 +1503,7 @@ int main(int argc, char **argv)
     test_client_certificate();
     test_remaining();
     test_nonblocking();
+    test_resumption();
     CHECK_EQ(sceSslTerm(), 0);
     (void)g_alerts;
     (void)g_last_alert;

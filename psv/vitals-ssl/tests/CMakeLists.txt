@@ -36,6 +36,8 @@ add_executable(vitals_ssl_tests
     ${ROOT}/src/platform_shims.c
     ${ROOT}/src/ca_index.c
     ${SHARED_DIR}/src/ca_scan.c
+    ${SHARED_DIR}/src/signature_memo.c
+    ${SHARED_DIR}/src/session_cache.c
     platform_posix.c
     test_main.c
 )

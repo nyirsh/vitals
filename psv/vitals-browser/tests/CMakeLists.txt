@@ -64,7 +64,7 @@ add_library(vitals_ssl_host STATIC
     ${VITALS_SSL_ROOT}/tests/platform_posix.c
     ${VITALS_SSL_ROOT}/src/platform_shims.c
     ${VITALS_SSL_ROOT}/src/ca_index.c
-    ../../../shared/src/ca_scan.c)
+    ../../../shared/src/ca_scan.c ../../../shared/src/signature_memo.c ../../../shared/src/session_cache.c)
 target_include_directories(vitals_ssl_host BEFORE PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/sdk)
 target_include_directories(vitals_ssl_host PRIVATE ${VITALS_SSL_ROOT}/src ../../common/runtime ../../../shared/include
     PUBLIC ${VITALS_SSL_ROOT}/include)

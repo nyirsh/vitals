@@ -49,6 +49,8 @@ add_executable(vitals_http_tests
     ${VITALS_SSL_DIR}/src/platform_shims.c
     ${VITALS_SSL_DIR}/src/ca_index.c
     ${ROOT}/../../shared/src/ca_scan.c
+    ${ROOT}/../../shared/src/signature_memo.c
+    ${ROOT}/../../shared/src/session_cache.c
     ${VITALS_COMMON_DIR}/src/error_map.c
     ${ROOT}/../../shared/src/host_map.c
     ${ROOT}/../../shared/src/redirect_list.c

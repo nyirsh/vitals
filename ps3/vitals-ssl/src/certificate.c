@@ -11,6 +11,7 @@
 #include "crypto_platform.h"
 #include "ssl_api.h"
 #include "vs.h"
+#include "vitals/signature_memo.h"
 
 #include <mbedtls/asn1.h>
 #include <mbedtls/md.h>
@@ -480,14 +481,21 @@ int SSLCERT_verify(void *cert, void *key)
 	mbedtls_pk_context *pk = vs_key_pk(key);
 	if (crt == NULL || pk == NULL)
 		return -1;
+	/* Found good before (vitals/signature_memo.h): libhttp checks the same server's chain on each
+	 * connection */
+	if (vitals_signature_memo_known_key(crt->raw.p, crt->raw.len, pk))
+		return 1;
 	unsigned char hash[MBEDTLS_MD_MAX_SIZE];
 	size_t hash_length;
 	/* As Mbed TLS checks a chain: the signed part's hash, then the key's verification of it */
 	if (psa_hash_compute(mbedtls_md_psa_alg_from_type(crt->MBEDTLS_PRIVATE(sig_md)), crt->tbs.p, crt->tbs.len, hash,
 	                     sizeof(hash), &hash_length) != PSA_SUCCESS)
 		return 0;
-	return mbedtls_pk_verify_ext(crt->MBEDTLS_PRIVATE(sig_pk), pk, crt->MBEDTLS_PRIVATE(sig_md), hash, hash_length,
-	                             crt->MBEDTLS_PRIVATE(sig).p, crt->MBEDTLS_PRIVATE(sig).len) == 0;
+	int good = mbedtls_pk_verify_ext(crt->MBEDTLS_PRIVATE(sig_pk), pk, crt->MBEDTLS_PRIVATE(sig_md), hash, hash_length,
+	                                 crt->MBEDTLS_PRIVATE(sig).p, crt->MBEDTLS_PRIVATE(sig).len) == 0;
+	if (good)
+		vitals_signature_memo_add_key(crt->raw.p, crt->raw.len, pk);
+	return good;
 }
 
 /* SSLCERT_check_private_key (0x1d488): 1 when the private key is the certificate's, 0 when it isn't */

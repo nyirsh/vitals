@@ -121,6 +121,14 @@ int vs_platform_ca_saved_read(void *context, uint32_t offset, void *buffer, uint
     return -1;
 }
 
+/* The tests' TLS switches (VITALS_TLS_OPTION_*), which they set before sceSslInit */
+int vs_test_tls_options;
+
+int vs_platform_tls_options(void)
+{
+    return vs_test_tls_options;
+}
+
 /* Only the CA store's lookups by name use it (Sony's libhttp's verify callback), which vitals-http
  * doesn't make */
 unsigned int vs_platform_thread_id(void)

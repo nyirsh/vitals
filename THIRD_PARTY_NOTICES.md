@@ -12,6 +12,8 @@ vitals' libssl (`libssl.suprx` on the Vita, from `psv/vitals-ssl`; `libssl.sprx`
 - [offer-unknown-ciphersuites.patch](shared/mbedtls/offer-unknown-ciphersuites.patch) lets a ClientHello list cipher suites Mbed TLS doesn't implement
 - [certificate-request-callback.patch](shared/mbedtls/certificate-request-callback.patch) lets a client pick its certificate from a server's certificate request
 - [pkcs8-rsa-public-key.patch](shared/mbedtls/pkcs8-rsa-public-key.patch) gives an RSA private key read from PKCS#8 its public half, as the other key formats have, so it can be matched to its certificate
+- [signature-memo.patch](shared/mbedtls/signature-memo.patch) lets vitals' libssl remember the certificate signatures already found good, so a chain checked again skips them
+- [handshake-facts.patch](shared/mbedtls/handshake-facts.patch) keeps, after a handshake, whether it resumed a session and whether TLS 1.2's used the extended master secret, for vitals' libssl's session cache
 
 Each change is marked in the code. vitals also adds configuration headers and a platform adapter for each console (the PS3's in [ps3/vitals-ssl/src/platform](ps3/vitals-ssl/src/platform/)). This distribution selects the Apache License 2.0 offered by both projects; the license texts are `licenses/Mbed-TLS-LICENSE.txt` and `licenses/TF-PSA-Crypto-LICENSE.txt`.
 

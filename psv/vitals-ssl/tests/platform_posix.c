@@ -120,3 +120,11 @@ int vs_platform_ca_saved_read(void *context, uint32_t offset, void *buffer, uint
     (void)size;
     return (int)0x80010002;
 }
+
+/* The tests' TLS switches (VITALS_TLS_OPTION_*), which they set before sceSslInit */
+int vs_test_tls_options;
+
+int vs_platform_tls_options(void)
+{
+    return vs_test_tls_options;
+}

@@ -78,6 +78,20 @@ size at every call: Sony's must be there; the others add nothing when missing or
 index skips what isn't a certificate, so a mistake in the user's file costs only that block. The
 system's own `vs0:/data/external/cert/CA_LIST.cer` is left as it was.
 
+A second connection to a server resumes the first's TLS session
+([session_cache.h](../../shared/include/vitals/session_cache.h)): the sessions are kept in the
+process's pool (a sixteenth of it at most, 32 KiB without one), 10 minutes at most, 2 a server and 8
+in all, each under a key made of the host name and everything the check of the server depended on.
+With each go the chain the server sent and what its check found, which a resumed connection gets
+back; a game's verify callback runs again on that chain, the certificates' signatures remembered
+([signature_memo.h](../../shared/include/vitals/signature_memo.h)) so that it costs little, and its
+refusal ends the connection. Nothing is kept for a connection without a check, for PSN's sign-in
+(the console's own ClientHello) or when the server asked for a client certificate. **Safe**, the
+default, resumes TLS 1.3 sessions with a fresh key exchange only; the Options' **Fast**
+(`ux0:data/vitals/flags/resumption.fast`) also allows TLS 1.3 without one and TLS 1.2 sessions with
+the extended master secret, and **Off** (`resumption.off`) keeps nothing; vitals-ssl asks the kernel
+plugin for these at `sceSslInit` (`vitals_tls_options`).
+
 ## 4. Never hooked
 
 Nothing in vitals patches libssl. libssl's sizes and the offsets of Sony's certificate getters are

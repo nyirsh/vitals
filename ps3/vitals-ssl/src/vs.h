@@ -2,6 +2,7 @@
 #define VITALS_SSL_VS_H
 
 #include <mbedtls/ssl.h>
+#include "vitals/session_cache.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -147,6 +148,17 @@ typedef struct VsSsl {
 		int tls13;
 	} cipher;
 	const void *session;
+	/* Session resumption (vitals/session_cache.h): the key the connection's sessions are kept under,
+	 * when it has one; the session offered to the server, kept while the connection resumed it (its
+	 * chain and libhttp's check are the connection's then); whether it did; whether the server asked
+	 * for a client certificate (then nothing is kept); and a resumed session's check refused when
+	 * replayed: the connection is over */
+	int has_session_key;
+	VitalsSessionKey session_key;
+	VitalsSession *offered;
+	int resumed;
+	int certificate_requested;
+	int refused;
 } VsSsl;
 
 /* core.c */
@@ -216,6 +228,9 @@ int vs_platform_file_stamp(const char *path, uint64_t *size, int64_t *modified);
 int vs_platform_readable(const void *pointer);
 /* The running game's title ID ("BLUS31193"), 9 characters and a NUL; "" when there's none */
 void vs_platform_title_id(char id[10]);
+/* The Options' Resumption, VITALS_SESSIONS_* (vitals/session_cache.h): Off while
+ * VITALS_RESUMPTION_OFF is there, else Fast while VITALS_RESUMPTION_FAST is; read at cellSslInit */
+int vs_platform_resumption(void);
 
 /* BIO_write's, for the CA store: a memory BIO appends, a socket BIO sends; what was written, -1 when
  * it couldn't, -2 for a handle that isn't a BIO (SSL-C's) */

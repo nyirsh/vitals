@@ -5,8 +5,9 @@
  * the DNS kernel plugin, the app; tools/ps3_comms.py has the same list). /dev_hdd0/vitals itself
  * holds only what a user might edit; the rest is in its folders:
  *   system/   the modules, Mozilla's certificates and what the installers keep (not to be edited)
- *   flags/    a component's .off: while it's there, that component is off from the next boot; and
- *             debug.1 or debug.2, the installed modules' debug level
+ *   flags/    a component's .off: while it's there, that component is off from the next boot;
+ *             debug.1 or debug.2, the installed modules' debug level; resumption.fast and
+ *             resumption.off, the Options' Resumption: Fast and Off
  *   logs/     the debug builds' log and the app's
  *   reports/  the app's connection test reports
  * Only plain defines: the DNS kernel plugin includes it too */
@@ -52,6 +53,11 @@
 #define VITALS_REDIRECTS_OFF VITALS_FLAGS_DIRECTORY "/redirects.off"
 /* The app installs on a system vitals isn't made for (vitals-app/src/console.h), for testers */
 #define VITALS_UNSUPPORTED_OK VITALS_FLAGS_DIRECTORY "/unsupported.ok"
+/* The Options' Resumption: Fast (shared/include/vitals/session_cache.h): libssl also resumes TLS 1.3
+ * sessions without a key exchange, and keeps TLS 1.2's (with the extended master secret) */
+#define VITALS_RESUMPTION_FAST VITALS_FLAGS_DIRECTORY "/resumption.fast"
+/* Resumption: Off, every handshake a full one */
+#define VITALS_RESUMPTION_OFF VITALS_FLAGS_DIRECTORY "/resumption.off"
 /* The XMB's own TLS (the browser, PSN, the Store) stays Sony's, and so its HTTP too (vitals' libhttp
  * works on vitals' libssl): vitals-xmb/src/xmb.c */
 #define VITALS_XMB_TLS_OFF VITALS_FLAGS_DIRECTORY "/xmb-tls.off"

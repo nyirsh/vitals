@@ -26,6 +26,8 @@ add_executable(libssl
 	src/ca_store.c
 	src/ca_saved.c
 	../../shared/src/ca_scan.c
+	../../shared/src/signature_memo.c
+	../../shared/src/session_cache.c
 	src/sha1.c
 	src/certificate.c
 	src/connection.c

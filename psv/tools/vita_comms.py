@@ -56,8 +56,9 @@ INSTALLED = [
 ]
 # The user's lists and certificates
 LISTS = [VITALS + "/" + name for name in ("redirects.txt", "dns.txt", "custom-certs.pem")]
-# The Options' switches (vitals-app/vitals_paths.h): each part is off while its .off is there
-SWITCHES = [VITALS + "/flags/" + name for name in ("tls.off", "http.off", "dns.off", "redirects.off")]
+# The Options' switches (vitals/switches.h): each part is off while its .off is there, and TLS
+# resumption is Fast or Off while resumption.fast or resumption.off is
+SWITCHES = [VITALS + "/flags/" + name for name in ("tls.off", "http.off", "dns.off", "redirects.off", "resumption.fast", "resumption.off")]
 # What fetch takes: (folder, the names it takes, whether the folder may be missing)
 FETCH = [
     (VITALS + "/reports", ("connection-test-",), True),

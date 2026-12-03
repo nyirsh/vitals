@@ -6,6 +6,8 @@
 #include <mbedtls/ssl.h>
 #include <mbedtls/x509_crt.h>
 
+#include "vitals/session_cache.h"
+
 #include <stddef.h>
 #include <stdint.h>
 
@@ -159,7 +161,20 @@ typedef struct VsSsl {
     int quiet_shutdown;
     /* The items CBEC7D13 sets, which 24C6257F gives back */
     const void *items[13];
+    /* Session resumption (vitals/session_cache.h): the key this connection's sessions are kept
+     * under, when it has one; the session offered to the server, kept while the connection
+     * resumed it (its chain and its check are the connection's then); and whether it did */
+    int has_session_key;
+    VitalsSessionKey session_key;
+    VitalsSession *offered;
+    int resumed;
+    /* How the server's certificate is checked (VS_CHECK_*), and a resumed session's check
+     * refused when replayed: the connection is over */
+    int check;
+    int refused;
 } VsSsl;
+
+enum { VS_CHECK_NONE, VS_CHECK_DEFERRED, VS_CHECK_CALLBACK, VS_CHECK_MBEDTLS };
 
 /* A certificate: the server's, which the connection keeps (borrowed), or one 29AAC768 parsed */
 typedef struct VsCert {
@@ -183,6 +198,8 @@ int vs_library_init(unsigned int pool_size);
 
 /* vitals.c: vitals' additions to contexts */
 void vs_context_free_additions(VsContext *context);
+struct VsStore;
+void vs_store_digest(const struct VsStore *store, unsigned char digest[32]);
 /* The bundle's roots, then the context's store's certificates; context is the connection */
 int vs_find_issuers_with_store(void *context, const mbedtls_x509_crt *child, mbedtls_x509_crt **candidates);
 /* Applies the context's profile to a connection's configuration */
@@ -215,6 +232,8 @@ void vs_platform_heap_destroy(void);
 void vs_platform_heap_stats(unsigned int *capacity, unsigned int *peak, unsigned int *used);
 void vs_lock(void);
 void vs_unlock(void);
+/* Kept sessions' bytes when libssl has no pool of its own (vitals/session_cache.h) */
+#define VS_SESSION_BUDGET (32u * 1024u)
 /* SceNet's errno is cleared before each socket call, as Sony's socket BIO does */
 void vs_platform_clear_net_errno(void);
 int vs_platform_socket_close(int fd);
@@ -231,6 +250,8 @@ int vs_platform_ca_read(void *context, uint32_t offset, void *buffer, uint32_t s
  * plugin's vitals_ca_saved_read, which gives it only while it matches the store */
 int vs_platform_ca_saved_read(void *context, uint32_t offset, void *buffer, uint32_t size);
 unsigned int vs_platform_thread_id(void);
+/* The kernel plugin's TLS switches for this process (VITALS_TLS_OPTION_*, vitals/switches.h) */
+int vs_platform_tls_options(void);
 
 /* The SceSslInternal exports written so far (core.c, connection.c, certificate.c), with the
  * arguments Sony's libhttp passes */

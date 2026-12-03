@@ -111,6 +111,12 @@ http-burst:
 	$(DOCKER) '$(ENV) && cmake -Wno-deprecated -G Ninja -S tests/http-burst -B build/http-burst \
 		-DCMAKE_TOOLCHAIN_FILE=$(TOOLCHAIN) && cmake --build build/http-burst'
 
+# The crypto timing (tests/crypto-timing): what a handshake's key exchange and signature checks cost on
+# the PS3; its lines go to /dev_hdd0/vitals-timing.txt
+crypto-timing:
+	$(DOCKER) '$(ENV) && cmake -Wno-deprecated -G Ninja -S tests/crypto-timing -B build/crypto-timing \
+		-DCMAKE_TOOLCHAIN_FILE=$(TOOLCHAIN) && cmake --build build/crypto-timing'
+
 # The boot plugin, with DEBUG's log (build/vitals-boot-debugN)
 plugin:
 	$(DOCKER) '$(ENV) && cmake -Wno-deprecated -G Ninja -S vitals-boot -B $(BOOT_DIR) -DCMAKE_TOOLCHAIN_FILE=$(TOOLCHAIN) -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
@@ -224,4 +230,4 @@ build/ps3dk-include/cell/http.h:
 		tar cf - cell/http.h cell/http cell/ssl.h cell/ssl cell/rtc.h cell/error.h' | tar xf - -C build/ps3dk-include
 	$(DOCKER) 'cat /opt/ps3dk-src/LICENSE' > build/ps3dk-include/LICENSE
 
-.PHONY: dns-plugin update-certs all ssl http http-probe http-burst plugin app upload-app preview test rpcs3 install uninstall reboot log app-log status fetch pull editor clean
+.PHONY: dns-plugin update-certs all ssl http http-probe http-burst crypto-timing plugin app upload-app preview test rpcs3 install uninstall reboot log app-log status fetch pull editor clean

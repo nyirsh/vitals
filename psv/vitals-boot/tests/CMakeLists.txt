@@ -22,6 +22,8 @@ add_compile_definitions(VITALS_LOG_CONSOLE_ONLY)
 # (with the redirect lists' code and the DNS messages shared with the PS3, ../../../shared)
 set(SHARED_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../../shared)
 file(GLOB core_sources ${VITALS_COMMON_DIR}/src/*.c ${SHARED_DIR}/src/*.c)
+# Not the signature memo and session cache, which are libssl's and need Mbed TLS
+list(FILTER core_sources EXCLUDE REGEX "/(signature_memo|session_cache)\\.c$")
 add_library(vitals_core STATIC ${core_sources})
 target_include_directories(vitals_core PUBLIC ${VITALS_COMMON_DIR}/include ${SHARED_DIR}/include ${SHARED_DIR}/dns)
 

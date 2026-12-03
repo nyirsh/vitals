@@ -20,6 +20,7 @@ vitals_kernel:
       functions:
         - vitals_ca_read
         - vitals_ca_saved_read
+        - vitals_tls_options
     vitals_log:
       syscall: true
       functions:

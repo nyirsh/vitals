@@ -13,6 +13,8 @@
 #endif
 #include "vs.h"
 #include "vitals_log.h"
+#include "vitals/session_cache.h"
+#include "vitals/signature_memo.h"
 
 #include <psa/crypto.h>
 
@@ -58,6 +60,13 @@ int cellSslInit(void *pool, uint32_t size)
 	}
 	g_error_count = 0;
 	g_initialized = 1;
+	vitals_signature_memo_start(vs_lock, vs_unlock);
+	/* The sessions kept for resumption: a sixteenth of the pool at most */
+	int mode = vs_platform_resumption();
+	vitals_session_cache_start(size / 16, mode, vs_lock, vs_unlock);
+	VITALS_VERBOSE("cellSslInit: resumption %s, %u bytes",
+	               mode == VITALS_SESSIONS_OFF ? "off" : mode == VITALS_SESSIONS_FAST ? "fast" : "safe",
+	               (unsigned)(size / 16));
 	return 0;
 }
 
@@ -75,6 +84,8 @@ int cellSslEnd(void)
 	vitals_lock_report();
 #endif
 #endif
+	vitals_session_cache_stop();
+	vitals_signature_memo_stop();
 	g_initialized = 0;
 	vs_ca_store_end();
 	mbedtls_psa_crypto_free();

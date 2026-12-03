@@ -24,7 +24,9 @@ endif()
 # tls_fixer), to offer, in a ClientHello, suites it doesn't implement
 # (offer-unknown-ciphersuites.patch), and to let a client pick its certificate from a server's
 # certificate request (certificate-request-callback.patch); and so that a PKCS#8 RSA key has its
-# public half, as its certificate check needs (pkcs8-rsa-public-key.patch)
+# public half, as its certificate check needs (pkcs8-rsa-public-key.patch); and to remember the
+# certificate signatures already found good (signature-memo.patch), and to say how a handshake went
+# once it's done (handshake-facts.patch), for libssl's session cache
 FetchContent_Declare(vitals_mbedtls
     URL "${VITALS_MBEDTLS_ARCHIVE}"
     URL_HASH SHA256=${VITALS_MBEDTLS_SHA256}
@@ -41,6 +43,13 @@ FetchContent_Declare(vitals_mbedtls
     COMMAND ${CMAKE_COMMAND} -DPATCH_FILE=${VITALS_SHARED_MBEDTLS}/pkcs8-rsa-public-key.patch
         "-DPATCH_MARKER=vitals: the public half too"
         -DPATCH_SOURCE=tf-psa-crypto/extras/pkparse.c
+        -P ${VITALS_SHARED_MBEDTLS}/apply_patch.cmake
+    COMMAND ${CMAKE_COMMAND} -DPATCH_FILE=${VITALS_SHARED_MBEDTLS}/signature-memo.patch
+        -DPATCH_MARKER=mbedtls_x509_crt_signature_memo
+        -DPATCH_SOURCE=library/x509_crt.c
+        -P ${VITALS_SHARED_MBEDTLS}/apply_patch.cmake
+    COMMAND ${CMAKE_COMMAND} -DPATCH_FILE=${VITALS_SHARED_MBEDTLS}/handshake-facts.patch
+        -DPATCH_MARKER=mbedtls_ssl_vitals_resumed
         -P ${VITALS_SHARED_MBEDTLS}/apply_patch.cmake
 )
 FetchContent_MakeAvailable(vitals_mbedtls)

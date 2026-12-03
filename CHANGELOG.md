@@ -10,6 +10,8 @@
 - (PS3) Better libhttp matching
 - (PS3) A connection kept open for reuse is closed when the game changes the certificates it trusts or its SSL callback
 - (Vita3K) A game that closes its network and opens it again keeps working
+- (Vita, PS3) Faster repeat connections to the same server: TLS sessions are resumed, which skips checking the server's certificates again, and certificate signatures already checked aren't checked twice
+- (vitals-app) New Options switch, Resumption: Safe (the default) resumes only TLS 1.3 sessions, with a fresh key exchange, as browsers do; Fast also resumes TLS 1.2 sessions and TLS 1.3 ones without a key exchange, quicker but without forward secrecy for the resumed connection; Off resumes none
 
 ## 2.2
 
