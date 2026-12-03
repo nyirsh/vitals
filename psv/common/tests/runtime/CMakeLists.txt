@@ -5,3 +5,10 @@ target_compile_options(vitals_user_runtime_tests PRIVATE -Wall -Wextra -Werror -
 find_package(Threads REQUIRED)
 target_link_libraries(vitals_user_runtime_tests PRIVATE Threads::Threads)
 add_test(NAME vitals_user_runtime COMMAND vitals_user_runtime_tests)
+# The same with the Vita3K build's runtime (VITALS_VITA3K), whose heap Vita3K can't say is empty
+add_executable(vitals_user_runtime_vita3k_tests test_runtime.c ../../runtime/user_runtime.c)
+target_include_directories(vitals_user_runtime_vita3k_tests PRIVATE . ../../runtime)
+target_compile_definitions(vitals_user_runtime_vita3k_tests PRIVATE VITALS_RUNTIME_HOST_TEST=1 VITALS_VITA3K=1)
+target_compile_options(vitals_user_runtime_vita3k_tests PRIVATE -Wall -Wextra -Werror -fno-builtin -UNDEBUG)
+target_link_libraries(vitals_user_runtime_vita3k_tests PRIVATE Threads::Threads)
+add_test(NAME vitals_user_runtime_vita3k COMMAND vitals_user_runtime_vita3k_tests)

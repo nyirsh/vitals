@@ -29,7 +29,12 @@ SceClibMspace sceClibMspaceCreate(void *base, SceSize size) {
     heap_live = 1; used = peak = 0; return block;
 }
 void sceClibMspaceDestroy(SceClibMspace heap) { assert(heap == block && heap_live && used == 0); heap_live = 0; }
+#ifdef VITALS_VITA3K
+/* As Vita3K's: not implemented, so never empty; the runtime mustn't rely on it there */
+int sceClibMspaceIsHeapEmpty(SceClibMspace heap) { assert(heap == block); return 0; }
+#else
 int sceClibMspaceIsHeapEmpty(SceClibMspace heap) { assert(heap == block); return used == 0; }
+#endif
 void sceClibMspaceMallocStats(SceClibMspace heap, SceClibMspaceStats *s) {
     assert(heap == block); *s = (SceClibMspaceStats){VITALS_HTTP_HEAP_BYTES, VITALS_HTTP_HEAP_BYTES, peak, used};
 }
@@ -111,5 +116,9 @@ int main(void) {
     assert(vitals_user_runtime_stats(&stats)==0 && stats.outstanding==0 && stats.used==0 && stats.peak>0);
     assert(vitals_user_runtime_destroy()==0 && vitals_user_runtime_destroy()==0);
     assert(!block_live && !heap_live);
+    /* Made again once freed, as sceSslInit after sceSslTerm */
+    assert(vitals_user_runtime_init()==0);
+    p=__wrap_malloc(32); assert(p); __wrap_free(p);
+    assert(vitals_user_runtime_destroy()==0 && !block_live && !heap_live);
     puts("SceLibKernel runtime boundaries, failure cleanup and concurrent allocation: PASS");
 }

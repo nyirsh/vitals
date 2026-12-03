@@ -9,6 +9,7 @@
 - (PS3) Faster https connections
 - (PS3) Better libhttp matching
 - (PS3) A connection kept open for reuse is closed when the game changes the certificates it trusts or its SSL callback
+- (Vita3K) A game that closes its network and opens it again keeps working
 
 ## 2.2
 

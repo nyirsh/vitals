@@ -341,7 +341,10 @@ int main(void)
 	sceHttpDeleteTemplate(g_template);
 	sceHttpsUnloadCert();
 	sceHttpTerm();
-	sceSslTerm();
+	/* libssl again, as a game that ends its network and starts it later: its pool must be freed */
+	line("SslTerm rc=0x%08x", (unsigned)sceSslTerm());
+	line("SslInit again rc=0x%08x", (unsigned)sceSslInit(g_ssl_size));
+	line("SslTerm again rc=0x%08x", (unsigned)sceSslTerm());
 	line("done");
 	finish(0);
 	return 0;

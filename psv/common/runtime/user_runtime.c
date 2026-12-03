@@ -103,7 +103,13 @@ void vitals_user_runtime_report(const char *tag, int force) {
 int vitals_user_runtime_destroy(void) {
     if (g_heap != NULL) {
         if (!heap_lock()) return -1;
+#ifdef VITALS_VITA3K
+        /* Vita3K leaves sceClibMspaceIsHeapEmpty unimplemented, answering "not empty": the heap
+         * would never be freed, and the next sceSslInit would find it still there */
+        if (g_outstanding != 0) {
+#else
         if (g_outstanding != 0 || !sceClibMspaceIsHeapEmpty(g_heap)) {
+#endif
             heap_unlock();
             return -1;
         }
