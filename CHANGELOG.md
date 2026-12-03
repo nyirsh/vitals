@@ -8,6 +8,7 @@
 - (Vita) Installing vitals removes iTLS from config.txt wherever it was moved, not only from its own block
 - (PS3) Faster https connections
 - (PS3) Better libhttp matching
+- (PS3) A connection kept open for reuse is closed when the game changes the certificates it trusts or its SSL callback
 
 ## 2.2
 

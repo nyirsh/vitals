@@ -159,6 +159,22 @@ A build can carry another default in place of `libhttp/4.9.3-000 (CellOS)`, as t
 `USER_AGENT`: `make http USER_AGENT='libhttp/4.9.3-000 (CellOS) MyFork/1.0'` (1 to 127 printable
 ASCII characters, without `" \ # $ ; `` ` `` '`); `useragent.txt` still takes its place.
 
+## Kept connections
+
+As Sony's, vitals' libhttp keeps a client's connections open for its next requests while keep-alive
+is on (`cellHttpClientSetKeepAlive`, on by default), within the client's pools
+(`cellHttpClientSetPerHostKeepAliveMax`, 2 to a host by default, and the total and per-host pool
+sizes), on the list the Vita's libhttp uses too
+([shared/include/vitals/idle_list.h](../shared/include/vitals/idle_list.h)). An idle TLS connection
+holds about 27 KB of libssl's pool.
+
+A kept https connection is only reused while the client still checks servers the way it was checked:
+against the same CA list (`cellHttpsInit`) and with the same SSL callback and argument
+(`cellHttpClientSetSslCallback`). Changing either closes the kept TLS connections, so the next
+request has its own handshake. Sony's reuses them; a game that sets its SSL callback after its first
+request gets one more handshake with vitals'
+([tests/http-probe/vitals-differences.txt](tests/http-probe/vitals-differences.txt)).
+
 ## Custom certificates
 
 To trust your own servers, for example a community server with a self-signed certificate, put their

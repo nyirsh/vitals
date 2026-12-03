@@ -122,9 +122,10 @@ lists the headers as name and value pairs, both as Sony's do.
 2. **The text:** the status line, the cookies the jar has for the URL (after the app's cookie
    callback), the header list, then `Connection`, `Content-Length` for the methods with a body, and
    `Accept-Encoding: gzip` when gzip is on ([message.c](../vitals-http/src/message.c)).
-3. **The socket:** the connection's open one, when the last request left it to the same server;
-   otherwise a new one, through the resolver and `sceNetConnect`. A reused socket the server closed
-   meanwhile is replaced once, silently. A request to a redirected host waits at least 30 seconds for
+3. **The socket:** one kept open by an earlier request to the same server, from any connection of
+   the same template (see [Kept connections](#kept-connections)); otherwise a new one, through the
+   resolver and `sceNetConnect`. A reused socket the server closed meanwhile is replaced once,
+   silently. A request to a redirected host waits at least 30 seconds for
    an answer, whatever shorter receive timeout the app set. Through a proxy (the network settings',
    for a template made with `autoProxyConf` 1), the socket goes to the proxy, and `https` asks it
    for a tunnel first ([vitals-http/README.md](../vitals-http/README.md#proxies)).
@@ -137,12 +138,34 @@ lists the headers as name and value pairs, both as Sony's do.
 7. **The body:** `sceHttpReadData` reads it as the server sends it: by `Content-Length`, chunked, or
    until the server closes, and decompressed when it is gzip and the app asked for that. A body of
    known length fills the app's buffer up to its end, as some games read it in one call. Once read,
-   the socket goes back to the connection for the next request, when keep-alive allows it.
+   the socket is kept for the next request, when keep-alive allows it.
 
 With debug output on, each finished request is one line, `request <id> <method> <url> rc=… status=…`:
 on Basic (1) the URL's scheme and host only. Full (2) shows the whole URL, then every header sent
 and received and the start of each body, all as they are, PSN's sign-in, cookies and tokens
 included, so a Full log is as private as the account.
+
+### Kept connections
+
+A request on a connection made with keep-alive leaves its socket open once its response is read to
+the end, and the server allows it. The socket is kept on the connection's template, not the
+connection, so a game that makes a new connection for each request still reuses it
+([request.c](../vitals-http/src/request.c), on the list both consoles share,
+[shared/include/vitals/idle_list.h](../../shared/include/vitals/idle_list.h)). A template keeps at
+most 2 sockets to one server and 4 in all, closing the oldest first: an idle TLS connection holds
+about 27 KB of libssl's pool.
+
+A kept socket is only given to a request that would have opened the same one: the same host (without
+case), port, https or not, proxy and socket option, and for https the same HTTPS options and SSL
+callback and argument, so a connection a looser check accepted never serves a stricter one. Every
+kept TLS socket is closed once the certificates it was checked against change: `sceHttpsLoadCert`,
+`sceHttpsUnloadCert`, and the private calls that change the CAs or the client certificate. Deleting
+the template closes its sockets.
+
+The server decides how fast a new connection's first response comes. One that doesn't set
+`TCP_NODELAY` holds it until the TLS 1.3 session tickets sent before it are acknowledged, which the
+Vita delays by about 200 ms; the web servers in common use set it. Requests on a kept socket don't
+wait.
 
 ### Non-blocking requests
 
