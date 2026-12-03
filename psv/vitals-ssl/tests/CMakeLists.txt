@@ -61,6 +61,16 @@ target_compile_options(vitals_crypto_platform_tests PRIVATE -Wall -Wextra -Werro
 add_test(NAME vitals_crypto_platform COMMAND vitals_crypto_platform_tests)
 set_tests_properties(vitals_crypto_platform PROPERTIES TIMEOUT 20)
 
+# The certificate index over the bundles vitals ships: each certificate found by its subject
+add_executable(vitals_ca_index_bundle_tests test_ca_index_bundle.c ${ROOT}/src/ca_index.c ${ROOT}/src/platform_shims.c
+    ${SHARED_DIR}/src/ca_scan.c)
+target_include_directories(vitals_ca_index_bundle_tests PRIVATE ${ROOT}/src ${VITALS_COMMON_DIR}/runtime
+    ${VITALS_COMMON_DIR}/include ${SHARED_DIR}/include)
+target_link_libraries(vitals_ca_index_bundle_tests PRIVATE mbedtls vitals_vita_mock)
+target_compile_options(vitals_ca_index_bundle_tests PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+add_test(NAME vitals_ca_index_bundle COMMAND vitals_ca_index_bundle_tests ${SHARED_DIR}/assets/mozilla-certs.pem
+    ${ROOT}/../vitals-app/assets/sony-certs.pem)
+
 # The certificate index's exact trust of self-signed certificates, against a local server
 add_executable(vitals_exact_trust_tests test_exact_trust.c ${ROOT}/src/ca_index.c ${ROOT}/src/platform_shims.c
     ${SHARED_DIR}/src/ca_scan.c)

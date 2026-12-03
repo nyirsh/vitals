@@ -2,6 +2,8 @@
 #include "vitals/log.h"
 #include "vitals/ca_scan.h"
 
+#include <mbedtls/asn1.h>
+#include <mbedtls/pem.h>
 #include <mbedtls/platform.h>
 #include <psp2/io/fcntl.h>
 #include <stdlib.h>
@@ -11,6 +13,24 @@
 /* A read of the bundle at a time: through the kernel, each is a system call, so few */
 #define CHUNK_SIZE 4096u
 _Static_assert(VITALS_CA_INDEX_MAX_BLOCK == VITALS_CA_SCAN_BLOCK, "the index reads back what the scanner found");
+
+/* Debug builds on the console time the build's two parts, the bundle's reads and the certificates'
+ * parsing, logged with its event line. The build runs once, under libssl's lock */
+#if VITALS_DEBUG >= 1 && defined(__vita__)
+#include <psp2/kernel/processmgr.h>
+#define CA_TIMED 1
+static VitalsCaRead g_timed_read;
+static uint64_t g_read_us, g_parse_us;
+static unsigned int g_reads;
+
+static int timed_read(void *context, uint32_t offset, void *buffer, uint32_t size) {
+    uint64_t started = sceKernelGetSystemTimeWide();
+    int result = g_timed_read(context, offset, buffer, size);
+    g_read_us += sceKernelGetSystemTimeWide() - started;
+    ++g_reads;
+    return result;
+}
+#endif
 
 /* Hash of a distinguished name that agrees for names Mbed TLS considers equal (string values
  * compare case-insensitively)
@@ -30,20 +50,69 @@ static uint32_t hash_name(const mbedtls_x509_name *name) {
     return hash;
 }
 
-/* A block of the store (vitals/ca_scan.h): indexed when it's a certificate */
+/* Mbed TLS's own name parser (its library/x509_internal.h), which a certificate's parse uses for its
+ * issuer and subject: the index's hash then agrees with the one taken of a child's issuer */
+int mbedtls_x509_get_name(unsigned char **p, const unsigned char *end, mbedtls_x509_name *cur);
+
+/* The subject of a certificate's DER, as Mbed TLS reads it (x509_crt_parse_der_core): tbsCertificate's
+ * version, serial, signature algorithm, issuer and validity are stepped over, unchecked */
+static int subject_hash(unsigned char *p, const unsigned char *end, uint32_t *hash) {
+    size_t len;
+    mbedtls_x509_name subject;
+    if (mbedtls_asn1_get_tag(&p, end, &len, MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SEQUENCE) != 0) return -1;
+    end = p + len;
+    if (mbedtls_asn1_get_tag(&p, end, &len, MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SEQUENCE) != 0) return -1;
+    end = p + len;
+    /* version, [0] and optional */
+    if (mbedtls_asn1_get_tag(&p, end, &len, MBEDTLS_ASN1_CONTEXT_SPECIFIC | MBEDTLS_ASN1_CONSTRUCTED | 0) == 0)
+        p += len;
+    if (mbedtls_asn1_get_tag(&p, end, &len, MBEDTLS_ASN1_INTEGER) != 0) return -1;
+    p += len;
+    for (int i = 0; i < 3; ++i) { /* signature, issuer, validity */
+        if (mbedtls_asn1_get_tag(&p, end, &len, MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SEQUENCE) != 0) return -1;
+        p += len;
+    }
+    if (mbedtls_asn1_get_tag(&p, end, &len, MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SEQUENCE) != 0) return -1;
+    memset(&subject, 0, sizeof(subject));
+    int result = len != 0 ? mbedtls_x509_get_name(&p, p + len, &subject) : 0;
+    /* An empty subject is hashed as Mbed TLS leaves it: one entry, all zero */
+    if (result == 0) *hash = hash_name(&subject);
+    mbedtls_asn1_free_named_data_list_shallow(subject.next);
+    return result;
+}
+
+/* A block of the store (vitals/ca_scan.h): indexed by its subject when it's a certificate. Only the
+ * PEM is decoded and the subject read, not the whole certificate (its key, extensions): a handshake
+ * parses the roots it's given in full (vitals_ca_index_find). The full parse was about a quarter of
+ * the index's build on the console, which every process makes for its first https connection */
 static int add_entry(void *context, const unsigned char *block, size_t block_length, uint32_t start,
     uint32_t end) {
     VitalsCaIndex *index = context;
-    mbedtls_x509_crt crt;
+    mbedtls_pem_context pem;
+    size_t used, der_length;
+    uint32_t hash = 0;
+    (void)block_length;
     if (index->count >= VITALS_CA_INDEX_MAX_ENTRIES) return 0;
-    mbedtls_x509_crt_init(&crt);
-    if (mbedtls_x509_crt_parse(&crt, block, block_length + 1) == 0 && crt.raw.p != NULL) {
+    mbedtls_pem_init(&pem);
+#ifdef CA_TIMED
+    uint64_t started = sceKernelGetSystemTimeWide();
+#endif
+    int indexed = mbedtls_pem_read_buffer(&pem, "-----BEGIN CERTIFICATE-----", "-----END CERTIFICATE-----",
+                                          block, NULL, 0, &used) == 0;
+    if (indexed) {
+        unsigned char *der = (unsigned char *)mbedtls_pem_get_buffer(&pem, &der_length);
+        indexed = subject_hash(der, der + der_length, &hash) == 0;
+    }
+#ifdef CA_TIMED
+    g_parse_us += sceKernelGetSystemTimeWide() - started;
+#endif
+    if (indexed) {
         VitalsCaEntry *entry = &index->entries[index->count++];
-        entry->name_hash = hash_name(&crt.subject);
+        entry->name_hash = hash;
         entry->offset = start;
         entry->length = end - start;
     }
-    mbedtls_x509_crt_free(&crt);
+    mbedtls_pem_free(&pem);
     return 0;
 }
 
@@ -88,7 +157,19 @@ int vitals_ca_index_build(VitalsCaIndex *index, VitalsCaRead read, void *context
         goto cleanup;
     }
     scanner->chunk_size = CHUNK_SIZE;
+#ifdef CA_TIMED
+    uint64_t started = sceKernelGetSystemTimeWide();
+    g_timed_read = read;
+    g_read_us = g_parse_us = 0;
+    g_reads = 0;
+    int scanned = vitals_ca_scan(scanner, MAX_FILE_SIZE, timed_read, context, add_entry, index);
+    VITALS_LOG("event=ca.index took %u ms: %u reads %u ms, parsing %u ms",
+        (unsigned int)((sceKernelGetSystemTimeWide() - started) / 1000u), g_reads,
+        (unsigned int)(g_read_us / 1000u), (unsigned int)(g_parse_us / 1000u));
+    if (scanned != 0) goto cleanup;
+#else
     if (vitals_ca_scan(scanner, MAX_FILE_SIZE, read, context, add_entry, index) != 0) goto cleanup;
+#endif
 
     VITALS_LOG("event=ca.index entries=%u", (unsigned int)index->count);
     if (index->count == 0) {
@@ -116,7 +197,7 @@ int vitals_ca_index_find(void *context, const mbedtls_x509_crt *child,
     const VitalsCaIndex *index = context;
     mbedtls_x509_crt *head = NULL;
     unsigned char *block = NULL;
-    uint32_t hash;
+    uint32_t hash = 0;
     int result = 0;
 
     if (candidates == NULL) return MBEDTLS_ERR_X509_BAD_INPUT_DATA;
