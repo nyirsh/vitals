@@ -51,3 +51,11 @@ foreach(target mbedtls mbedx509 tfpsacrypto)
     target_include_directories(${target} PUBLIC "${CMAKE_CURRENT_LIST_DIR}")
     target_compile_options(${target} PRIVATE -ffunction-sections -fdata-sections -Os)
 endforeach()
+# The cryptography itself (big numbers, RSA, elliptic curves, ciphers, hashes) and its helpers are
+# TF-PSA-Crypto's own targets, which the loop above doesn't reach: with no build type they had no
+# optimization at all, where the Vita's Release build gives them -O2, as here
+foreach(target builtin everest extras p256-m platform pqcp utilities)
+    if(TARGET ${target})
+        target_compile_options(${target} PRIVATE -O2)
+    endif()
+endforeach()
