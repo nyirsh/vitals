@@ -52,7 +52,12 @@ static int ca_index_ready(void)
 {
     vs_lock();
     if (g_ca_index_state == 0) {
-        g_ca_index_state = vitals_ca_index_build(&g_ca_index, vs_platform_ca_read, NULL) == 0 ? 1 : -1;
+        /* In large reads when the pool can spare them (ca_index.h); with no pool of its own
+         * (vitalsSslInitShared) the stats are 0, and the reads small */
+        unsigned int capacity = 0, peak = 0, used = 0;
+        vs_platform_heap_stats(&capacity, &peak, &used);
+        g_ca_index_state = vitals_ca_index_build_sized(&g_ca_index, vs_platform_ca_read, NULL,
+                                                       vitals_ca_index_read_size(capacity, used)) == 0 ? 1 : -1;
         VITALS_LOG("roots=%u", g_ca_index_state > 0 ? (unsigned int)g_ca_index.count : 0u);
     }
     int ready = g_ca_index_state > 0;

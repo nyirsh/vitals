@@ -31,7 +31,21 @@ typedef struct VitalsCaIndex {
     void *context;
 } VitalsCaIndex;
 
+/* The sizes a build reads the bundle in. Through the kernel each read is a system call that also
+ * looks at the store's files, so a larger one is faster (on the Vita, 16 KB reads took the index's
+ * reads from about 0.4 s to 0.26), but it's memory from the app's pool while the index is built */
+#define VITALS_CA_INDEX_READ_SMALL 4096u
+#define VITALS_CA_INDEX_READ_LARGE 16384u
+/* What the pool must have free for the large reads (vitals_ca_index_read_size) */
+#define VITALS_CA_INDEX_LARGE_FREE 0x10000u
+
 int vitals_ca_index_build(VitalsCaIndex *index, VitalsCaRead read, void *context);
+/* The same, reading read_size bytes at a time (one of the sizes above); a build that can't have the
+ * memory for a large read reads in the small size instead */
+int vitals_ca_index_build_sized(VitalsCaIndex *index, VitalsCaRead read, void *context, uint32_t read_size);
+/* The size for a pool of capacity bytes with used in use: the large one when it leaves at least
+ * VITALS_CA_INDEX_LARGE_FREE free, the small one otherwise and with no pool (capacity 0) */
+uint32_t vitals_ca_index_read_size(unsigned int capacity, unsigned int used);
 /* Reads a block of the bundle through the index's function: 0, or -1 when it isn't all there */
 int vitals_ca_index_read(const VitalsCaIndex *index, uint32_t offset, void *buffer, uint32_t size);
 /* A VitalsCaRead for a file the process can open itself, context its path (the host tests) */

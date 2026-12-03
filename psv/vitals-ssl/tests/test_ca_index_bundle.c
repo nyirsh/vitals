@@ -67,9 +67,27 @@ int main(int argc, char **argv) {
     }
     printf("%zu indexed, %zu certificates, %zu found by their subject\n", index.count, total, found);
     assert(total > 100 && found == total && index.count == total);
+
+    /* Read in the large size, the store indexes the same; a size that isn't one of the two reads
+     * in the small one */
+    const uint32_t sizes[] = {VITALS_CA_INDEX_READ_LARGE, VITALS_CA_INDEX_READ_SMALL, 12345u};
+    for (size_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]); ++i) {
+        VitalsCaIndex other;
+        assert(vitals_ca_index_build_sized(&other, store_read, NULL, sizes[i]) == 0);
+        assert(other.count == index.count &&
+               memcmp(other.entries, index.entries, index.count * sizeof(*index.entries)) == 0);
+        vitals_ca_index_free(&other);
+    }
+    /* The large reads only with VITALS_CA_INDEX_LARGE_FREE free in the pool, and none without a pool */
+    assert(vitals_ca_index_read_size(512 * 1024, 2048) == VITALS_CA_INDEX_READ_LARGE);
+    assert(vitals_ca_index_read_size(VITALS_CA_INDEX_LARGE_FREE, 0) == VITALS_CA_INDEX_READ_LARGE);
+    assert(vitals_ca_index_read_size(VITALS_CA_INDEX_LARGE_FREE + 100, 101) == VITALS_CA_INDEX_READ_SMALL);
+    assert(vitals_ca_index_read_size(32 * 1024, 0) == VITALS_CA_INDEX_READ_SMALL);
+    assert(vitals_ca_index_read_size(0, 0) == VITALS_CA_INDEX_READ_SMALL);
+    assert(vitals_ca_index_read_size(4096, 8192) == VITALS_CA_INDEX_READ_SMALL);
     vitals_ca_index_free(&index);
     mbedtls_x509_crt_free(&all);
     mbedtls_psa_crypto_free();
-    puts("store index of the shipped bundles: PASS");
+    puts("store index of the shipped bundles, in both read sizes: PASS");
     return 0;
 }

@@ -10,8 +10,6 @@
 #include <string.h>
 
 #define MAX_FILE_SIZE (4 * 1024 * 1024)
-/* A read of the bundle at a time: through the kernel, each is a system call, so few */
-#define CHUNK_SIZE 4096u
 _Static_assert(VITALS_CA_INDEX_MAX_BLOCK == VITALS_CA_SCAN_BLOCK, "the index reads back what the scanner found");
 
 /* Debug builds on the console time the build's two parts, the bundle's reads and the certificates'
@@ -142,29 +140,43 @@ int vitals_ca_index_read(const VitalsCaIndex *index, uint32_t offset, void *buff
     return 0;
 }
 
+uint32_t vitals_ca_index_read_size(unsigned int capacity, unsigned int used) {
+    return capacity > used && capacity - used >= VITALS_CA_INDEX_LARGE_FREE ? VITALS_CA_INDEX_READ_LARGE
+                                                                            : VITALS_CA_INDEX_READ_SMALL;
+}
+
 int vitals_ca_index_build(VitalsCaIndex *index, VitalsCaRead read, void *context) {
+    return vitals_ca_index_build_sized(index, read, context, VITALS_CA_INDEX_READ_SMALL);
+}
+
+int vitals_ca_index_build_sized(VitalsCaIndex *index, VitalsCaRead read, void *context, uint32_t read_size) {
     VitalsCaScanner *scanner = NULL;
     int result = MBEDTLS_ERR_X509_FILE_IO_ERROR;
 
     if (index == NULL || read == NULL) return result;
     memset(index, 0, sizeof(*index));
+    if (read_size != VITALS_CA_INDEX_READ_LARGE) read_size = VITALS_CA_INDEX_READ_SMALL;
 
     /* The blocks, through the scanner both consoles' libssl use (../../../shared/src/ca_scan.c) */
-    scanner = malloc(VITALS_CA_SCANNER_SIZE(CHUNK_SIZE));
     index->entries = calloc(VITALS_CA_INDEX_MAX_ENTRIES, sizeof(*index->entries));
+    scanner = malloc(VITALS_CA_SCANNER_SIZE(read_size));
+    if (scanner == NULL && read_size != VITALS_CA_INDEX_READ_SMALL) {
+        read_size = VITALS_CA_INDEX_READ_SMALL;
+        scanner = malloc(VITALS_CA_SCANNER_SIZE(read_size));
+    }
     if (scanner == NULL || index->entries == NULL) {
         result = MBEDTLS_ERR_X509_ALLOC_FAILED;
         goto cleanup;
     }
-    scanner->chunk_size = CHUNK_SIZE;
+    scanner->chunk_size = read_size;
 #ifdef CA_TIMED
     uint64_t started = sceKernelGetSystemTimeWide();
     g_timed_read = read;
     g_read_us = g_parse_us = 0;
     g_reads = 0;
     int scanned = vitals_ca_scan(scanner, MAX_FILE_SIZE, timed_read, context, add_entry, index);
-    VITALS_LOG("event=ca.index took %u ms: %u reads %u ms, parsing %u ms",
-        (unsigned int)((sceKernelGetSystemTimeWide() - started) / 1000u), g_reads,
+    VITALS_LOG("event=ca.index took %u ms: %u reads of %u KB %u ms, parsing %u ms",
+        (unsigned int)((sceKernelGetSystemTimeWide() - started) / 1000u), g_reads, (unsigned int)(read_size / 1024u),
         (unsigned int)(g_read_us / 1000u), (unsigned int)(g_parse_us / 1000u));
     if (scanned != 0) goto cleanup;
 #else
