@@ -19,6 +19,7 @@ enable_testing()
 add_executable(vitals_ssl_tests
 	${SSL}/src/core.c
 	${SSL}/src/ca_store.c
+	${SSL}/src/ca_saved.c
 	${SSL}/../../shared/src/ca_scan.c
 	${SSL}/src/sha1.c
 	${SSL}/src/certificate.c
@@ -82,6 +83,7 @@ if(EXISTS ${VITALS_PS3DK_INCLUDE}/cell/http.h)
 		http/probe_host.c
 		${SSL}/src/core.c
 		${SSL}/src/ca_store.c
+		${SSL}/src/ca_saved.c
 		${SSL}/../../shared/src/ca_scan.c
 		${SSL}/src/sha1.c
 		${SSL}/src/certificate.c
@@ -106,7 +108,7 @@ if(EXISTS ${VITALS_PS3DK_INCLUDE}/cell/http.h)
 		${SHARED}/src/host_map.c ${SHARED}/src/redirect_list.c http/platform_http_posix.c
 		PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/include;${HTTP}/src;${HTTP}/../common;${SHARED}/include;${CMAKE_CURRENT_SOURCE_DIR}/http/include;${VITALS_PS3DK_INCLUDE}")
 	set_source_files_properties(
-		${SSL}/src/core.c ${SSL}/src/ca_store.c ${SSL}/../../shared/src/ca_scan.c ${SSL}/src/sha1.c ${SSL}/src/certificate.c ${SSL}/src/connection.c
+		${SSL}/src/core.c ${SSL}/src/ca_store.c ${SSL}/src/ca_saved.c ${SSL}/../../shared/src/ca_scan.c ${SSL}/src/sha1.c ${SSL}/src/certificate.c ${SSL}/src/connection.c
 		${SSL}/src/public.c ${SSL}/src/platform/gmtime.c platform_posix.c pool_posix.c crypto_platform_posix.c
 		PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/include;${SSL}/src;${SSL}/src/platform;${SSL}/../common;${SSL}/../../shared/include")
 	target_compile_definitions(vitals_http_probe PRIVATE VITALS_DEBUG=2)
@@ -140,6 +142,7 @@ if(EXISTS ${VITALS_PS3DK_INCLUDE}/cell/http.h)
 		http/probe_host.c
 		${SSL}/src/core.c
 		${SSL}/src/ca_store.c
+		${SSL}/src/ca_saved.c
 		${SSL}/../../shared/src/ca_scan.c
 		${SSL}/src/sha1.c
 		${SSL}/src/certificate.c

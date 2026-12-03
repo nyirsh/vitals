@@ -168,6 +168,24 @@ const char *vs_platform_store_path(unsigned part)
 	return part == 0 ? vs_test_bundle_path : part == 1 ? vs_test_custom_path : NULL;
 }
 
+/* None unless a test names one: the tests change the store's files under the same names */
+char vs_test_saved_index_path[512];
+
+const char *vs_platform_saved_index_path(void)
+{
+	return vs_test_saved_index_path[0] != '\0' ? vs_test_saved_index_path : NULL;
+}
+
+int vs_platform_file_stamp(const char *path, uint64_t *size, int64_t *modified)
+{
+	struct stat status;
+	if (stat(path, &status) != 0)
+		return -1;
+	*size = (uint64_t)status.st_size;
+	*modified = (int64_t)status.st_mtime;
+	return 0;
+}
+
 int vs_platform_readable(const void *pointer)
 {
 	return pointer != NULL;

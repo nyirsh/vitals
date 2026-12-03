@@ -1110,6 +1110,7 @@ static void save_store_index(void)
     VitalsCaIndex index;
     int result = 0;
 
+    printf("Rebuilding the certificates index\n");
     memset(&store, 0, sizeof(store));
     memset(&header, 0, sizeof(header));
     memcpy(header.magic, VITALS_CA_SAVED_MAGIC, sizeof(header.magic));

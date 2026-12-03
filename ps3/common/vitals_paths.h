@@ -42,6 +42,8 @@
  * install takes it from there */
 #define VITALS_BUNDLE_EARLIER VITALS_SYSTEM_DIRECTORY "/cacert.pem"
 #define VITALS_INSTALLED VITALS_SYSTEM_DIRECTORY "/installed.txt"
+/* The store's index the app saves with Mozilla's certificates (vitals-ssl/src/ca_saved.h) */
+#define VITALS_CA_SAVED VITALS_SYSTEM_DIRECTORY "/ca-index.bin"
 
 /* flags/ */
 #define VITALS_TLS_OFF VITALS_FLAGS_DIRECTORY "/tls.off"

@@ -243,15 +243,6 @@ int SSLCERT_NAME_cmp(const void *first, const void *second)
 	return 0;
 }
 
-uint32_t vs_name_hash_raw(const unsigned char *der, size_t length)
-{
-	unsigned char digest[16];
-	size_t digest_length = 0;
-	if (psa_hash_compute(PSA_ALG_MD5, der, length, digest, sizeof(digest), &digest_length) != PSA_SUCCESS)
-		return 0;
-	return (uint32_t)digest[0] | (uint32_t)digest[1] << 8 | (uint32_t)digest[2] << 16 | (uint32_t)digest[3] << 24;
-}
-
 /* SSLCERT_NAME_hash (0x1d640): OpenSSL 0.9.8's X509_NAME_hash, the first 4 bytes of the MD5 of the
  * name's DER, little-endian, as `openssl x509 -subject_hash_old` prints it; 0 without a name */
 unsigned long SSLCERT_NAME_hash(const void *handle)

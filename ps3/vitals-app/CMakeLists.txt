@@ -53,6 +53,9 @@ add_executable(vitals-app
 	src/http.c
 	src/install.c
 	../../shared/src/store_certs.c
+	# The store's index for libssl, made as libssl makes it (../vitals-ssl/src/ca_saved.h)
+	../vitals-ssl/src/ca_saved.c
+	../../shared/src/ca_scan.c
 	src/boot_plugins.c
 	# Mbed TLS's mutexes, entropy and time on the PS3, as vitals' libssl has them
 	../vitals-ssl/src/platform/crypto_platform.c
@@ -61,8 +64,11 @@ add_executable(vitals-app
 	../../shared/src/host_map.c
 	../../shared/src/redirect_list.c)
 # With the app and the redirect list code shared with the Vita (../../shared)
+# vitals-ssl/src for ca_saved.h alone: its other headers are libssl's
 target_include_directories(vitals-app PRIVATE src ../common ../../shared/include ../../shared/app
 	../vitals-ssl/src/platform)
+set_source_files_properties(src/install.c ../vitals-ssl/src/ca_saved.c PROPERTIES INCLUDE_DIRECTORIES
+	"${CMAKE_CURRENT_SOURCE_DIR}/../vitals-ssl/src")
 target_compile_features(vitals-app PRIVATE c_std_11)
 # Optimised: the PPU is in order, and the screens are drawn and scaled to 1080p in software
 target_compile_options(vitals-app PRIVATE -O2 -Wall -Wextra -Werror)

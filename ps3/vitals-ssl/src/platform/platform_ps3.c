@@ -193,6 +193,21 @@ const char *vs_platform_store_path(unsigned part)
 	return part == 0 ? VITALS_BUNDLE : part == 1 ? VITALS_CUSTOM_CERTS : NULL;
 }
 
+const char *vs_platform_saved_index_path(void)
+{
+	return VITALS_CA_SAVED;
+}
+
+int vs_platform_file_stamp(const char *path, uint64_t *size, int64_t *modified)
+{
+	CellFsStat status;
+	if (cellFsStat(path, &status) != CELL_FS_SUCCEEDED)
+		return -1;
+	*size = status.st_size;
+	*modified = (int64_t)status.st_mtime;
+	return 0;
+}
+
 int vs_platform_readable(const void *pointer)
 {
 	/* sys_page_attr_t: 24 bytes (two 64-bit words and the page size), which a 16-byte buffer here

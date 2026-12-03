@@ -9,6 +9,7 @@
  * Sony's out), and the user's is read as it is, so an edit applies to the next game */
 
 #include "ca_store.h"
+#include "ca_saved.h"
 #include "sony_cas.h"
 #include "vitals/ca_prefix.h"
 #include "vitals/ca_scan.h"
@@ -297,11 +298,7 @@ static unsigned g_reads;
 
 /* A root: its subject's hash (SSLCERT_NAME_hash's), the file it's in (vs_platform_store_path's
  * part: Mozilla's, or the user's custom-certs.pem) and its PEM block's place there */
-typedef struct BundleRoot {
-	uint32_t hash;
-	uint32_t offset, length;
-	unsigned part;
-} BundleRoot;
+typedef VsCaSavedRoot BundleRoot;
 
 /* Built on first use, until cellSslEnd: 0 not yet, 1 built, -1 no bundle */
 static int g_bundle_state;
@@ -324,23 +321,13 @@ static int add_root(void *context, const unsigned char *block, size_t length, ui
 {
 	const IndexContext *index = context;
 	unsigned part = index->part;
-	++length; /* with its NUL, as Mbed TLS takes PEM */
-	mbedtls_x509_crt crt;
-	mbedtls_x509_crt_init(&crt);
 	int result = 0;
 	uint32_t hash = 0;
 #ifdef VS_BUNDLE_TIMED
 	system_time_t started = sys_time_get_system_time();
 #endif
-	VitalsCaSubject subject;
-	int decoded = vitals_ca_base64_prefix(block, index->prefix, VITALS_CA_PREFIX);
-	int parsed = decoded > 0 && vitals_ca_der_subject(index->prefix, index->prefix + decoded, &subject) == 0;
-	if (parsed) {
-		hash = vs_name_hash_raw(subject.raw, subject.raw_length);
-	} else if (mbedtls_x509_crt_parse(&crt, block, length) == 0 && crt.raw.p != NULL) {
-		hash = vs_name_hash_raw(crt.subject_raw.p, crt.subject_raw.len);
-		parsed = 1;
-	}
+	/* As the app saves its index (ca_saved.h) */
+	int parsed = vs_ca_block_hash(block, length, index->prefix, &hash) == 0;
 #ifdef VS_BUNDLE_TIMED
 	g_parse_us += (uint64_t)(sys_time_get_system_time() - started);
 #endif
@@ -365,7 +352,6 @@ static int add_root(void *context, const unsigned char *block, size_t length, ui
 			root->part = part;
 		}
 	}
-	mbedtls_x509_crt_free(&crt);
 	return result;
 }
 
@@ -425,6 +411,62 @@ static void forget_bundle(void)
 	g_root_count = g_root_capacity = 0;
 }
 
+/* ---- The saved index (ca_saved.h), which the app writes ---- */
+
+/* The parts as they are now, into a header */
+static void stamp_parts(VsCaSavedHeader *header)
+{
+	memset(header, 0, sizeof(*header));
+	memcpy(header->magic, VS_CA_SAVED_MAGIC, sizeof(header->magic));
+	header->version = VS_CA_SAVED_VERSION;
+	for (unsigned part = 0; part < VS_CA_SAVED_PARTS && vs_platform_store_path(part) != NULL; ++part)
+		if (vs_platform_file_stamp(vs_platform_store_path(part), &header->sizes[part], &header->modified[part]) != 0) {
+			header->sizes[part] = 0;
+			header->modified[part] = 0;
+		}
+}
+
+/* The saved index into g_roots when it was made from the parts as they are (now, a header from
+ * stamp_parts): 0, or -1 with nothing kept. Each root is checked to lie in its part, so a bad file
+ * can't make a handshake read past it */
+static int load_saved(const VsCaSavedHeader *now)
+{
+	const char *path = vs_platform_saved_index_path();
+	VsCaSavedHeader header;
+	if (path == NULL)
+		return -1;
+	int fd = vs_platform_file_open(path);
+	if (fd < 0)
+		return -1;
+	int result = -1;
+	if (vs_platform_file_read(fd, &header, sizeof(header)) == (int)sizeof(header) &&
+	    memcmp(header.magic, now->magic, sizeof(header.magic)) == 0 && header.version == now->version &&
+	    memcmp(header.sizes, now->sizes, sizeof(header.sizes)) == 0 &&
+	    memcmp(header.modified, now->modified, sizeof(header.modified)) == 0 && header.count > 0 &&
+	    header.count <= VS_CA_SAVED_MAX_ROOTS && (g_roots = VS_CALLOC(header.count, sizeof(*g_roots))) != NULL) {
+		size_t length = header.count * sizeof(*g_roots), done = 0;
+		while (done < length) {
+			int count = vs_platform_file_read(fd, (unsigned char *)g_roots + done, length - done);
+			if (count <= 0)
+				break;
+			done += (size_t)count;
+		}
+		result = done == length ? 0 : -1;
+		for (uint32_t i = 0; result == 0 && i < header.count; ++i) {
+			const BundleRoot *root = &g_roots[i];
+			if (root->part >= VS_CA_SAVED_PARTS || root->length == 0 || root->length > VS_BUNDLE_BLOCK ||
+			    root->offset > now->sizes[root->part] || now->sizes[root->part] - root->offset < root->length)
+				result = -1;
+		}
+		if (result == 0)
+			g_root_count = g_root_capacity = header.count;
+		else
+			forget_bundle();
+	}
+	vs_platform_file_close(fd);
+	return result;
+}
+
 static int bundle_ready(void)
 {
 	if (g_bundle_state == 0) {
@@ -433,12 +475,22 @@ static int bundle_ready(void)
 		g_read_us = g_parse_us = 0;
 		g_reads = 0;
 #endif
-		g_bundle_state = index_bundle() == 0 ? 1 : -1;
+		VsCaSavedHeader parts;
+		stamp_parts(&parts);
+		if (load_saved(&parts) == 0) {
+			g_bundle_state = 1;
 #ifdef VS_BUNDLE_TIMED
-		VITALS_LOG("ca store: index took %u ms: %u reads of %u bytes %u ms, parsing %u ms",
-		           (unsigned)((sys_time_get_system_time() - started) / 1000), g_reads, VS_BUNDLE_CHUNK,
-		           (unsigned)(g_read_us / 1000), (unsigned)(g_parse_us / 1000));
+			VITALS_LOG("ca store: index took %u ms: saved",
+			           (unsigned)((sys_time_get_system_time() - started) / 1000));
 #endif
+		} else {
+			g_bundle_state = index_bundle() == 0 ? 1 : -1;
+#ifdef VS_BUNDLE_TIMED
+			VITALS_LOG("ca store: index took %u ms: %u reads of %u bytes %u ms, parsing %u ms",
+			           (unsigned)((sys_time_get_system_time() - started) / 1000), g_reads, VS_BUNDLE_CHUNK,
+			           (unsigned)(g_read_us / 1000), (unsigned)(g_parse_us / 1000));
+#endif
+		}
 		if (g_bundle_state < 0)
 			forget_bundle();
 		VITALS_LOG("ca store: %u roots in Mozilla's file and custom-certs.pem", (unsigned)g_root_count);

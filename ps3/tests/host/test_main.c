@@ -8,9 +8,11 @@
  * certificate and the CA that signed it (run_tests.py makes them, and the CA's subject hash with
  * `openssl x509 -subject_hash_old`). */
 
+#include "ca_saved.h"
 #include "ca_store.h"
 #include "core.h"
 #include "ssl_api.h"
+#include "vs.h"
 
 #include <mbedtls/platform_time.h>
 #include <mbedtls/platform_util.h>
@@ -24,6 +26,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
@@ -33,6 +36,8 @@ extern size_t vs_test_pool_used, vs_test_pool_peak;
 extern uint32_t vs_test_refused_pool;
 /* platform_posix.c's */
 extern char vs_test_sony_cert_directory[512], vs_test_bundle_path[512], vs_test_custom_path[512], vs_test_title_id[10];
+/* platform_posix.c's: the store's saved index, none while empty */
+extern char vs_test_saved_index_path[512];
 
 static int g_failures, g_checks;
 static int g_port;
@@ -628,6 +633,32 @@ static unsigned char *read_file(const char *name, size_t *length)
 	return data;
 }
 
+/* Any file, by its path: its bytes (NUL-terminated), or exits when it isn't there */
+static unsigned char *read_file_at(const char *path, size_t *length)
+{
+	FILE *file = fopen(path, "rb");
+	if (file == NULL) {
+		perror(path);
+		exit(2);
+	}
+	fseek(file, 0, SEEK_END);
+	long size = ftell(file);
+	fseek(file, 0, SEEK_SET);
+	unsigned char *data = malloc((size_t)size + 1);
+	if (data == NULL || fread(data, 1, (size_t)size, file) != (size_t)size)
+		exit(2);
+	fclose(file);
+	data[size] = '\0';
+	*length = (size_t)size;
+	return data;
+}
+
+static void write_file_at(const char *path, const void *data, size_t length)
+{
+	FILE *file = fopen(path, "wb");
+	CHECK(file != NULL && fwrite(data, 1, length, file) == length && fclose(file) == 0);
+}
+
 /* A PEM file's first certificate, read as libhttp reads a game's CA list */
 static void *read_certificate(const char *name)
 {
@@ -1108,6 +1139,141 @@ static void test_sony_cas(void)
 	free(list);
 }
 
+/* The store's index as the app saves it (vitals-app's save_store_index): the parts' sizes and times,
+ * then their roots, indexed by the code libssl shares with the app */
+static size_t save_index_as_app(const char *saved)
+{
+	VsCaSavedHeader header;
+	memset(&header, 0, sizeof(header));
+	memcpy(header.magic, VS_CA_SAVED_MAGIC, sizeof(header.magic));
+	header.version = VS_CA_SAVED_VERSION;
+	VsCaSavedRoot *roots = calloc(VS_CA_SAVED_MAX_ROOTS, sizeof(*roots));
+	size_t count = 0;
+	CHECK(roots != NULL);
+	for (unsigned part = 0; part < VS_CA_SAVED_PARTS; ++part) {
+		const char *path = vs_platform_store_path(part);
+		if (path == NULL || vs_platform_file_stamp(path, &header.sizes[part], &header.modified[part]) != 0)
+			continue;
+		size_t length;
+		unsigned char *text = read_file_at(path, &length);
+		CHECK_EQ(vs_ca_saved_index_part(text, length, part, roots, VS_CA_SAVED_MAX_ROOTS, &count), 0);
+		free(text);
+	}
+	header.count = (uint32_t)count;
+	size_t length = sizeof(header) + count * sizeof(*roots);
+	unsigned char *data = malloc(length);
+	memcpy(data, &header, sizeof(header));
+	memcpy(data + sizeof(header), roots, count * sizeof(*roots));
+	write_file_at(saved, data, length);
+	free(data);
+	free(roots);
+	return length;
+}
+
+/* The saved index, used while Mozilla's file and the user's are as the app saw them (ca_store.c),
+ * and never written by libssl: ca.pem in Mozilla's, client.pem in the user's copy */
+static void test_saved_index(void)
+{
+	char saved[600], custom[600], command[2048];
+	size_t length, saved_length;
+	snprintf(vs_test_bundle_path, sizeof(vs_test_bundle_path), "%s/bundle.pem", g_directory);
+	snprintf(custom, sizeof(custom), "%s/custom-saved.pem", g_directory);
+	snprintf(command, sizeof(command), "cp '%s/custom.pem' '%s'", g_directory, custom);
+	CHECK_EQ(system(command), 0);
+	snprintf(vs_test_custom_path, sizeof(vs_test_custom_path), "%s", custom);
+	snprintf(saved, sizeof(saved), "%s/ca-index.bin", g_directory);
+	unlink(saved);
+	snprintf(vs_test_saved_index_path, sizeof(vs_test_saved_index_path), "%s", saved);
+	void *ca = read_certificate("ca.pem"), *client = read_certificate("client.pem");
+	unsigned char *ca_text = read_file("ca.pem", &length);
+	size_t ca_length = length;
+	unsigned char *client_text = read_file("client.pem", &length);
+	size_t client_length = length;
+	struct stat status;
+	size_t required = 0;
+
+	/* Without one, the parts are scanned into memory and nothing is saved */
+	vs_ca_store_end();
+	check_ca_by_name(SSLCERT_get_subject_name(ca), 1, ca_text, ca_length);
+	check_ca_by_name(SSLCERT_get_subject_name(client), 0, client_text, client_length);
+	CHECK(stat(saved, &status) != 0);
+
+	/* The app's: a 48-byte header and 16 bytes a root */
+	saved_length = save_index_as_app(saved);
+	CHECK(saved_length > 48 && (saved_length - 48) % 16 == 0);
+	unsigned char *index = read_file_at(saved, &length);
+	CHECK_EQ(length, saved_length);
+	/* It's used: shown by a copy whose hashes are all wrong, which finds neither root */
+	unsigned char *wrong = malloc(length);
+	memcpy(wrong, index, length);
+	for (size_t at = 48; at < length; at += 16)
+		memset(wrong + at, 0, 4);
+	write_file_at(saved, wrong, length);
+	vs_ca_store_end();
+	CHECK_EQ(cellSsl_68D3409E(SSLCERT_get_subject_name(ca), NULL, 0, &required, ~UINT64_C(0)), CA_UNKNOWN);
+	CHECK_EQ(cellSsl_68D3409E(SSLCERT_get_subject_name(client), NULL, 0, &required, ~UINT64_C(0)), CA_UNKNOWN);
+	/* and the right one finds both */
+	write_file_at(saved, index, length);
+	vs_ca_store_end();
+	check_ca_by_name(SSLCERT_get_subject_name(ca), 1, ca_text, ca_length);
+	check_ca_by_name(SSLCERT_get_subject_name(client), 0, client_text, client_length);
+
+	/* One with a root outside its part isn't used: the parts are scanned, and the file left as it is */
+	memcpy(wrong, index, length);
+	wrong[48 + 12] = 7; /* the first root's part */
+	write_file_at(saved, wrong, length);
+	vs_ca_store_end();
+	check_ca_by_name(SSLCERT_get_subject_name(ca), 1, ca_text, ca_length);
+	unsigned char *again = read_file_at(saved, &length);
+	CHECK(length == saved_length && memcmp(again, wrong, length) == 0);
+	free(again);
+
+	/* The user's file edited: stale, so the wrong hashes aren't used, and nothing is rewritten */
+	memcpy(wrong, index, saved_length);
+	for (size_t at = 48; at < saved_length; at += 16)
+		memset(wrong + at, 0, 4);
+	write_file_at(saved, wrong, saved_length);
+	FILE *file = fopen(custom, "ab");
+	CHECK(file != NULL && fputs("# a note\n", file) >= 0 && fclose(file) == 0);
+	vs_ca_store_end();
+	check_ca_by_name(SSLCERT_get_subject_name(ca), 1, ca_text, ca_length);
+	check_ca_by_name(SSLCERT_get_subject_name(client), 0, client_text, client_length);
+	again = read_file_at(saved, &length);
+	CHECK(length == saved_length && memcmp(again, wrong, length) == 0);
+	free(again);
+	/* Saved again by the app, it's used again */
+	size_t edited_length = save_index_as_app(saved);
+	again = read_file_at(saved, &length);
+	CHECK(length == edited_length && memcmp(again, index, 16) == 0 && memcmp(again, index, 48) != 0);
+	for (size_t at = 48; at < length; at += 16)
+		memset(again + at, 0, 4);
+	write_file_at(saved, again, length);
+	free(again);
+	vs_ca_store_end();
+	CHECK_EQ(cellSsl_68D3409E(SSLCERT_get_subject_name(client), NULL, 0, &required, ~UINT64_C(0)), CA_UNKNOWN);
+
+	/* and taken away: stale again, Mozilla's file alone scanned */
+	unlink(custom);
+	vs_ca_store_end();
+	CHECK_EQ(cellSsl_68D3409E(SSLCERT_get_subject_name(client), NULL, 0, &required, ~UINT64_C(0)), CA_UNKNOWN);
+	check_ca_by_name(SSLCERT_get_subject_name(ca), 1, ca_text, ca_length);
+	/* The app's index without it: Mozilla's roots alone */
+	CHECK(save_index_as_app(saved) < saved_length);
+	vs_ca_store_end();
+	check_ca_by_name(SSLCERT_get_subject_name(ca), 1, ca_text, ca_length);
+
+	free(wrong);
+	free(index);
+	free(ca_text);
+	free(client_text);
+	SSLCERT_free(ca);
+	SSLCERT_free(client);
+	unlink(saved);
+	vs_test_saved_index_path[0] = '\0';
+	snprintf(vs_test_custom_path, sizeof(vs_test_custom_path), "%s/custom.pem", g_directory);
+	vs_ca_store_end();
+}
+
 static void test_ca_store(void)
 {
 	snprintf(vs_test_sony_cert_directory, sizeof(vs_test_sony_cert_directory), "%s/sony", g_directory);
@@ -1413,6 +1579,7 @@ int main(int argc, char **argv)
 	test_client_key();
 	test_public();
 	test_ca_store();
+	test_saved_index();
 	test_ca_reading();
 	test_rsa_verify();
 	CHECK_EQ(cellSslEnd(), 0);

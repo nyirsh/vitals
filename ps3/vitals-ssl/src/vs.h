@@ -207,6 +207,10 @@ void vs_platform_file_close(int fd);
  * mozilla-certs.pem), 1 the user's own (/dev_hdd0/vitals/custom-certs.pem); NULL past the last */
 int vs_platform_sony_cert_path(char *path, size_t size, const char *file);
 const char *vs_platform_store_path(unsigned part);
+/* The store's index the app saves (ca_saved.h), VITALS_CA_SAVED; NULL when there's none to read */
+const char *vs_platform_saved_index_path(void);
+/* A file's size and modification time: 0, or negative when it isn't there */
+int vs_platform_file_stamp(const char *path, uint64_t *size, int64_t *modified);
 /* 1 when the memory at pointer can be read: Sony's public functions check their object so (syscall
  * 351, sys_memory_get_page_attribute) before using it */
 int vs_platform_readable(const void *pointer);

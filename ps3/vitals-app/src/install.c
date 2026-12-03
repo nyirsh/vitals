@@ -12,6 +12,10 @@
 #include "vitals/store_certs.h"
 #include "dates.h"
 #include "download.h"
+#include "console.h"
+#include "ca_saved.h"
+
+#include <psa/crypto.h>
 
 #include <cell/cell_fs.h>
 #include <stdarg.h>
@@ -275,6 +279,52 @@ static void move_earlier_layout(VitalsNote note)
 
 static int write_mozilla(const char *bundle, size_t bundle_length, int keep_date, VitalsNote note);
 
+/* The store's index for libssl (vitals-ssl/src/ca_saved.h), made from Mozilla's file and the user's
+ * custom-certs.pem as they are now, with their sizes and times, taken before and after each is read
+ * so that a file changed meanwhile isn't saved. A failure only means each game scans the store for
+ * itself, as without one */
+static void save_store_index(VitalsNote note)
+{
+	static const char *const parts[VS_CA_SAVED_PARTS] = {VITALS_BUNDLE, VITALS_CUSTOM_CERTS};
+	note("Rebuilding the certificates index");
+	VsCaSavedHeader header;
+	memset(&header, 0, sizeof(header));
+	memcpy(header.magic, VS_CA_SAVED_MAGIC, sizeof(header.magic));
+	header.version = VS_CA_SAVED_VERSION;
+	VsCaSavedRoot *roots = calloc(VS_CA_SAVED_MAX_ROOTS, sizeof(*roots));
+	size_t count = 0;
+	int ok = roots != NULL && console_crypto_start() == 0 && psa_crypto_init() == PSA_SUCCESS;
+	for (unsigned part = 0; ok && part < VS_CA_SAVED_PARTS; ++part) {
+		CellFsStat before, after;
+		/* Only the user's file may be missing */
+		if (cellFsStat(parts[part], &before) != CELL_FS_SUCCEEDED) {
+			ok = part > 0;
+			continue;
+		}
+		size_t length = 0;
+		char *text = read_file(parts[part], VITALS_CA_BUNDLE_LIMIT, &length);
+		ok = text != NULL && cellFsStat(parts[part], &after) == CELL_FS_SUCCEEDED && before.st_size == length &&
+		     after.st_size == length && before.st_mtime == after.st_mtime &&
+		     vs_ca_saved_index_part((const unsigned char *)text, length, part, roots, VS_CA_SAVED_MAX_ROOTS, &count) == 0;
+		free(text);
+		header.sizes[part] = length;
+		header.modified[part] = (int64_t)before.st_mtime;
+	}
+	unsigned char *data = NULL;
+	if (ok && count > 0 && (data = malloc(sizeof(header) + count * sizeof(*roots))) != NULL) {
+		header.count = (uint32_t)count;
+		memcpy(data, &header, sizeof(header));
+		memcpy(data + sizeof(header), roots, count * sizeof(*roots));
+		int rc = write_file(VITALS_CA_SAVED, data, sizeof(header) + count * sizeof(*roots));
+		if (rc != CELL_FS_SUCCEEDED)
+			notef(note, "Can't write " VITALS_CA_SAVED " (0x%08X): games read the certificates whole", (unsigned)rc);
+	} else {
+		note("The certificates' index wasn't saved: games read the certificates whole");
+	}
+	free(data);
+	free(roots);
+}
+
 int vitals_install_run(int debug_level, VitalsNote note)
 {
 	if (debug_level < 0 || debug_level >= VITALS_DEBUG_LEVEL_COUNT)
@@ -305,6 +355,7 @@ int vitals_install_run(int debug_level, VitalsNote note)
 	free(bundle);
 	if (written < 0)
 		return -1;
+	save_store_index(note);
 	/* The example lists, only where there are none: what's there is the user's */
 	static const char *const examples[][2] = {{"redirects.txt", VITALS_REDIRECTS}, {"dns.txt", VITALS_DNS}};
 	for (unsigned i = 0; i < sizeof(examples) / sizeof(examples[0]); ++i)
@@ -330,7 +381,7 @@ int vitals_uninstall_run(VitalsNote note)
 	/* system/ and logs/ go; the user's lists, flags/ and reports/ stay, as on the Vita, and so does
 	 * the folder when anything's left in it */
 	static const char *const files[] = {VITALS_PLUGIN,      VITALS_LIBSSL,  VITALS_LIBHTTP,
-	                                    VITALS_DNS_PLUGIN,  VITALS_BUNDLE,  VITALS_BUNDLE_EARLIER, VITALS_INSTALLED,
+	                                    VITALS_DNS_PLUGIN,  VITALS_BUNDLE,  VITALS_CA_SAVED, VITALS_BUNDLE_EARLIER, VITALS_INSTALLED,
 	                                    VITALS_SYSTEM_DIRECTORY "/boot_plugins.txt.bak",
 	                                    VITALS_SYSTEM_DIRECTORY "/boot_plugins_kernel.txt.bak", VITALS_LOG_FILE,
 	                                    VITALS_APP_LOG};
@@ -523,9 +574,13 @@ void vitals_certificates_date(char *text, size_t size, int *stale)
  * reboots, as a reboot through sys_sm_shutdown doesn't */
 #define TURNOFF_MARKER "/dev_hdd0/tmp/turnoff"
 
+/* The index is saved again even when the certificates aren't changed (no network, a failed
+ * download): that's how an edited custom-certs.pem gets into it */
 int vitals_update_certificates(VitalsNote note)
 {
-	return download_certificates(note);
+	int rc = download_certificates(note);
+	save_store_index(note);
+	return rc;
 }
 
 void vitals_reboot(void)

@@ -24,6 +24,7 @@ option(VITALS_SSL_UNVERIFIED "Connect without checking the server's certificate 
 add_executable(libssl
 	src/core.c
 	src/ca_store.c
+	src/ca_saved.c
 	../../shared/src/ca_scan.c
 	src/sha1.c
 	src/certificate.c
