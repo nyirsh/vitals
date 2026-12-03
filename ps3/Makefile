@@ -5,7 +5,9 @@
 #   make ssl [DEBUG=N]      only libssl (build/vitals-ssl, or -debugN: 1 the calls, the CA store, each
 #                           handshake's result, why a chain was refused, the server's alerts; 2 also
 #                           which CA the chain comes from, every read and write, the pool and the HTTP
-#                           headers that go by, secrets as their length)
+#                           headers that go by, secrets as their length); XMB_COPY=1 builds the XMB's
+#                           copy (system/libssl-xmb.sprx, -xmb-copy): no cellSsl library and a module
+#                           name of its own, for working on the XMB, never packaged
 #   make http [DEBUG=N] [USER_AGENT=...]   vitals' libhttp (build/vitals-http, or -debugN: 1 calls
 #                           and handshakes, 2 also sockets, cookies, reads and header values, secrets as
 #                           their length); USER_AGENT replaces "libhttp/4.9.3-000 (CellOS)" in the
@@ -18,7 +20,8 @@
 #                           vitals' libssl into it without patching it (-xmb-dry-run, never packaged);
 #                           XMB_DRY_RUN=keep also leaves it loaded, for what its memory alone does
 #                           (-xmb-keep); XMB_DRY_RUN=watch loads nothing and only watches the XMB's
-#                           free memory (-xmb-watch)
+#                           free memory (-xmb-watch); XMB_DRY_RUN=hold also holds as much of it
+#                           as vitals' libssl takes, loading nothing (-xmb-hold)
 #   make dns-plugin [DEBUG=N]   vitals' DNS kernel plugin, build/vitals-dns/vitals_dns.bin (the raw
 #                           image Cobra loads, checked to be the same wherever it's linked), or
 #                           -debugN's (1 what it did, 2 also where it is)
@@ -67,10 +70,10 @@ endif
 # The console: on make's command line (make reboot PS3_HOST=...), else tools/ps3_comms.py reads ../.env
 $(foreach v,PS3_HOST PS3_PORT PS3_HTTP_PORT,$(if $($(v)),$(eval export $(v))))
 
-SSL_DIR = build/vitals-ssl$(if $(filter-out 0,$(DEBUG)),-debug$(DEBUG))
+SSL_DIR = build/vitals-ssl$(if $(filter-out 0,$(DEBUG)),-debug$(DEBUG))$(if $(filter 1,$(XMB_COPY)),-xmb-copy)
 SSL_MODULE = $(SSL_DIR)/libssl.fake.sprx
 HTTP_DIR = build/vitals-http$(if $(filter-out 0,$(DEBUG)),-debug$(DEBUG))
-BOOT_DIR = build/vitals-boot$(if $(filter-out 0,$(DEBUG)),-debug$(DEBUG))$(if $(filter 1,$(XMB_DRY_RUN)),-xmb-dry-run)$(if $(filter keep,$(XMB_DRY_RUN)),-xmb-keep)$(if $(filter watch,$(XMB_DRY_RUN)),-xmb-watch)$(if $(filter 1,$(XMB)),-xmb)
+BOOT_DIR = build/vitals-boot$(if $(filter-out 0,$(DEBUG)),-debug$(DEBUG))$(if $(filter 1,$(XMB_DRY_RUN)),-xmb-dry-run)$(if $(filter keep,$(XMB_DRY_RUN)),-xmb-keep)$(if $(filter watch,$(XMB_DRY_RUN)),-xmb-watch)$(if $(filter hold,$(XMB_DRY_RUN)),-xmb-hold)$(if $(filter 1,$(XMB)),-xmb)
 DNS_DIR = build/vitals-dns$(if $(filter-out 0,$(DEBUG)),-debug$(DEBUG))
 TOOLCHAIN = /opt/ps3dk-src/cmake/ps3-ppu-toolchain.cmake
 # A command in the image, in this folder: the whole repository is /src, so the build sees ../VERSION
@@ -88,7 +91,7 @@ all: app
 
 ssl:
 	$(DOCKER) '$(ENV) && cmake -Wno-deprecated -G Ninja -S vitals-ssl -B $(SSL_DIR) -DCMAKE_TOOLCHAIN_FILE=$(TOOLCHAIN) -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
-		-DVITALS_DEBUG=$(DEBUG) && cmake --build $(SSL_DIR)'
+		-DVITALS_DEBUG=$(DEBUG) -DVITALS_SSL_XMB_COPY=$(if $(filter 1,$(XMB_COPY)),ON,OFF) && cmake --build $(SSL_DIR)'
 
 # libhttp rewritten (README, plan step 5), with DEBUG's log as libssl's (build/vitals-http-debugN);
 # what isn't written yet says it was called
@@ -120,9 +123,10 @@ crypto-timing:
 # The boot plugin, with DEBUG's log (build/vitals-boot-debugN)
 plugin:
 	$(DOCKER) '$(ENV) && cmake -Wno-deprecated -G Ninja -S vitals-boot -B $(BOOT_DIR) -DCMAKE_TOOLCHAIN_FILE=$(TOOLCHAIN) -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
-		-DVITALS_DEBUG=$(DEBUG) -DVITALS_XMB_DRY_RUN=$(if $(filter 1 keep watch,$(XMB_DRY_RUN)),ON,OFF) \
+		-DVITALS_DEBUG=$(DEBUG) -DVITALS_XMB_DRY_RUN=$(if $(filter 1 keep watch hold,$(XMB_DRY_RUN)),ON,OFF) \
 		-DVITALS_XMB_KEEP_LOADED=$(if $(filter keep,$(XMB_DRY_RUN)),ON,OFF) \
 		-DVITALS_XMB_WATCH_ONLY=$(if $(filter watch,$(XMB_DRY_RUN)),ON,OFF) \
+		-DVITALS_XMB_HOLD=$(if $(filter hold,$(XMB_DRY_RUN)),ON,OFF) \
 		-DVITALS_XMB=$(if $(filter 1,$(XMB)),ON,OFF) && cmake --build $(BOOT_DIR)'
 
 # The app carries every debug level's libssl, libhttp, boot plugin and DNS plugin, so all twelve are

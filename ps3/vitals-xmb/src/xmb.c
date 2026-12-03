@@ -44,6 +44,7 @@
 #define LV2_THREAD_EXIT 41
 #define LV2_FS_OPEN 801
 #define LV2_MEMORY_SIZE 352
+#define LV2_MEMORY_ALLOCATE 348
 /* lv2's debug write of a process's memory: pid, address, size, source (VshFpsCounter's first way) */
 #define LV2_DBG_WRITE_PROCESS_MEMORY 905
 /* Cobra's PS3MAPI, through syscall 8: a process's memory, written (webMAN MOD's ps3mapi.h) */
@@ -497,6 +498,22 @@ static int load_and_patch(void)
 	uint32_t total = 0, available = 0;
 	memory_size(&total, &available);
 	VITALS_VERBOSE("xmb: the XMB's memory, free before vitals' libssl (bytes):" " %08X", (unsigned)(available));
+#ifdef VITALS_XMB_HOLD
+	/* As much of the XMB's memory as vitals' libssl takes loaded (its 64 KB pages: 640 of code and
+	 * 128 of data), with no module of vitals' in it: memory alone, for what a game's start does */
+	{
+		uint64_t address = 0;
+		lv2syscall3(LV2_MEMORY_ALLOCATE, VITALS_XMB_HOLD_BYTES, 0x200 /* 64 KB pages */,
+		            (uint64_t)(uintptr_t)&address);
+		uint32_t rc = (uint32_t)p1;
+		VITALS_LOG("xmb: hold: allocated (bytes)" " %08X", (unsigned)(VITALS_XMB_HOLD_BYTES));
+		VITALS_LOG("xmb: hold: result" " %08X", (unsigned)(rc));
+		for (uint32_t i = 0; rc == 0 && i < VITALS_XMB_HOLD_BYTES; i += 0x1000)
+			((volatile uint8_t *)(uintptr_t)address)[i] = 1;
+		memory_size(&total, &available);
+		VITALS_LOG("xmb: hold: free now (bytes)" " %08X", (unsigned)(available));
+	}
+#endif
 #ifdef VITALS_XMB_WATCH_ONLY
 	VITALS_LOG("xmb: watch only: nothing loaded into the XMB");
 	return XMB_DRY_RUN;

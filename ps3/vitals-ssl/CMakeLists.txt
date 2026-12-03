@@ -58,10 +58,22 @@ target_link_libraries(libssl PRIVATE mbedtls mbedx509 tfpsacrypto
 	"${PS3DK}/ppu/lib/liblv2_stub.a" "${PS3DK}/ppu/lib/libnet_stub.a"
 	"${PS3DK}/ppu/lib/libfs_stub.a" gcc)
 
-# The module info as Sony's: cellSsl_Library 1.1, attributes 0x0006
+# The module info as Sony's: cellSsl_Library 1.1, attributes 0x0006. The XMB's copy
+# (VITALS_SSL_XMB_COPY, system/libssl-xmb.sprx) has a name of its own, no attributes and no cellSsl
+# library, as the XMB already has Sony's: the boot plugin takes its functions from module_start
+# (vitals-xmb/src/vitals_xmb.h), so nothing in the XMB can link to it
+option(VITALS_SSL_XMB_COPY "libssl for the XMB: no cellSsl library, a module name of its own" OFF)
+if(VITALS_SSL_XMB_COPY)
+	target_compile_definitions(libssl PRIVATE VITALS_SSL_XMB_COPY=1)
+	set(VITALS_SSL_MODULE_NAME vitals_ssl_xmb)
+	set(VITALS_SSL_MODULE_ATTRIBUTES 0x0000)
+else()
+	set(VITALS_SSL_MODULE_NAME cellSsl_Library)
+	set(VITALS_SSL_MODULE_ATTRIBUTES 0x0006)
+endif()
 vitals_add_prx(libssl
-	NAME cellSsl_Library
+	NAME ${VITALS_SSL_MODULE_NAME}
 	VERSION 1.1
-	ATTRIBUTES 0x0006
+	ATTRIBUTES ${VITALS_SSL_MODULE_ATTRIBUTES}
 	OUTPUT_NAME libssl.prx
 	SIGN)

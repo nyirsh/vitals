@@ -37,6 +37,14 @@ option(VITALS_XMB_WATCH_ONLY "Load nothing into the XMB, only watch its free mem
 if(VITALS_XMB_WATCH_ONLY)
 	list(APPEND VITALS_BOOT_DEFINITIONS VITALS_XMB_WATCH_ONLY VITALS_XMB_KEEP_LOADED)
 endif()
+# Watch only, with as much of the XMB's memory held as vitals' libssl takes (768 KB), and no
+# module of vitals' in it: whether memory alone takes a game's start down (make plugin
+# XMB_DRY_RUN=hold)
+option(VITALS_XMB_HOLD "Watch only, holding as much of the XMB's memory as vitals' libssl takes" OFF)
+if(VITALS_XMB_HOLD)
+	list(APPEND VITALS_BOOT_DEFINITIONS VITALS_XMB_HOLD VITALS_XMB_HOLD_BYTES=0xC0000u VITALS_XMB_WATCH_ONLY
+		VITALS_XMB_KEEP_LOADED)
+endif()
 set(VITALS_BOOT_SOURCES src/boot.c ../../shared/src/host_map.c)
 if(VITALS_XMB OR VITALS_XMB_DRY_RUN)
 	list(APPEND VITALS_BOOT_DEFINITIONS VITALS_XMB)

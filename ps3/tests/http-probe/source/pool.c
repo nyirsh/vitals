@@ -123,7 +123,9 @@ void pool_probe(void)
 	bool wait = true;
 
 	cellHttpCreateClient(&client);
-	say("pool default wait rc=0x%08x %d", (unsigned)cellHttpClientGetConnectionWaitStatus(client, &wait), wait);
+	/* The call first: in one say() GCC reads wait before the call has written it */
+	int wait_rc = cellHttpClientGetConnectionWaitStatus(client, &wait);
+	say("pool default wait rc=0x%08x %d", (unsigned)wait_rc, wait);
 	say("pool set per host 0 rc=0x%08x", (unsigned)cellHttpClientSetPerHostPoolSize(client, 0));
 	say("pool set total 0 rc=0x%08x", (unsigned)cellHttpClientSetTotalPoolSize(client, 0));
 	cellHttpDestroyClient(client);
