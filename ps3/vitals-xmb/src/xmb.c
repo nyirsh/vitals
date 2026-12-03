@@ -502,7 +502,8 @@ static int load_and_patch(void)
 	/* As much of the XMB's memory as vitals' libssl takes loaded (its 64 KB pages: 640 of code and
 	 * 128 of data), with no module of vitals' in it: memory alone, for what a game's start does */
 	{
-		uint64_t address = 0;
+		/* sys_memory_allocate writes a 32-bit address */
+		uint32_t address = 0;
 		lv2syscall3(LV2_MEMORY_ALLOCATE, VITALS_XMB_HOLD_BYTES, 0x200 /* 64 KB pages */,
 		            (uint64_t)(uintptr_t)&address);
 		uint32_t rc = (uint32_t)p1;

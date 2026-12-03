@@ -24,6 +24,8 @@ int vitals_probe_main(void);
 /* pool_posix.c's count of libssl's pool */
 extern size_t vs_test_pool_used, vs_test_pool_peak;
 size_t vs_test_pool_refused(void);
+/* key_slot_size.c's: one of PSA's key slots */
+size_t vs_test_key_slot_size(void);
 
 static int g_failed;
 #define CHECK(condition)                                                                                       \
@@ -189,9 +191,12 @@ int vitals_probe_main(void)
 
 	/* Bursts with all the pool needs: every request fetched, and the pool back where it was. Not
 	 * quite: PSA keeps the key slots that many handshakes at once needed (its key store grows in
-	 * slices, kept until psa_crypto_free), so the first burst sets the level the others come back to,
-	 * and cellSslEnd gives it all back */
-	size_t steady = 0;
+	 * slices of 16, 32, 64... slots, each kept until psa_crypto_free), and cellSslEnd gives it all
+	 * back. How many keys are alive at once depends on how the threads happen to overlap, so a later
+	 * burst can need a slice the first didn't: from one burst to the next, the pool may only grow by
+	 * whole slices, each one not had before (the first, 16 slots, came with the request alone) */
+	size_t steady = 0, slice = 16 * vs_test_key_slot_size();
+	unsigned grown = 0;
 	for (int round = 0; round < ROUNDS; ++round) {
 		double slowest = 0;
 		int count = burst(&slowest);
@@ -202,9 +207,16 @@ int vitals_probe_main(void)
 			if (!fetched(&g_requests[i]))
 				printf("  request %d: rc 0x%08X, status %d, tls %d\n", i, (unsigned)g_requests[i].rc,
 				       (int)g_requests[i].status, g_requests[i].tls);
-		if (round == 0)
-			steady = vs_test_pool_used;
-		CHECK(vs_test_pool_used == steady && steady - settled < 16384);
+		size_t held = vs_test_pool_used;
+		if (round > 0) {
+			/* In slices: bit i for the slice of 16 << i slots */
+			CHECK(held >= steady && (held - steady) % slice == 0);
+			size_t slices = held >= steady ? (held - steady) / slice : 0;
+			CHECK((slices & 1) == 0 && (slices & grown) == 0);
+			grown |= (unsigned)slices;
+		}
+		steady = held;
+		CHECK(steady - settled < 16384);
 	}
 	CHECK(vs_test_pool_refused() == 0);
 	stop();

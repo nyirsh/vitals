@@ -189,9 +189,12 @@ if(EXISTS ${VITALS_PS3DK_INCLUDE}/cell/http.h)
 	unset(CMAKE_REQUIRED_LINK_OPTIONS)
 endif()
 if(EXISTS ${VITALS_PS3DK_INCLUDE}/cell/http.h AND VITALS_HAVE_TSAN)
-	add_executable(vitals_http_burst_tests ${VITALS_HOST_LIBHTTP} http/test_burst.c)
+	add_executable(vitals_http_burst_tests ${VITALS_HOST_LIBHTTP} http/test_burst.c http/key_slot_size.c)
 	set_source_files_properties(http/test_burst.c
 		PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/http/include;${VITALS_PS3DK_INCLUDE}")
+	# PSA's key slot, from TF-PSA-Crypto's private headers (http/key_slot_size.c)
+	set_source_files_properties(http/key_slot_size.c
+		PROPERTIES INCLUDE_DIRECTORIES "$<TARGET_PROPERTY:tfpsacrypto,INCLUDE_DIRECTORIES>")
 	target_compile_definitions(vitals_http_burst_tests PRIVATE VITALS_DEBUG=2)
 	target_compile_options(vitals_http_burst_tests PRIVATE -std=gnu11 -g -O1 -Wall -Wextra -Werror
 		-fsanitize=thread -fno-omit-frame-pointer)
