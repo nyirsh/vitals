@@ -4,6 +4,7 @@
 /* http's internals: the objects behind the IDs the API hands out, the settings they
  * inherit, and the platform the engine runs on (memory, locking, the network) */
 
+#include "vitals/idle_list.h"
 #include "http_extra.h"
 #include "vitals/host_map.h"
 
@@ -127,6 +128,10 @@ typedef struct VhTemplate
     int http_version;
     /* sceHttpCreateTemplate's autoProxyConf: 1 sends its requests through the system's proxy */
     int auto_proxy;
+    /* The open sockets its requests left for the next ones (keep-alive), whichever of its
+     * connections they came from, as the PS3's libhttp keeps them for a client: a game that makes
+     * a connection for each request still reuses them (request.c) */
+    VitalsIdleList idle;
 } VhTemplate;
 
 typedef struct VhConnection
@@ -137,15 +142,8 @@ typedef struct VhConnection
     /* The server as the app named it when the list redirected it (the rule's name, valid until
      * sceHttpTerm), else NULL: what its requests' upgrades to https go by, with port */
     const char *origin_host;
+    /* Its requests' sockets can be kept for the next ones, on the template (VhTemplate.idle) */
     int keep_alive;
-    /* The open socket of the last request, kept for the next one when the server allows it, and
-     * the server it goes to, which a request's URL can make another than the connection's (Sound
-     * Shapes asks for its thumbnails that way), and whether it goes through a proxy */
-    VhTransport *transport;
-    char transport_host[VH_HOST_MAX];
-    unsigned short transport_port;
-    int transport_https;
-    int transport_proxied;
     /* Requests using the connection, which can't be deleted before them */
     unsigned int requests;
     int ssl_error;
@@ -199,6 +197,11 @@ typedef struct VhRequest
     VhTransport *transport;
     /* The socket can stay open for the connection's next request */
     int reusable;
+    /* What the socket was opened with beyond its server, which a request reusing it must have too
+     * (request.c's idle_server): https and a proxy, Sony's option 14, and the TLS options and SSL
+     * callback its certificate was checked with */
+    unsigned int transport_kind;
+    uintptr_t transport_tags[VITALS_IDLE_TAGS];
     volatile int aborted;
     int busy;
     int ssl_error;
@@ -261,6 +264,14 @@ VhObject *vh_object_at(unsigned int slot);
 VhObject *vh_create(VhKind kind, VhObject *parent);
 /* Frees an object and everything it owns, with the lock held */
 void vh_destroy(VhObject *object);
+/* Closes every socket a template kept for reuse, with the lock held (request.c) */
+void vh_idle_close_all(VhObject *template_);
+/* Closes every TLS socket the templates kept, with the lock held: the CAs or the client certificate
+ * changed (core.c, private.c) */
+void vh_idle_close_tls(void);
+/* The newest socket a connection's template kept for the connection's server, -1 with none, with
+ * the lock held (the private statistics and dumps) */
+int vh_idle_socket(const VhObject *connection);
 /* The object an object was created from, with the lock held */
 VhObject *vh_parent(VhObject *object);
 /* The objects created from the object with that ID, up to max of them, with the lock held;

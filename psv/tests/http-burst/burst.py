@@ -5,7 +5,7 @@ machine) or on a Vita (over VitaShell's FTP server, as tools/vita_comms.py):
                     CA); the root added to ux0:data/vitals/custom-certs.pem, which is kept in
                     build/http-burst/kept/ first. With sony, game.pem is the root instead, as Sony's
                     libssl trusts no custom-certs.pem, and custom-certs.pem stays as it is
-    burst.py vita3k|vita settings <threads> <libssl's pool in KB> <libhttp's in KB> | none
+    burst.py vita3k|vita settings <threads> <libssl's pool in KB> <libhttp's in KB> [keep-alive 0|1] | none
                     ux0:data/vitals-burst/settings.txt, which the burst reads in place of its own (8,
                     512, 512)
     burst.py vita3k run <vpk> <out>
@@ -277,7 +277,7 @@ def main():
         sys.exit(__doc__)
     where, command, rest = arguments[0], arguments[1], arguments[2:]
     valid = (command == "put" and len(rest) in (2, 3) and rest[2:] in ([], ["sony"])
-             or command == "settings" and (rest == ["none"] or len(rest) == 3 and all(v.isdigit() for v in rest))
+             or command == "settings" and (rest == ["none"] or len(rest) in (3, 4) and all(v.isdigit() for v in rest))
              or command == "run" and len(rest) == (2 if where == "vita3k" else 1)
              or command == "restore" and not rest
              or where == "vita" and command == "upload" and len(rest) == 1

@@ -5,6 +5,7 @@
  * <cell/http.h>); what each function does is checked against Sony's libhttp running in RPCS3 with
  * the probe (tests/http-probe) */
 
+#include "vitals/idle_list.h"
 #include "vitals/host_map.h"
 #include <stddef.h>
 #include <stdint.h>
@@ -81,16 +82,11 @@ typedef struct VhHeaders {
 } VhHeaders;
 
 /* A connection kept open after a response (keep-alive), for the next request to the same place */
-typedef struct VhIdle {
-	struct VhIdle *next;
-	char *host;
-	unsigned port;
-	int fd;
-	void *ssl; /* libssl's connection on fd, for https */
-	/* The transaction whose response ended on it, until it's destroyed: as Sony's, the connection
-	 * still counts as that transaction's for the pools, and isn't closed to make room (client.c) */
-	const struct VhTransaction *owner;
-} VhIdle;
+/* A client's kept connections (keep-alive) are the shared list both consoles' libhttp use
+ * (vitals/idle_list.h): each one's handle is libssl's connection on its fd for https, NULL for
+ * http, and its owner the transaction whose response ended on it, until that's destroyed: as
+ * Sony's, the connection still counts as that transaction's for the pools, and isn't closed to
+ * make room (client.c) */
 
 /* A proxy as libhttp or a client keeps it (proxy.c): its URI's parts, NULL ones as "" */
 typedef struct VhProxy {
@@ -115,7 +111,7 @@ typedef struct VhClient {
 	int32_t ssl_version, min_ssl_version;
 	char *user_agent;
 	VhHeaders headers;
-	VhIdle *idle;
+	VitalsIdleList idle;
 	/* Callbacks the game gives, in their slots (VH_CALLBACK_*) */
 	void *callbacks[10], *callback_arguments[10];
 	/* libssl's context for this client's https connections, made at the first (tls.c) */

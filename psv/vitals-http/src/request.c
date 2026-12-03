@@ -494,12 +494,63 @@ int sceHttpSetRequestContentLength(int id, unsigned long long int contentLength)
 /* ---- the request's socket and response ---- */
 
 /* The connection's kept socket goes where the request goes: the same server, the same way */
-static int same_server(const VhConnection *connection, const VhRequest *request)
+/* Sockets kept for reuse on a template (VhTemplate.idle): at most this many to one server, as the
+ * PS3's libhttp keeps by default (per_host_keep_alive_max), and in all. A kept TLS socket holds its
+ * connection's memory in vitals-ssl's pool (some 35 KiB), so they stay few */
+#define VH_IDLE_PER_SERVER 2u
+#define VH_IDLE_MAX 4u
+
+static void *idle_alloc(size_t size)
 {
-    size_t length = strlen(connection->transport_host);
-    return connection->transport_https == request->https && connection->transport_port == request->port &&
-           strlen(request->host) == length && vh_equal_nocase(connection->transport_host, request->host, length) &&
-           connection->transport_proxied == request->proxied;
+    void *memory = vh_alloc(size);
+    if (memory != NULL)
+        memset(memory, 0, size);
+    return memory;
+}
+
+/* The kept sockets of a connection's template, with the lock held: NULL without one */
+static VitalsIdleList *idle_list(VhObject *connection)
+{
+    VhObject *template_ = connection != NULL ? vh_parent(connection) : NULL;
+    if (template_ == NULL || template_->kind != VH_TEMPLATE)
+        return NULL;
+    VitalsIdleList *list = &template_->as.template_.idle;
+    list->alloc = idle_alloc;
+    list->release = vh_free;
+    return list;
+}
+
+/* The server a request's socket goes to, as the kept ones are matched (vitals/idle_list.h) */
+static VitalsIdleServer idle_server(const VhRequest *request)
+{
+    VitalsIdleServer server;
+    memset(&server, 0, sizeof(server));
+    server.host = request->host;
+    server.port = request->port;
+    server.kind = request->transport_kind;
+    memcpy(server.tags, request->transport_tags, sizeof(server.tags));
+    return server;
+}
+
+/* What else a socket opened with open must match (VhRequest.transport_kind and transport_tags) */
+static void keep_open_settings(VhRequest *request, const VhOpen *open)
+{
+    request->transport_kind = (open->https ? 1u : 0u) | (open->proxy_host != NULL ? 2u : 0u) |
+                              (open->option14_set ? 4u : 0u) | (unsigned int)open->option14 << 8;
+    request->transport_tags[0] = open->https ? open->https_options : 0;
+    request->transport_tags[1] = open->https ? (uintptr_t)open->ssl_callback : 0;
+    request->transport_tags[2] = open->https ? (uintptr_t)open->ssl_argument : 0;
+}
+
+/* Closes the oldest kept socket, of a server (host given) or of all of them */
+static void close_oldest(VitalsIdleList *list, const char *host, unsigned port)
+{
+    VitalsIdle **oldest = vitals_idle_oldest(list, host, port);
+    void *transport = NULL;
+    if (oldest == NULL)
+        return;
+    vitals_idle_remove(list, oldest, &transport, NULL);
+    vh_transport_close(transport);
 }
 
 /* Whether the whole body came off the socket, so the next response is what follows */
@@ -525,19 +576,66 @@ static void release_transport(VhObject *connection, VhRequest *request, int keep
         return;
     request->transport = NULL;
     VhConnection *c = connection != NULL ? &connection->as.connection : NULL;
+    VitalsIdleList *list = c != NULL ? idle_list(connection) : NULL;
     if (keep && request->reusable && body_finished(request) && request->pending_offset == request->pending_size &&
-        c != NULL && c->keep_alive) {
-        /* One idle socket per connection, the last one's: the next request likely goes where it went */
-        if (c->transport != NULL)
-            vh_transport_close(c->transport);
-        c->transport = transport;
-        keep_name(c->transport_host, sizeof(c->transport_host), request->host);
-        c->transport_port = request->port;
-        c->transport_https = request->https;
-        c->transport_proxied = request->proxied;
+        c != NULL && c->keep_alive && list != NULL) {
+        /* Kept on the template for its next request to that server, from any of its connections;
+         * the oldest go first to keep them few */
+        VitalsIdleServer server = idle_server(request);
+        if (vitals_idle_count(list, server.host, server.port) >= VH_IDLE_PER_SERVER)
+            close_oldest(list, server.host, server.port);
+        if (vitals_idle_count(list, NULL, 0) >= VH_IDLE_MAX)
+            close_oldest(list, NULL, 0);
+        if (vitals_idle_add(list, &server, transport, vh_transport_socket(transport), NULL) == 0) {
+            VITALS_VERBOSE("request keeps socket %d to %s:%u", vh_transport_socket(transport), server.host,
+                           server.port);
+            return;
+        }
     }
-    else
-        vh_transport_close(transport);
+    vh_transport_close(transport);
+}
+
+/* Closes every TLS socket the templates kept, with the lock held: their servers' certificates were
+ * checked against CAs the app has since changed (sceHttpsLoadCert, sceHttpsUnloadCert) */
+void vh_idle_close_tls(void)
+{
+    for (unsigned int slot = 0; slot < VH_OBJECT_MAX; ++slot) {
+        VhObject *object = vh_object_at(slot);
+        if (object == NULL || object->kind != VH_TEMPLATE || object->as.template_.idle.release == NULL)
+            continue;
+        VitalsIdleList *list = &object->as.template_.idle;
+        for (VitalsIdle **at = &list->first; *at != NULL;) {
+            if (((*at)->kind & 1u) == 0) {
+                at = &(*at)->next;
+                continue;
+            }
+            void *transport = NULL;
+            vitals_idle_remove(list, at, &transport, NULL);
+            vh_transport_close(transport);
+        }
+    }
+}
+
+int vh_idle_socket(const VhObject *connection)
+{
+    const VhObject *template_ = vh_parent((VhObject *)connection);
+    if (template_ == NULL || template_->kind != VH_TEMPLATE)
+        return -1;
+    const VhConnection *c = &connection->as.connection;
+    for (const VitalsIdle *idle = template_->as.template_.idle.first; idle != NULL; idle = idle->next)
+        if (idle->port == c->port && vitals_idle_same_host(idle->host, c->host))
+            return idle->fd;
+    return -1;
+}
+
+/* Closes every socket a template kept, with the lock held (vh_destroy) */
+void vh_idle_close_all(VhObject *template_)
+{
+    VitalsIdleList *list = &template_->as.template_.idle;
+    if (list->release == NULL)
+        return;
+    while (list->first != NULL)
+        close_oldest(list, NULL, 0);
 }
 
 /* Forgets the last response, with the lock held */
@@ -952,8 +1050,8 @@ static int choose_proxy(VhObject *object, const VhObject *template_, char *host,
     return proxied;
 }
 
-/* Sends the request and reads the response's headers, on the connection's open socket when it
- * has one for this server; 0 or an error */
+/* Sends the request and reads the response's headers, on a socket its template kept for this server
+ * when there is one; 0 or an error */
 static int exchange(VhObject *object, VhObject *connection, const VhObject *template_, const unsigned char *body,
                     size_t body_size, int has_body)
 {
@@ -1036,9 +1134,12 @@ static int exchange(VhObject *object, VhObject *connection, const VhObject *temp
             vh_unlock();
             return (int)SCE_HTTP_ERROR_ABORTED;
         }
-        if (attempt == 0 && c->transport != NULL && same_server(c, request)) {
-            request->transport = c->transport;
-            c->transport = NULL;
+        keep_open_settings(request, &open);
+        VitalsIdleList *list = idle_list(connection);
+        VitalsIdleServer server = idle_server(request);
+        void *kept = NULL;
+        if (attempt == 0 && list != NULL && vitals_idle_take(list, &server, &kept, NULL)) {
+            request->transport = kept;
             reused = 1;
         } else
             request->transport = vh_transport_create();

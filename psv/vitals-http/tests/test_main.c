@@ -248,6 +248,22 @@ static void test_keep_alive(int template_)
     CHECK(fetch(connection, SCE_HTTP_METHOD_GET, url(g_base, "/conn"), NULL, &status, third, sizeof(third), NULL) > 0);
     CHECK(strcmp(first, third) == 0);
     sceHttpDeleteConnection(connection);
+
+    /* The sockets are the template's: a game that makes a connection for each request still gets
+     * the one the last left, while another template doesn't */
+    connection = sceHttpCreateConnectionWithURL(template_, g_base, 1);
+    CHECK(fetch(connection, SCE_HTTP_METHOD_GET, url(g_base, "/conn"), NULL, &status, first, sizeof(first), NULL) > 0);
+    sceHttpDeleteConnection(connection);
+    connection = sceHttpCreateConnectionWithURL(template_, g_base, 1);
+    CHECK(fetch(connection, SCE_HTTP_METHOD_GET, url(g_base, "/conn"), NULL, &status, second, sizeof(second), NULL) > 0);
+    CHECK(strcmp(first, second) == 0);
+    sceHttpDeleteConnection(connection);
+    int another = sceHttpCreateTemplate("Agent", SCE_HTTP_VERSION_1_1, 0);
+    connection = sceHttpCreateConnectionWithURL(another, g_base, 1);
+    CHECK(fetch(connection, SCE_HTTP_METHOD_GET, url(g_base, "/conn"), NULL, &status, third, sizeof(third), NULL) > 0);
+    CHECK(strcmp(first, third) != 0);
+    sceHttpDeleteConnection(connection);
+    sceHttpDeleteTemplate(another);
 }
 
 static void test_bodies(int template_)
@@ -789,6 +805,17 @@ static void test_https(int template_)
     CHECK_EQ(vitalsHttpGetCipher(request, NULL, 0), (int)SCE_HTTP_ERROR_INVALID_VALUE);
     CHECK_EQ(vitalsHttpGetCipher(12345, cipher, sizeof(cipher)), (int)SCE_HTTP_ERROR_INVALID_ID);
     sceHttpDeleteRequest(request);
+
+    /* The socket that request left had its server accepted by its callback: a request without the
+     * callback isn't given it, on this connection or another, and has the server refused again */
+    int unchecked = sceHttpCreateConnectionWithURL(template_, g_secure_base, 1);
+    CHECK_EQ(fetch(unchecked, SCE_HTTP_METHOD_GET, url(g_secure_base, "/hello"), NULL, &status, body, sizeof(body), &request),
+             SCE_HTTP_ERROR_SSL);
+    sceHttpDeleteRequest(request);
+    CHECK_EQ(fetch(connection, SCE_HTTP_METHOD_GET, url(g_secure_base, "/hello"), NULL, &status, body, sizeof(body), &request),
+             SCE_HTTP_ERROR_SSL);
+    sceHttpDeleteRequest(request);
+    sceHttpDeleteConnection(unchecked);
 
     request = sceHttpCreateRequestWithURL(connection, SCE_HTTP_METHOD_GET, url(g_secure_base, "/hello"), 0);
     sceHttpsDisableOption2(request, SCE_HTTPS_FLAG_SERVER_VERIFY);

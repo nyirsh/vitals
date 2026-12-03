@@ -1,7 +1,7 @@
 /* The burst: many HTTPS requests at once through libhttp and libssl, in RPCS3 (tools/http_burst.sh),
  * or on a console. First requests one at a time, then rounds of THREADS PPU threads started together,
  * each with one request on a client with keep-alive off, so every request is a connection and a
- * handshake of its own. Against tools/http_burst.sh's server on this machine (127.0.0.1:PORT: RPCS3's
+ * handshake of its own (with settings.txt's keep-alive on, the client reuses the ones it kept). Against tools/http_burst.sh's server on this machine (127.0.0.1:PORT: RPCS3's
  * sockets are the host's), whose certificate a root signs that only /dev_hdd0/vitals/custom-certs.pem
  * has with vitals (game.pem, the game's CA list, is another CA), so every handshake looks its issuer
  * up in the CA store's bundle as most games' do; with Sony's libssl, game.pem is that root. Each
@@ -9,7 +9,7 @@
  * request's connection was open. On a console (tools/http_burst.sh console), the server is on the
  * machine named by /dev_hdd0/vitals-burst/server.txt, and the lines also go to
  * /dev_hdd0/vitals-burst/burst.txt, as a console's output goes nowhere. settings.txt there, when
- * it's there, has "<threads> <libssl's pool in KB> <libhttp's pool in KB>" in place of THREADS and
+ * it's there, has "<threads> <libssl's pool in KB> <libhttp's pool in KB> [keep-alive, 0 or 1]" in place of THREADS and
  * the pools' sizes, to find where requests get refused (tools/http_burst.sh console stress) */
 
 #include <stdarg.h>
@@ -78,6 +78,8 @@ typedef struct Request {
 static CellHttpClientId g_client;
 static Request g_requests[MOST_THREADS];
 static int g_threads = THREADS;
+/* settings.txt's fourth value: requests reuse the connections libhttp keeps (keep-alive) */
+static int g_keep_alive;
 static uint32_t g_ssl_size = SSL_POOL_SIZE, g_http_size = HTTP_POOL_SIZE;
 static volatile int g_go;
 static volatile uint32_t g_ready;
@@ -197,19 +199,21 @@ int main(void)
 	char settings[64];
 	size_t settings_length = 0;
 	if (read_file(FOLDER "/settings.txt", settings, sizeof(settings), &settings_length) == 0) {
-		unsigned threads = 0, ssl_kb = 0, http_kb = 0;
-		if (sscanf(settings, "%u %u %u", &threads, &ssl_kb, &http_kb) == 3 && threads >= 1 &&
-		    threads <= MOST_THREADS && ssl_kb >= 16 && ssl_kb <= 4096 && http_kb >= 16 && http_kb <= 4096) {
+		unsigned threads = 0, ssl_kb = 0, http_kb = 0, keep = 0;
+		int given = sscanf(settings, "%u %u %u %u", &threads, &ssl_kb, &http_kb, &keep);
+		if (given >= 3 && threads >= 1 && threads <= MOST_THREADS && ssl_kb >= 16 && ssl_kb <= 4096 &&
+		    http_kb >= 16 && http_kb <= 4096 && keep <= 1) {
 			g_threads = (int)threads;
+			g_keep_alive = (int)keep;
 			g_ssl_size = ssl_kb * 1024;
 			g_http_size = http_kb * 1024;
 		} else {
-			line("settings.txt: \"<threads, 1 to %d> <libssl's pool in KB> <libhttp's in KB, 16 to 4096>\"",
+			line("settings.txt: \"<threads, 1 to %d> <libssl's pool in KB> <libhttp's in KB, 16 to 4096> [keep-alive, 0 or 1]\"",
 			     MOST_THREADS);
 		}
 	}
-	line("%d threads, libssl's pool %u KB, libhttp's %u KB", g_threads, (unsigned)(g_ssl_size / 1024),
-	     (unsigned)(g_http_size / 1024));
+	line("%d threads, libssl's pool %u KB, libhttp's %u KB, keep-alive %s", g_threads, (unsigned)(g_ssl_size / 1024),
+	     (unsigned)(g_http_size / 1024), g_keep_alive ? "on" : "off");
 	void *ssl_pool = malloc(g_ssl_size);
 	void *http_pool = malloc(g_http_size);
 	if (ssl_pool == NULL || http_pool == NULL) {
@@ -223,7 +227,11 @@ int main(void)
 	CellHttpsData list = {ca, (uint32_t)ca_length};
 	line("HttpsInit rc=0x%08x", (unsigned)cellHttpsInit(1, &list));
 	line("CreateClient rc=0x%08x", (unsigned)cellHttpCreateClient(&g_client));
-	cellHttpClientSetKeepAlive(g_client, false);
+	cellHttpClientSetKeepAlive(g_client, g_keep_alive != 0);
+	/* With keep-alive, as many connections to the server as threads, not Sony's default 2, so a
+	 * round's requests run together as they do without it */
+	if (g_keep_alive)
+		cellHttpClientSetPerHostKeepAliveMax(g_client, (uint32_t)g_threads);
 	line("libssl's pool %u free of %u", (unsigned)ssl_free(), (unsigned)g_ssl_size);
 
 	/* One at a time: what a request takes alone (the first also builds the bundle's index) */

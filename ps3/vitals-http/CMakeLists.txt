@@ -46,6 +46,7 @@ add_executable(libhttp
 	src/redirect.c
 	../../shared/src/host_map.c
 	../../shared/src/redirect_list.c
+	../../shared/src/idle_list.c
 	src/spike.c
 	src/libc.c
 	src/platform/platform_ps3.c

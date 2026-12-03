@@ -2,7 +2,9 @@
  * installed, as for any game), in Vita3K or on a Vita (tools/http_burst.sh). The PS3's
  * (../../../ps3/tests/http-burst) on the Vita's API: first requests one at a time, then rounds of
  * threads started together, each with one request on a connection of its own with keep-alive off,
- * so every request is a connection and a handshake of its own. Against tools/http_burst.sh's server
+ * so every request is a connection and a handshake of its own (with settings.txt's keep-alive, each
+ * request still has a connection object of its own, as many games make them, and reuses the sockets
+ * the template kept). Against tools/http_burst.sh's server
  * (the PS3's tests/http-burst/server.py), whose certificate a root signs that only
  * ux0:data/vitals/custom-certs.pem has with vitals (game.pem, loaded with sceHttpsLoadCert as a
  * game's own CA, is another CA), so every handshake looks its issuer up in the CA store as most
@@ -10,7 +12,7 @@
  *
  * Its folder, ux0:data/vitals-burst, has server.txt (the server's address, else 127.0.0.1: Vita3K's
  * sockets are the host's), game.pem, and settings.txt when it's there, "<threads> <libssl's pool in
- * KB> <libhttp's pool in KB>" in place of THREADS and the pools' sizes. Its lines go to burst.txt
+ * KB> <libhttp's pool in KB> [keep-alive, 0 or 1]" in place of THREADS and the pools' sizes. Its lines go to burst.txt
  * there, and to the TTY (Vita3K's log), each starting "burst: ": times in milliseconds, and the most
  * of libssl's pool in use while a request's connection was open. "done" is the last */
 
@@ -69,12 +71,17 @@ typedef struct Request {
 	int status;
 	int fetched;
 	uint32_t ms;
+	/* Where the time went: sending (connecting, the handshake and the response's header), reading
+	 * the body, deleting the request and connection */
+	uint32_t send_ms, read_ms, delete_ms;
 	uint32_t in_use_open;
 } Request;
 
 static int g_template = -1;
 static Request g_requests[MOST_THREADS];
 static int g_threads = THREADS;
+/* settings.txt's fourth value: requests reuse the connections libhttp keeps (keep-alive) */
+static int g_keep_alive;
 static uint32_t g_ssl_size = SSL_POOL_SIZE, g_http_size = HTTP_POOL_SIZE;
 static volatile int g_go;
 static volatile uint32_t g_ready;
@@ -98,11 +105,12 @@ static void fetch(Request *out)
 	SceUInt64 started = sceKernelGetProcessTimeWide();
 	char url[128];
 	snprintf(url, sizeof(url), "https://%s:%d/hello", g_host, PORT);
-	int connection = sceHttpCreateConnectionWithURL(g_template, url, SCE_HTTP_DISABLE);
+	int connection = sceHttpCreateConnectionWithURL(g_template, url, g_keep_alive ? SCE_HTTP_ENABLE : SCE_HTTP_DISABLE);
 	int request = connection >= 0 ? sceHttpCreateRequestWithURL(connection, SCE_HTTP_METHOD_GET, url, 0) : connection;
 	out->rc = request;
 	if (request >= 0) {
 		out->rc = sceHttpSendRequest(request, NULL, 0);
+		out->send_ms = ms_since(started);
 		/* The connection is open and its handshake done: what libssl's pool holds now */
 		out->in_use_open = ssl_in_use();
 		if (out->rc >= 0)
@@ -118,12 +126,14 @@ static void fetch(Request *out)
 			have += got;
 		}
 		body[have] = '\0';
+		out->read_ms = ms_since(started) - out->send_ms;
 		out->fetched = out->rc >= 0 && out->status == 200 && strcmp(body, "hello world") == 0;
 		sceHttpDeleteRequest(request);
 	}
 	if (connection >= 0)
 		sceHttpDeleteConnection(connection);
 	out->ms = ms_since(started);
+	out->delete_ms = out->ms - out->send_ms - out->read_ms;
 }
 
 static int thread_main(SceSize size, void *argument)
@@ -164,6 +174,13 @@ static void summary(const char *name, const Request *requests, int count, uint32
 	line("%s: %d of %d fetched in %u ms; each %u min, %u median, %u max; libssl's pool %u in use at the most", name,
 	     fetched, count, (unsigned)wall, (unsigned)times[0], (unsigned)times[count / 2], (unsigned)times[count - 1],
 	     (unsigned)most);
+	/* Each request's send/read/delete in ms, in the order they were made */
+	char each[MOST_THREADS > ALONE ? 16 * MOST_THREADS : 16 * ALONE] = "";
+	size_t used = 0;
+	for (int i = 0; i < count && used < sizeof(each); ++i)
+		used += (size_t)snprintf(each + used, sizeof(each) - used, " %u/%u/%u", (unsigned)requests[i].send_ms,
+		                         (unsigned)requests[i].read_ms, (unsigned)requests[i].delete_ms);
+	line("%s: send/read/delete ms:%s", name, each);
 }
 
 static int read_file(const char *path, char *data, size_t size, size_t *length)
@@ -243,19 +260,21 @@ int main(void)
 	char settings[64];
 	size_t settings_length = 0;
 	if (read_file(FOLDER "/settings.txt", settings, sizeof(settings), &settings_length) == 0) {
-		unsigned threads = 0, ssl_kb = 0, http_kb = 0;
-		if (sscanf(settings, "%u %u %u", &threads, &ssl_kb, &http_kb) == 3 && threads >= 1 &&
-		    threads <= MOST_THREADS && ssl_kb >= 16 && ssl_kb <= 4096 && http_kb >= 16 && http_kb <= 4096) {
+		unsigned threads = 0, ssl_kb = 0, http_kb = 0, keep = 0;
+		int given = sscanf(settings, "%u %u %u %u", &threads, &ssl_kb, &http_kb, &keep);
+		if (given >= 3 && threads >= 1 && threads <= MOST_THREADS && ssl_kb >= 16 && ssl_kb <= 4096 &&
+		    http_kb >= 16 && http_kb <= 4096 && keep <= 1) {
 			g_threads = (int)threads;
+			g_keep_alive = (int)keep;
 			g_ssl_size = ssl_kb * 1024;
 			g_http_size = http_kb * 1024;
 		} else {
-			line("settings.txt: \"<threads, 1 to %d> <libssl's pool in KB> <libhttp's in KB, 16 to 4096>\"",
+			line("settings.txt: \"<threads, 1 to %d> <libssl's pool in KB> <libhttp's in KB, 16 to 4096> [keep-alive, 0 or 1]\"",
 			     MOST_THREADS);
 		}
 	}
-	line("%d threads, libssl's pool %u KB, libhttp's %u KB", g_threads, (unsigned)(g_ssl_size / 1024),
-	     (unsigned)(g_http_size / 1024));
+	line("%d threads, libssl's pool %u KB, libhttp's %u KB, keep-alive %s", g_threads, (unsigned)(g_ssl_size / 1024),
+	     (unsigned)(g_http_size / 1024), g_keep_alive ? "on" : "off");
 	line("SslInit rc=0x%08x", (unsigned)sceSslInit(g_ssl_size));
 	line("Init rc=0x%08x", (unsigned)sceHttpInit(g_http_size));
 	SceHttpsData game = {ca, (unsigned)ca_length};

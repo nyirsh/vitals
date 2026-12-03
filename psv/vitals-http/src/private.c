@@ -28,12 +28,14 @@ static const char *scheme(int https)
     return https ? "https " : "http  ";
 }
 
-/* The socket a connection has now (its open one, or one a request of its has), and that request */
+/* The socket a connection has now: the newest its template kept for the connection's server, else
+ * one a request of its has, and that request */
 static int connection_socket(const VhObject *connection, int *leased)
 {
     *leased = 0;
-    if (connection->as.connection.transport != NULL)
-        return vh_transport_socket(connection->as.connection.transport);
+    int kept = vh_idle_socket(connection);
+    if (kept >= 0)
+        return kept;
     for (unsigned int slot = 0; slot < VH_OBJECT_MAX; ++slot)
     {
         VhObject *object = vh_object_at(slot);
@@ -371,6 +373,7 @@ int sceHttpPrivateLoadedCertClearClient(void)
     VH_TRACE();
     vh_lock();
     vh_tls_clear_client();
+    vh_idle_close_tls();
     vh_unlock();
     return 0;
 }
@@ -382,6 +385,7 @@ int sceHttpPrivateLoadedCertClearCa(void)
     VH_TRACE();
     vh_lock();
     vh_tls_clear_cas();
+    vh_idle_close_tls();
     vh_unlock();
     return 0;
 }
@@ -393,6 +397,7 @@ int sceHttpPrivateLoadedCertTerm(void)
     VH_TRACE();
     vh_lock();
     vh_tls_unload_certs();
+    vh_idle_close_tls();
     vh_unlock();
     return 0;
 }
@@ -404,6 +409,7 @@ int sceHttpPrivateLoadedCertAddCa(const void *data, unsigned int size)
     VH_TRACE();
     vh_lock();
     int result = vh_tls_add_ca(data, size);
+    vh_idle_close_tls();
     vh_unlock();
     VITALS_LOG("private add CA certificate %u bytes rc=%08X", size, (unsigned int)result);
     return result;
@@ -416,6 +422,7 @@ int sceHttpPrivateLoadedCertSetClientCert(const void *data, unsigned int size)
     VH_TRACE();
     vh_lock();
     int result = vh_tls_set_client_certificate(data, size);
+    vh_idle_close_tls();
     vh_unlock();
     VITALS_LOG("private client certificate %u bytes rc=%08X", size, (unsigned int)result);
     return result;
@@ -428,6 +435,7 @@ int sceHttpPrivateLoadedCertSetClientKey(const void *data, unsigned int size)
     VH_TRACE();
     vh_lock();
     int result = vh_tls_set_client_key(data, size);
+    vh_idle_close_tls();
     vh_unlock();
     VITALS_LOG("private client key %u bytes rc=%08X", size, (unsigned int)result);
     return result;

@@ -45,6 +45,8 @@ int cellHttpCreateClient(CellHttpClientId *id)
 	client->total_pool_size = 24;
 	client->per_host_pool_size = 8;
 	client->per_host_keep_alive_max = 2;
+	client->idle.alloc = vh_calloc;
+	client->idle.release = vh_free;
 	client->per_pipeline_max = 4;
 	client->response_buffer_max = 5000;
 	client->recv_buffer_size = client->send_buffer_size = 65535;
@@ -67,12 +69,11 @@ int cellHttpCreateClient(CellHttpClientId *id)
 
 void vh_client_free(VhClient *client)
 {
-	while (client->idle != NULL) {
-		VhIdle *idle = client->idle;
-		client->idle = idle->next;
-		vh_connection_close(client, idle->fd, idle->ssl);
-		vh_free(idle->host);
-		vh_free(idle);
+	while (client->idle.first != NULL) {
+		void *ssl = NULL;
+		int fd = -1;
+		vitals_idle_remove(&client->idle, &client->idle.first, &ssl, &fd);
+		vh_connection_close(client, fd, ssl);
 	}
 	vh_tls_client_free(client);
 	vh_proxy_clear(&client->proxy);
@@ -129,23 +130,26 @@ void vh_connection_close(VhClient *client, int fd, void *ssl)
 	vh_platform_close(fd);
 }
 
+/* The server a kept connection is matched by: host and port, and https or not (a client's TLS
+ * settings are all its own, so nothing else) */
+static VitalsIdleServer idle_server(const char *host, unsigned port, int https)
+{
+	VitalsIdleServer server;
+	memset(&server, 0, sizeof(server));
+	server.host = host;
+	server.port = port;
+	server.kind = https != 0;
+	return server;
+}
+
 int vh_client_take_idle(VhClient *client, const char *host, unsigned port, int https, void **ssl)
 {
 	int fd = -1;
 	*ssl = NULL;
 	vh_lock();
-	for (VhIdle **at = &client->idle; *at != NULL; at = &(*at)->next) {
-		VhIdle *idle = *at;
-		if (idle->port == port && (idle->ssl != NULL) == (https != 0) && vh_equal_nocase(idle->host, host)) {
-			*at = idle->next;
-			fd = idle->fd;
-			*ssl = idle->ssl;
-			VITALS_VERBOSE("client %p reuses socket %d to %s:%u%s", (void *)client, fd, host, port, *ssl != NULL ? " (TLS)" : "");
-			vh_free(idle->host);
-			vh_free(idle);
-			break;
-		}
-	}
+	VitalsIdleServer server = idle_server(host, port, https);
+	if (vitals_idle_take(&client->idle, &server, ssl, &fd))
+		VITALS_VERBOSE("client %p reuses socket %d to %s:%u%s", (void *)client, fd, host, port, *ssl != NULL ? " (TLS)" : "");
 	vh_unlock();
 	return fd;
 }
@@ -155,25 +159,14 @@ void vh_client_keep_idle(VhClient *client, const char *host, unsigned port, int 
                          const VhTransaction *owner)
 {
 	vh_lock();
-	unsigned kept = 0;
-	for (VhIdle *idle = client->idle; idle != NULL; idle = idle->next)
-		kept += idle->port == port && vh_equal_nocase(idle->host, host);
-	VhIdle *idle = kept < client->per_host_keep_alive_max ? vh_calloc(sizeof(*idle)) : NULL;
-	char *copy = idle != NULL ? vh_strdup(host) : NULL;
-	if (copy == NULL) {
-		vh_free(idle);
+	VitalsIdleServer server = idle_server(host, port, ssl != NULL);
+	if (vitals_idle_count(&client->idle, host, port) >= client->per_host_keep_alive_max ||
+	    vitals_idle_add(&client->idle, &server, ssl, fd, owner) != 0) {
 		vh_unlock();
 		vh_connection_close(client, fd, ssl);
 		return;
 	}
-	idle->host = copy;
-	idle->port = port;
-	idle->fd = fd;
-	idle->ssl = ssl;
-	idle->owner = owner;
 	VITALS_VERBOSE("client %p keeps socket %d to %s:%u", (void *)client, fd, host, port);
-	idle->next = client->idle;
-	client->idle = idle;
 	vh_unlock();
 }
 
@@ -206,29 +199,26 @@ int vh_client_reserve(VhClient *client, VhTransaction *t, const char *key)
 					++total;
 					host += same_host(other, t);
 				}
-			for (const VhIdle *idle = client->idle; idle != NULL; idle = idle->next) {
-				++total;
-				host += idle->port == t->port && vh_equal_nocase(idle->host, key);
-			}
+			total += vitals_idle_count(&client->idle, NULL, 0);
+			host += vitals_idle_count(&client->idle, key, t->port);
 			if (total < client->total_pool_size && host < host_max) {
 				t->connecting = 1;
 				vh_unlock();
 				return 0;
 			}
 			/* A kept connection no transaction has: the host's when that's what is full */
-			VhIdle **spare = NULL;
-			for (VhIdle **at = &client->idle; *at != NULL; at = &(*at)->next)
+			VitalsIdle **spare = NULL;
+			for (VitalsIdle **at = &client->idle.first; *at != NULL; at = &(*at)->next)
 				if ((*at)->owner == NULL &&
-				    (host < host_max || ((*at)->port == t->port && vh_equal_nocase((*at)->host, key))))
+				    (host < host_max || ((*at)->port == t->port && vitals_idle_same_host((*at)->host, key))))
 					spare = at;
 			if (spare == NULL)
 				break;
-			VhIdle *idle = *spare;
-			*spare = idle->next;
-			VITALS_VERBOSE("client %p: pools full, closing kept socket %d for room", (void *)client, idle->fd);
-			vh_connection_closed(client, NULL, idle->fd, idle->ssl);
-			vh_free(idle->host);
-			vh_free(idle);
+			void *ssl = NULL;
+			int fd = -1;
+			vitals_idle_remove(&client->idle, spare, &ssl, &fd);
+			VITALS_VERBOSE("client %p: pools full, closing kept socket %d for room", (void *)client, fd);
+			vh_connection_closed(client, NULL, fd, ssl);
 		}
 		vh_unlock();
 		if (!client->connection_wait) {
@@ -248,7 +238,7 @@ int vh_client_reserve(VhClient *client, VhTransaction *t, const char *key)
 void vh_client_disown(VhClient *client, const VhTransaction *t)
 {
 	vh_lock();
-	for (VhIdle *idle = client->idle; idle != NULL; idle = idle->next)
+	for (VitalsIdle *idle = client->idle.first; idle != NULL; idle = idle->next)
 		if (idle->owner == t)
 			idle->owner = NULL;
 	vh_unlock();
@@ -268,16 +258,16 @@ int cellHttpClientCloseConnections(CellHttpClientId id, const CellHttpUri *uri)
 	int https = uri->scheme != NULL && vh_equal_nocase(uri->scheme, "https");
 	size_t count = vh_rewrite_targets(https, uri->hostname, port, rewrites, VITALS_REWRITE_MAX_RULES);
 	vh_lock();
-	for (VhIdle **at = &client->idle; *at != NULL;) {
-		VhIdle *idle = *at;
-		int closing = idle->port == port && vh_equal_nocase(idle->host, host);
+	for (VitalsIdle **at = &client->idle.first; *at != NULL;) {
+		VitalsIdle *idle = *at;
+		int closing = idle->port == port && vitals_idle_same_host(idle->host, host);
 		for (size_t i = 0; i < count && !closing; ++i)
-			closing = idle->port == rewrites[i]->to_port && vh_equal_nocase(idle->host, rewrites[i]->to);
+			closing = idle->port == rewrites[i]->to_port && vitals_idle_same_host(idle->host, rewrites[i]->to);
 		if (closing) {
-			*at = idle->next;
-			vh_connection_closed(client, NULL, idle->fd, idle->ssl);
-			vh_free(idle->host);
-			vh_free(idle);
+			void *ssl = NULL;
+			int fd = -1;
+			vitals_idle_remove(&client->idle, at, &ssl, &fd);
+			vh_connection_closed(client, NULL, fd, ssl);
 		} else
 			at = &idle->next;
 	}
@@ -325,12 +315,11 @@ int cellHttpClientCloseAllConnections(CellHttpClientId id)
 	VITALS_LOG("cellHttpClientCloseAllConnections %p", (void *)id);
 	WITH_CLIENT(id, client);
 	vh_lock();
-	while (client->idle != NULL) {
-		VhIdle *idle = client->idle;
-		client->idle = idle->next;
-		vh_connection_close(client, idle->fd, idle->ssl);
-		vh_free(idle->host);
-		vh_free(idle);
+	while (client->idle.first != NULL) {
+		void *ssl = NULL;
+		int fd = -1;
+		vitals_idle_remove(&client->idle, &client->idle.first, &ssl, &fd);
+		vh_connection_close(client, fd, ssl);
 	}
 	vh_unlock();
 	return 0;

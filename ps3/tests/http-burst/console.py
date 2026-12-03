@@ -7,7 +7,7 @@
     console.py sony on|off
                     puts tls.off and http.off in /dev_hdd0/vitals/flags, so that Sony's libssl and libhttp
                     stay from the next boot, or takes them out again
-    console.py settings <threads> <libssl's pool in KB> <libhttp's in KB> | none
+    console.py settings <threads> <libssl's pool in KB> <libhttp's in KB> [keep-alive 0|1] | none
                     /dev_hdd0/vitals-burst/settings.txt, which the burst reads in place of its own (8,
                     512, 512)
     console.py run <out>
@@ -180,7 +180,7 @@ def main():
             or command == "restore" and len(sys.argv) == 2
             or command == "sony" and sys.argv[2:] in (["on"], ["off"])
             or command == "settings" and (sys.argv[2:] == ["none"]
-                                          or len(sys.argv) == 5 and all(v.isdigit() for v in sys.argv[2:]))):
+                                          or len(sys.argv) in (5, 6) and all(v.isdigit() for v in sys.argv[2:]))):
         sys.exit(__doc__)
     ftp = ps3_comms.connect()
     try:

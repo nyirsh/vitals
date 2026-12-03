@@ -1,4 +1,6 @@
-"""The burst's HTTPS server (tools/http_burst.sh): GET of anything answers "hello world" and closes.
+"""The burst's HTTPS server (tools/http_burst.sh): GET of anything answers "hello world", then closes
+when the request said "Connection: close" (the burst with keep-alive off), and otherwise waits for
+the next request on the same connection (keep-alive on: libhttp reuses it).
 Each connection is taken on a thread of its own, its handshake included, so the server never makes
 the burst's handshakes wait on each other:
     server.py <port> <certificate> <key> [legacy] [lan]
@@ -15,14 +17,19 @@ BODY = b"hello world"
 def answer(connection, context):
     try:
         with context.wrap_socket(connection, server_side=True) as tls:
-            request = b""
-            while b"\r\n\r\n" not in request:
-                data = tls.recv(4096)
-                if not data:
+            pending = b""
+            while True:
+                while b"\r\n\r\n" not in pending:
+                    data = tls.recv(4096)
+                    if not data:
+                        return
+                    pending += data
+                head, pending = pending.split(b"\r\n\r\n", 1)
+                closing = b"connection: close" in head.lower()
+                tls.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: %d\r\n"
+                            b"Connection: %s\r\n\r\n%s" % (len(BODY), b"close" if closing else b"keep-alive", BODY))
+                if closing:
                     return
-                request += data
-            tls.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: %d\r\n"
-                        b"Connection: close\r\n\r\n%s" % (len(BODY), BODY))
     except (ssl.SSLError, OSError):
         pass
 
@@ -41,6 +48,10 @@ def main():
     print("ready", flush=True)
     while True:
         connection, _ = listener.accept()
+        # As web servers set it on connections they keep: else Nagle holds the response back until
+        # the TLS 1.3 session tickets sent before it are acknowledged, which a console delays by
+        # ~200 ms; with keep-alive off the close after the response sends it at once anyway
+        connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         threading.Thread(target=answer, args=(connection, context), daemon=True).start()
 
 

@@ -213,8 +213,8 @@ void vh_destroy(VhObject *object)
         if (g_objects[i] == object)
             g_objects[i] = NULL;
     vh_settings_free(&object->settings);
-    if (object->kind == VH_CONNECTION && object->as.connection.transport != NULL)
-        vh_transport_close(object->as.connection.transport);
+    if (object->kind == VH_TEMPLATE)
+        vh_idle_close_all(object);
     if (object->kind == VH_REQUEST) {
         vh_request_free(&object->as.request);
         VhObject *connection = vh_parent(object);
@@ -797,6 +797,8 @@ int sceHttpsLoadCert(int caCertNum, const SceHttpsData **caList, const SceHttpsD
     int result = vh_initialized();
     if (result == 0)
         result = vh_tls_load_certs(caCertNum, caList, cert, privKey);
+    /* A kept TLS socket's server was checked against the CAs before these */
+    vh_idle_close_tls();
     vh_unlock();
     return result;
 }
@@ -806,8 +808,11 @@ int sceHttpsUnloadCert(void)
     VH_TRACE();
     vh_lock();
     int result = vh_initialized();
-    if (result == 0)
+    if (result == 0) {
         vh_tls_unload_certs();
+        /* A kept TLS socket's server was checked against the CAs before */
+        vh_idle_close_tls();
+    }
     vh_unlock();
     return result;
 }

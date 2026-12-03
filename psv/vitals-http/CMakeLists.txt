@@ -54,6 +54,7 @@ add_executable(vitals_libhttp
     ${VITALS_COMMON_DIR}/src/error_map.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../../shared/src/host_map.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../../shared/src/redirect_list.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../shared/src/idle_list.c
 )
 # The debug builds' log lines (vitals_log_sink.h)
 if(VITALS_DEBUG GREATER 0)

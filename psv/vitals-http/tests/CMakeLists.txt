@@ -52,6 +52,7 @@ add_executable(vitals_http_tests
     ${VITALS_COMMON_DIR}/src/error_map.c
     ${ROOT}/../../shared/src/host_map.c
     ${ROOT}/../../shared/src/redirect_list.c
+    ${ROOT}/../../shared/src/idle_list.c
     platform_posix.c
     test_main.c
 )

@@ -1,4 +1,4 @@
-/* The kernel plugin's four system calls (psv/vitals-boot/redirects.c and log_file.c), made in the
+/* The kernel plugin's five system calls (psv/vitals-boot/redirects.c and log_file.c), made in the
  * module itself for Vita3K, which runs no kernel plugin: there a game's process can open
  * ux0:data/vitals, so libssl and libhttp read vitals' files as the plugin would for them. Built into
  * both modules in place of the plugin's stub (VITALS_USER_CALLS in their CMakeLists.txt). Each call
@@ -8,6 +8,7 @@
 #include <psp2/io/stat.h>
 
 #include <stddef.h>
+#include <string.h>
 
 #include "vitals/ca_store.h"
 #include "vitals/log_write.h"
@@ -110,6 +111,51 @@ int vitals_ca_read(unsigned int offset, void *buffer, unsigned int size)
         start = end;
     }
     return (int)copied;
+}
+
+/* 1 when the store's parts are still as the saved index's header saw them, as the plugin checks
+ * (psv/vitals-boot/ca_saved.c): a missing user file was saved as size 0 and an all-zero time */
+static int saved_parts_match(const VitalsCaSavedHeader *header)
+{
+    for (size_t i = 0; i < CA_PARTS; ++i)
+    {
+        SceIoStat status;
+        memset(&status, 0, sizeof(status));
+        if (sceIoGetstat(ca_parts[i], &status) < 0)
+        {
+            if (i < 2)
+                return 0;
+            memset(&status, 0, sizeof(status));
+        }
+        if (status.st_size != (SceOff)header->sizes[i] ||
+            memcmp(&status.st_mtime, header->mtimes[i], sizeof(header->mtimes[i])) != 0)
+            return 0;
+    }
+    return 1;
+}
+
+/* The saved index, only while it matches the store (vitals/ca_store.h) */
+int vitals_ca_saved_read(unsigned int offset, void *buffer, unsigned int size)
+{
+    VitalsCaSavedHeader header;
+    if (buffer == NULL || size == 0)
+        return USER_CALLS_INVALID;
+    if (size > VITALS_CA_READ_MAX)
+        size = VITALS_CA_READ_MAX;
+    SceUID fd = sceIoOpen(VITALS_CA_SAVED_PATH, SCE_O_RDONLY, 0);
+    if (fd < 0)
+        return fd;
+    int result = sceIoPread(fd, &header, sizeof(header), 0);
+    if (result >= 0)
+    {
+        if ((size_t)result != sizeof(header) || memcmp(header.magic, VITALS_CA_SAVED_MAGIC, sizeof(header.magic)) != 0 ||
+            header.version != VITALS_CA_SAVED_VERSION || !saved_parts_match(&header))
+            result = VITALS_CA_SAVED_STALE;
+        else
+            result = sceIoPread(fd, buffer, size, (SceOff)offset);
+    }
+    sceIoClose(fd);
+    return result;
 }
 
 /* A debug line into the log file while the Options' Logs is File (flags/log.file); else 0, and the

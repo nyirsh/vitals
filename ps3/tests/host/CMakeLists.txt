@@ -70,6 +70,7 @@ if(EXISTS ${VITALS_PS3DK_INCLUDE}/cell/http.h)
 		${HTTP}/src/redirect.c
 		${SHARED}/src/host_map.c
 		${SHARED}/src/redirect_list.c
+		${SHARED}/src/idle_list.c
 		${PROBE}/source/main.c
 		${PROBE}/source/util.c
 		${PROBE}/source/cookie.c
@@ -105,7 +106,7 @@ if(EXISTS ${VITALS_PS3DK_INCLUDE}/cell/http.h)
 		${HTTP}/src/core.c ${HTTP}/src/client.c ${HTTP}/src/headers.c ${HTTP}/src/transaction.c ${HTTP}/src/tls.c
 		${HTTP}/src/proxy.c ${HTTP}/src/cookie.c ${HTTP}/src/md5.c ${HTTP}/src/auth.c ${HTTP}/src/cache.c
 		${HTTP}/src/inflate.c ${HTTP}/src/unnamed.c ${HTTP}/src/util.c ${HTTP}/src/redirect.c
-		${SHARED}/src/host_map.c ${SHARED}/src/redirect_list.c http/platform_http_posix.c
+		${SHARED}/src/host_map.c ${SHARED}/src/redirect_list.c ${SHARED}/src/idle_list.c http/platform_http_posix.c
 		PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/include;${HTTP}/src;${HTTP}/../common;${SHARED}/include;${CMAKE_CURRENT_SOURCE_DIR}/http/include;${VITALS_PS3DK_INCLUDE}")
 	set_source_files_properties(
 		${SSL}/src/core.c ${SSL}/src/ca_store.c ${SSL}/src/ca_saved.c ${SSL}/../../shared/src/ca_scan.c ${SSL}/src/sha1.c ${SSL}/src/certificate.c ${SSL}/src/connection.c
@@ -138,6 +139,7 @@ if(EXISTS ${VITALS_PS3DK_INCLUDE}/cell/http.h)
 		${HTTP}/src/redirect.c
 		${SHARED}/src/host_map.c
 		${SHARED}/src/redirect_list.c
+		${SHARED}/src/idle_list.c
 		http/platform_http_posix.c
 		http/probe_host.c
 		${SSL}/src/core.c
