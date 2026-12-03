@@ -4,6 +4,7 @@
 
 - (Vita) HTTP and HTTPS requests run on a thread with enough stack when the game's own thread is short of it, instead of crashing
 - (Vita) Connections are kept open and reused between requests
+- (Vita) Faster https connections
 - (Vita) Installing vitals removes iTLS from config.txt wherever it was moved, not only from its own block
 - (PS3) Faster https connections
 - (PS3) Better libhttp matching

@@ -11,10 +11,7 @@ typedef struct { SceSize capacity, unk, peak_in_use, current_in_use; } SceClibMs
 SceUID sceKernelAllocMemBlock(const char *, int, SceSize, const void *);
 int sceKernelGetMemBlockBase(SceUID, void **);
 int sceKernelFreeMemBlock(SceUID);
-SceUID sceKernelCreateMutex(const char *, unsigned, int, const void *);
-int sceKernelLockMutex(SceUID, int, unsigned *);
-int sceKernelUnlockMutex(SceUID, int);
-int sceKernelDeleteMutex(SceUID);
+int sceKernelDelayThread(unsigned int);
 SceClibMspace sceClibMspaceCreate(void *, SceSize);
 void sceClibMspaceDestroy(SceClibMspace);
 void sceClibMspaceMallocStats(SceClibMspace, SceClibMspaceStats *);

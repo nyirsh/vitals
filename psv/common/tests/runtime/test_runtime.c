@@ -6,10 +6,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
-static int failure, block_live, mutex_live, heap_live, fail_allocate;
+static int failure, block_live, heap_live, fail_allocate;
 static void *block;
-static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static unsigned used, peak;
 static unsigned console_calls;
 typedef union Header { size_t bytes; max_align_t alignment; } Header;
@@ -22,16 +22,7 @@ int sceKernelGetMemBlockBase(SceUID id, void **out) {
     assert(id == 1); if (failure == 2) return -18; *out = block; return 0;
 }
 int sceKernelFreeMemBlock(SceUID id) { assert(id == 1 && block_live); free(block); block_live = 0; return 0; }
-SceUID sceKernelCreateMutex(const char *name, unsigned attrs, int count, const void *options) {
-    (void)name; (void)attrs; (void)count; (void)options;
-    if (failure == 3) return -19;
-    assert(!mutex_live); mutex_live = 1; return 2;
-}
-int sceKernelLockMutex(SceUID id, int count, unsigned *timeout) {
-    (void)count; (void)timeout; assert(id == 2 && mutex_live); return pthread_mutex_lock(&lock);
-}
-int sceKernelUnlockMutex(SceUID id, int count) { (void)count; assert(id == 2); return pthread_mutex_unlock(&lock); }
-int sceKernelDeleteMutex(SceUID id) { assert(id == 2 && mutex_live); mutex_live = 0; return 0; }
+int sceKernelDelayThread(unsigned int microseconds) { usleep(microseconds); return 0; }
 SceClibMspace sceClibMspaceCreate(void *base, SceSize size) {
     assert(base == block && size == VITALS_HTTP_HEAP_BYTES);
     if (failure == 4) return NULL;
@@ -89,8 +80,9 @@ static void *worker(void *unused) {
 int main(void) {
     assert(__wrap_malloc(1)==NULL);
     for (failure=1;failure<=4;++failure) {
+        if (failure==3) continue;
         assert(vitals_user_runtime_init()<0);
-        assert(!block_live && !mutex_live && !heap_live);
+        assert(!block_live && !heap_live);
     }
     failure=0;
     assert(vitals_user_runtime_init()==0);
@@ -102,9 +94,9 @@ int main(void) {
     p=__wrap_realloc(p,256); assert(p && p[127]==0x5a); __wrap_free(p);
     p=__wrap_realloc(NULL,16); assert(p); assert(__wrap_realloc(p,0)==NULL);
     __wrap_free(NULL);
-    pthread_t threads[4];
-    for (int i=0;i<4;++i) assert(pthread_create(&threads[i],NULL,worker,NULL)==0);
-    for (int i=0;i<4;++i) assert(pthread_join(threads[i],NULL)==0);
+    pthread_t threads[8];
+    for (int i=0;i<8;++i) assert(pthread_create(&threads[i],NULL,worker,NULL)==0);
+    for (int i=0;i<8;++i) assert(pthread_join(threads[i],NULL)==0);
     char text[64]; __wrap_memcpy(text,"abcdef",7); __wrap_memmove(text+1,text,6);
     text[7] = 0;
     assert(__wrap_memcmp(text,"aabcdef",7)==0);
@@ -118,6 +110,6 @@ int main(void) {
     VitalsRuntimeStats stats;
     assert(vitals_user_runtime_stats(&stats)==0 && stats.outstanding==0 && stats.used==0 && stats.peak>0);
     assert(vitals_user_runtime_destroy()==0 && vitals_user_runtime_destroy()==0);
-    assert(!block_live && !mutex_live && !heap_live);
+    assert(!block_live && !heap_live);
     puts("SceLibKernel runtime boundaries, failure cleanup and concurrent allocation: PASS");
 }

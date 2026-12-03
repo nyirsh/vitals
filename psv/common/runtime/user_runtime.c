@@ -5,7 +5,7 @@
 #else
 #include <psp2/kernel/clib.h>
 #include <psp2/kernel/sysmem.h>
-#include <psp2/kernel/threadmgr/mutex.h>
+#include <psp2/kernel/threadmgr.h>
 #endif
 
 #include <limits.h>
@@ -15,9 +15,34 @@
 #define VITALS_DEBUG 0
 #endif
 
-static SceUID g_heap_block = -1, g_heap_mutex = -1;
+/* The heap's lock: a word taken with an atomic swap, tried a while before the thread naps. Mbed TLS
+ * allocates and frees thousands of times a handshake, each for a moment; a kernel mutex there made
+ * the threads of handshakes run together queue on it, each call a system call and each wait a sleep,
+ * so that 8 handshakes at once took as long as 8 one after the other: on the console 3.1 s, Sony's
+ * 0.7, and 0.3 to 0.6 with this lock, which also took one handshake from about 380 ms to 130. The
+ * nap lets a holder on the same core, of a lower priority, run */
+#define VITALS_HEAP_SPINS 4000
+#define VITALS_HEAP_NAP 20
+static SceUID g_heap_block = -1;
+static volatile uint32_t g_heap_busy;
 static SceClibMspace g_heap;
 static uint32_t g_outstanding;
+
+static void heap_take(void) {
+    for (;;) {
+        for (int i = 0; i < VITALS_HEAP_SPINS; ++i) {
+            if (__atomic_load_n(&g_heap_busy, __ATOMIC_RELAXED) == 0 &&
+                __atomic_exchange_n(&g_heap_busy, 1u, __ATOMIC_ACQUIRE) == 0)
+                return;
+#if defined(__arm__)
+            __asm__ volatile("yield");
+#endif
+        }
+        (void)sceKernelDelayThread(VITALS_HEAP_NAP);
+    }
+}
+
+static void heap_unlock(void) { __atomic_store_n(&g_heap_busy, 0u, __ATOMIC_RELEASE); }
 
 /* Initialize before publishing hooks; release only after all users have gone */
 int vitals_user_runtime_init(void) {
@@ -26,33 +51,28 @@ int vitals_user_runtime_init(void) {
 
 int vitals_user_runtime_init_size(const char *name, unsigned int size) {
     void *base = NULL;
-    if (g_heap != NULL || g_heap_block >= 0 || g_heap_mutex >= 0) return -1;
+    if (g_heap != NULL || g_heap_block >= 0) return -1;
     g_heap_block = sceKernelAllocMemBlock(name, SCE_KERNEL_MEMBLOCK_TYPE_USER_RW, size, NULL);
     if (g_heap_block < 0) return g_heap_block;
     int result = sceKernelGetMemBlockBase(g_heap_block, &base);
     if (result < 0 || base == NULL) goto failed;
-    g_heap_mutex = sceKernelCreateMutex(name, 0, 0, NULL);
-    if (g_heap_mutex < 0) { result = g_heap_mutex; goto failed; }
     g_heap = sceClibMspaceCreate(base, size);
     if (g_heap == NULL) { result = -1; goto failed; }
     g_outstanding = 0;
     return 0;
 failed:
-    if (g_heap_mutex >= 0) (void)sceKernelDeleteMutex(g_heap_mutex);
-    g_heap_mutex = -1;
     (void)sceKernelFreeMemBlock(g_heap_block);
     g_heap_block = -1;
     return result < 0 ? result : -1;
 }
 
 static int heap_lock(void) {
-    if (g_heap_mutex < 0 || sceKernelLockMutex(g_heap_mutex, 1, NULL) < 0) return 0;
+    if (g_heap_block < 0) return 0;
+    heap_take();
     if (g_heap != NULL) return 1;
-    (void)sceKernelUnlockMutex(g_heap_mutex, 1);
+    heap_unlock();
     return 0;
 }
-
-static void heap_unlock(void) { (void)sceKernelUnlockMutex(g_heap_mutex, 1); }
 
 int vitals_user_runtime_stats(VitalsRuntimeStats *stats) {
     if (stats == NULL || !heap_lock()) return -1;
@@ -90,11 +110,6 @@ int vitals_user_runtime_destroy(void) {
         sceClibMspaceDestroy(g_heap);
         g_heap = NULL;
         heap_unlock();
-    }
-    if (g_heap_mutex >= 0) {
-        int result = sceKernelDeleteMutex(g_heap_mutex);
-        if (result < 0) return result;
-        g_heap_mutex = -1;
     }
     if (g_heap_block >= 0) {
         int result = sceKernelFreeMemBlock(g_heap_block);

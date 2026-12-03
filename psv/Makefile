@@ -17,6 +17,7 @@
 #   make upload-app         builds the app and puts its VPK in the Vita's ux0:data/vitals/, for
 #                           VitaShell to install (tools/vita_comms.py)
 #   make plugin|ssl|http|browser|app [DEBUG=N]   one module (the PS3's names), with what it links first
+#   make http-burst         the burst's VPK (tests/http-burst), for tools/http_burst.sh
 #   make pull               pulls the newest published image (vitasdk/vitasdk:latest)
 #   make editor             VS Code's navigation and errors with the image's headers (after make)
 #   make preview            the app's screens on this Mac with made-up data (../ps3/build/preview/)
@@ -73,6 +74,11 @@ browser: stubs-ssl
 	$(DOCKER) 'make -C vitals-browser $(OPTIONS)'
 app: vitals-app
 
+# The burst (tests/http-burst): many HTTPS requests at once, in Vita3K or on the Vita with
+# tools/http_burst.sh; build/http-burst/vitals-burst.vpk
+http-burst:
+	$(DOCKER) 'cmake -S tests/http-burst -B build/http-burst -DCMAKE_TOOLCHAIN_FILE=$$VITASDK/share/vita.toolchain.cmake -DCMAKE_BUILD_TYPE=Release && cmake --build build/http-burst'
+
 # Drawn by the PS3's preview, which has the Vita's size too
 preview:
 	$(MAKE) -C ../ps3 preview
@@ -93,4 +99,4 @@ log app-log fetch status:
 clean:
 	$(foreach component,$(COMPONENTS),$(MAKE) -C $(component) clean;)
 
-.PHONY: all clean test update-certs upload-app log app-log fetch status preview pull editor plugin ssl http browser app stubs-plugin stubs-ssl $(COMPONENTS)
+.PHONY: all clean test update-certs upload-app http-burst log app-log fetch status preview pull editor plugin ssl http browser app stubs-plugin stubs-ssl $(COMPONENTS)
