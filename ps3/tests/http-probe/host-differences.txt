@@ -28,6 +28,8 @@
 > headers all headers rc=0x00000000 items=1 required=35
 < refused send rc=0x80710316
 > refused send rc=0x8071053d
+< pool refused first rc=0x80710316
+> pool refused first rc=0x8071053d
 < https all headers rc=0x00000000 items=3 required=76
 > https all headers rc=0x00000000 items=3 required=100
 < https callback all headers rc=0x00000000 items=1 required=34

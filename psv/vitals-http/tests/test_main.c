@@ -176,6 +176,40 @@ static void test_keep_alive(int template_)
     CHECK(fetch(connection, SCE_HTTP_METHOD_GET, url(g_base, "/conn"), NULL, &status, first, sizeof(first), NULL) > 0);
     CHECK(fetch(connection, SCE_HTTP_METHOD_GET, url(g_base, "/conn"), NULL, &status, second, sizeof(second), NULL) > 0);
     CHECK(strcmp(first, second) == 0);
+    /* A Content-Length body read to its end and no further (Sound Shapes reads exactly that much and
+     * deletes the request) leaves the socket usable too, and a read after it returns 0 */
+    int exact = sceHttpCreateRequestWithURL(connection, SCE_HTTP_METHOD_GET, url(g_base, "/conn"), 0);
+    unsigned long long exact_length = 0;
+    CHECK_EQ(sceHttpSendRequest(exact, NULL, 0), 0);
+    CHECK_EQ(sceHttpGetResponseContentLength(exact, &exact_length), 0);
+    CHECK(exact_length > 0 && exact_length < sizeof(body));
+    CHECK_EQ(sceHttpReadData(exact, body, (unsigned int)exact_length + 1), (int)exact_length);
+    body[exact_length] = '\0';
+    CHECK(strcmp(first, body) == 0);
+    CHECK_EQ(sceHttpReadData(exact, body, sizeof(body)), 0);
+    sceHttpDeleteRequest(exact);
+    CHECK(fetch(connection, SCE_HTTP_METHOD_GET, url(g_base, "/conn"), NULL, &status, second, sizeof(second), NULL) > 0);
+    CHECK(strcmp(first, second) == 0);
+    exact = sceHttpCreateRequestWithURL(connection, SCE_HTTP_METHOD_GET, url(g_base, "/conn"), 0);
+    CHECK_EQ(sceHttpSendRequest(exact, NULL, 0), 0);
+    CHECK_EQ(sceHttpReadData(exact, body, (unsigned int)exact_length), (int)exact_length);
+    sceHttpDeleteRequest(exact);
+    CHECK(fetch(connection, SCE_HTTP_METHOD_GET, url(g_base, "/conn"), NULL, &status, second, sizeof(second), NULL) > 0);
+    CHECK(strcmp(first, second) == 0);
+    /* So does a Content-Length: 0 response the app deletes without reading (Sound Shapes) */
+    exact = sceHttpCreateRequestWithURL(connection, SCE_HTTP_METHOD_GET, url(g_base, "/empty"), 0);
+    CHECK_EQ(sceHttpSendRequest(exact, NULL, 0), 0);
+    CHECK_EQ(sceHttpGetResponseContentLength(exact, &exact_length), 0);
+    CHECK_EQ(exact_length, 0);
+    sceHttpDeleteRequest(exact);
+    CHECK(fetch(connection, SCE_HTTP_METHOD_GET, url(g_base, "/conn"), NULL, &status, second, sizeof(second), NULL) > 0);
+    CHECK(strcmp(first, second) == 0);
+    exact = sceHttpCreateRequestWithURL(connection, SCE_HTTP_METHOD_GET, url(g_base, "/empty"), 0);
+    CHECK_EQ(sceHttpSendRequest(exact, NULL, 0), 0);
+    CHECK_EQ(sceHttpReadData(exact, body, sizeof(body)), 0);
+    sceHttpDeleteRequest(exact);
+    CHECK(fetch(connection, SCE_HTTP_METHOD_GET, url(g_base, "/conn"), NULL, &status, second, sizeof(second), NULL) > 0);
+    CHECK(strcmp(first, second) == 0);
     /* A chunked gzip body read to its end leaves the socket usable */
     int request = sceHttpCreateRequestWithURL(connection, SCE_HTTP_METHOD_GET, url(g_base, "/gzip-chunked"), 0);
     sceHttpSetAcceptEncodingGZIPEnabled(request, SCE_HTTP_ENABLE);
@@ -196,6 +230,23 @@ static void test_keep_alive(int template_)
     fetch(connection, SCE_HTTP_METHOD_GET, url(g_base, "/conn"), NULL, &status, first, sizeof(first), NULL);
     fetch(connection, SCE_HTTP_METHOD_GET, url(g_base, "/conn"), NULL, &status, second, sizeof(second), NULL);
     CHECK(strcmp(first, second) != 0);
+    sceHttpDeleteConnection(connection);
+
+    /* Requests whose URL names another server than the connection's keep their socket too (Sound
+     * Shapes' thumbnails), across exact Content-Length reads as well */
+    char other[64];
+    snprintf(other, sizeof(other), "http://other.invalid:%d", g_port);
+    connection = sceHttpCreateConnectionWithURL(template_, other, 1);
+    CHECK(fetch(connection, SCE_HTTP_METHOD_GET, url(g_base, "/conn"), NULL, &status, first, sizeof(first), NULL) > 0);
+    CHECK(fetch(connection, SCE_HTTP_METHOD_GET, url(g_base, "/conn"), NULL, &status, second, sizeof(second), NULL) > 0);
+    CHECK(strcmp(first, second) == 0);
+    exact = sceHttpCreateRequestWithURL(connection, SCE_HTTP_METHOD_GET, url(g_base, "/conn"), 0);
+    CHECK_EQ(sceHttpSendRequest(exact, NULL, 0), 0);
+    CHECK_EQ(sceHttpGetResponseContentLength(exact, &exact_length), 0);
+    CHECK_EQ(sceHttpReadData(exact, body, (unsigned int)exact_length), (int)exact_length);
+    sceHttpDeleteRequest(exact);
+    CHECK(fetch(connection, SCE_HTTP_METHOD_GET, url(g_base, "/conn"), NULL, &status, third, sizeof(third), NULL) > 0);
+    CHECK(strcmp(first, third) == 0);
     sceHttpDeleteConnection(connection);
 }
 

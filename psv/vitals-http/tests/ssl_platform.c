@@ -83,13 +83,13 @@ static void run_thread(void *context)
 
 /* As vitals-http's handshakes ran: on a thread of its own, with a known stack, as an app may call
  * from a thread whose stack is too small for one */
-void vs_platform_run_on_large_stack(void (*function)(void *), void *argument)
+int vs_platform_run_on_large_stack(void (*function)(void *), void *argument)
 {
     VhSslRun run = {function, argument, 0};
     if (vh_platform_thread(run_thread, &run) < 0) {
         VITALS_LOG("handshake thread not started: on the caller's");
         function(argument);
-        return;
+        return 0;
     }
     for (;;) {
         unsigned int generation = vh_platform_generation();
@@ -97,7 +97,7 @@ void vs_platform_run_on_large_stack(void (*function)(void *), void *argument)
         int done = run.done;
         vh_unlock();
         if (done)
-            return;
+            return 0;
         vh_platform_wait(generation, -1);
     }
 }

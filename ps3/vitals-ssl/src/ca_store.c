@@ -419,16 +419,31 @@ static int bundle_root(const void *handle, uint32_t hash, char *buffer, size_t s
 	if (!vs_initialized() || name == NULL || name->magic != VS_NAME_MAGIC || name->raw.p == NULL)
 		return VS_ERROR_UNKNOWN_LOAD_CERT;
 	int result = VS_ERROR_UNKNOWN_LOAD_CERT;
+	/* Only the index is shared: the roots with the name's hash are copied under the lock, and read
+	 * and parsed after it, so handshakes on other threads don't wait for this one's file reads */
+	BundleRoot *candidates = NULL;
+	size_t count = 0;
 	vs_lock();
+	if (bundle_ready()) {
+		for (size_t i = 0; i < g_root_count; ++i)
+			count += g_roots[i].hash == hash;
+		if (count > 0 && (candidates = VS_CALLOC(count, sizeof(*candidates))) != NULL) {
+			size_t copied = 0;
+			for (size_t i = 0; i < g_root_count && copied < count; ++i) {
+				if (g_roots[i].hash == hash)
+					candidates[copied++] = g_roots[i];
+			}
+		}
+	}
+	vs_unlock();
+
 	unsigned char *block = NULL;
 	int fd = -1;
 	unsigned open_part = 0;
-	if (!bundle_ready())
+	if (candidates == NULL)
 		goto done;
-	for (size_t i = 0; i < g_root_count; ++i) {
-		const BundleRoot *root = &g_roots[i];
-		if (root->hash != hash)
-			continue;
+	for (size_t i = 0; i < count; ++i) {
+		const BundleRoot *root = &candidates[i];
 		if (block == NULL && (block = VS_CALLOC(1, VS_BUNDLE_BLOCK + 1)) == NULL)
 			break;
 		/* The root's file: Mozilla's, or the user's */
@@ -455,7 +470,7 @@ done:
 	if (fd >= 0)
 		vs_platform_file_close(fd);
 	VS_FREE(block);
-	vs_unlock();
+	VS_FREE(candidates);
 	VITALS_VERBOSE("ca store: bundle root %08X, 0x%08X", (unsigned)hash, (unsigned)result);
 	return result;
 }

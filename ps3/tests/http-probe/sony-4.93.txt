@@ -233,6 +233,53 @@ headers read after end rc=0x00000000 0
 refused send rc=0x80710316
 unknown host send rc=0x80710101
 DestroyClient rc=0x00000000
+pool keep-alive, max 3: ok ok ok full full
+pool keep-alive, max 3, per host 1: ok ok ok full full
+pool keep-alive, max 8, per host 3: ok ok ok ok ok ok ok ok full
+pool keep-alive, max 1, per host 3: ok full full full full
+pool keep-alive, max 8, total 3: ok ok ok full full full full full full
+pool no keep-alive: ok ok ok ok ok ok ok ok full full
+pool no keep-alive, per host 2: ok ok full full
+pool no keep-alive, max 1, per host 4: ok ok ok ok full full
+pool no keep-alive, total 3: ok ok ok full full full
+pool per host 0 rc=0x80710012
+pool total 0 rc=0x80710012
+pool default wait rc=0x00000000 0
+pool set per host 0 rc=0x00000000
+pool set total 0 rc=0x00000000
+pool per host 1 first rc=0x00000000
+pool per host 1 second rc=0x00000000
+pool per host 1 other host rc=0x00000000
+pool per host 1 after the first's body rc=0x00000000
+pool total 1 first rc=0x00000000
+pool total 1 other host held rc=0x80710012
+pool total 1 other host kept rc=0x00000000
+pool total 1 first host again rc=0x00000000
+pool released first rc=0x00000000
+pool released release rc=0x00000000
+pool released second rc=0x00000000
+pool refused first rc=0x80710316
+pool refused second rc=0x00000000
+pool per host 2 request 1 rc=0x00000000
+pool per host 2 request 2 rc=0x00000000
+pool per host 2 request 3 rc=0x80710012
+pool default request 1 rc=0x00000000
+pool default request 2 rc=0x00000000
+pool default request 3 rc=0x80710012
+pool default request 4 rc=0x80710012
+pool default request 5 rc=0x80710012
+pool default request 6 rc=0x80710012
+pool default request 7 rc=0x80710012
+pool default request 8 rc=0x80710012
+pool default request 9 rc=0x80710012
+pool total 2 first rc=0x00000000
+pool total 2 second rc=0x00000000
+pool total 2 third rc=0x80710012
+pool total 1 after the body, transaction kept rc=0x80710012
+pool wait on rc=0x00000000
+pool wait timeout rc=0x00000000
+pool wait first rc=0x00000000
+pool wait second rc=0x8001000b after 0.5 to 3 s
 https before init create rc=0x80710007
 ca read
 HttpsInit rc=0x00000000

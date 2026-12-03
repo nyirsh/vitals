@@ -77,6 +77,7 @@ if(EXISTS ${VITALS_PS3DK_INCLUDE}/cell/http.h)
 		${PROBE}/source/proxy.c
 		${PROBE}/source/unnamed.c
 		${PROBE}/source/additions.c
+		${PROBE}/source/pool.c
 		http/platform_http_posix.c
 		http/probe_host.c
 		${SSL}/src/core.c
@@ -94,7 +95,7 @@ if(EXISTS ${VITALS_PS3DK_INCLUDE}/cell/http.h)
 	# The probe's sources: http/include's stand-ins, then PS3DK's headers
 	set_source_files_properties(
 		${PROBE}/source/main.c ${PROBE}/source/util.c ${PROBE}/source/cookie.c ${PROBE}/source/transaction.c
-		${PROBE}/source/auth.c ${PROBE}/source/proxy.c ${PROBE}/source/unnamed.c ${PROBE}/source/additions.c
+		${PROBE}/source/auth.c ${PROBE}/source/proxy.c ${PROBE}/source/unnamed.c ${PROBE}/source/additions.c ${PROBE}/source/pool.c
 		http/probe_host.c
 		PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/http/include;${VITALS_PS3DK_INCLUDE}"
 		COMPILE_OPTIONS "-Wno-error")
@@ -117,9 +118,8 @@ if(EXISTS ${VITALS_PS3DK_INCLUDE}/cell/http.h)
 		COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/../../tools/http_probe.sh host $<TARGET_FILE:vitals_http_probe>)
 	set_tests_properties(vitals_http_probe PROPERTIES TIMEOUT 300)
 
-	# Upgrades to https in the redirect list (http/test_upgrade.c) on the same libhttp and libssl,
-	# against the Vita's libhttp test server, which serves HTTP and HTTPS (run_upgrade_test.py)
-	add_executable(vitals_http_upgrade_tests
+	# libhttp and libssl on this machine, for the tests that call them as a game does
+	set(VITALS_HOST_LIBHTTP
 		${HTTP}/src/core.c
 		${HTTP}/src/client.c
 		${HTTP}/src/headers.c
@@ -148,8 +148,11 @@ if(EXISTS ${VITALS_PS3DK_INCLUDE}/cell/http.h)
 		${SSL}/src/platform/gmtime.c
 		platform_posix.c
 		pool_posix.c
-		crypto_platform_posix.c
-		http/test_upgrade.c)
+		crypto_platform_posix.c)
+
+	# Upgrades to https in the redirect list (http/test_upgrade.c) on the same libhttp and libssl,
+	# against the Vita's libhttp test server, which serves HTTP and HTTPS (run_upgrade_test.py)
+	add_executable(vitals_http_upgrade_tests ${VITALS_HOST_LIBHTTP} http/test_upgrade.c)
 	set_source_files_properties(http/test_upgrade.c
 		PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/http/include;${VITALS_PS3DK_INCLUDE}")
 	target_compile_definitions(vitals_http_upgrade_tests PRIVATE VITALS_DEBUG=2)
@@ -160,6 +163,33 @@ if(EXISTS ${VITALS_PS3DK_INCLUDE}/cell/http.h)
 	add_test(NAME vitals_http_upgrade
 		COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/http/run_upgrade_test.py $<TARGET_FILE:vitals_http_upgrade_tests>)
 	set_tests_properties(vitals_http_upgrade PROPERTIES TIMEOUT 180)
+
+	# Many HTTPS requests at once (http/test_burst.c) on the same libhttp and libssl, each handshake
+	# through Mozilla's bundle, with ThreadSanitizer in place of AddressSanitizer: a race between
+	# the threads fails the test even when the run happens to pass (run_burst_test.py). Only with a
+	# compiler that has ThreadSanitizer's runtime
+	include(CheckCSourceCompiles)
+	set(CMAKE_REQUIRED_FLAGS -fsanitize=thread)
+	set(CMAKE_REQUIRED_LINK_OPTIONS -fsanitize=thread)
+	check_c_source_compiles("int main(void) { return 0; }" VITALS_HAVE_TSAN)
+	unset(CMAKE_REQUIRED_FLAGS)
+	unset(CMAKE_REQUIRED_LINK_OPTIONS)
+endif()
+if(EXISTS ${VITALS_PS3DK_INCLUDE}/cell/http.h AND VITALS_HAVE_TSAN)
+	add_executable(vitals_http_burst_tests ${VITALS_HOST_LIBHTTP} http/test_burst.c)
+	set_source_files_properties(http/test_burst.c
+		PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/http/include;${VITALS_PS3DK_INCLUDE}")
+	target_compile_definitions(vitals_http_burst_tests PRIVATE VITALS_DEBUG=2)
+	target_compile_options(vitals_http_burst_tests PRIVATE -std=gnu11 -g -O1 -Wall -Wextra -Werror
+		-fsanitize=thread -fno-omit-frame-pointer)
+	target_link_options(vitals_http_burst_tests PRIVATE -fsanitize=thread)
+	target_link_libraries(vitals_http_burst_tests PRIVATE mbedtls mbedx509 tfpsacrypto Threads::Threads)
+	add_test(NAME vitals_http_burst
+		COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/http/run_burst_test.py $<TARGET_FILE:vitals_http_burst_tests>)
+	# 77: ThreadSanitizer couldn't start on this machine (run_burst_test.py says why)
+	set_tests_properties(vitals_http_burst PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77)
+elseif(EXISTS ${VITALS_PS3DK_INCLUDE}/cell/http.h)
+	message(STATUS "No ThreadSanitizer in this compiler: the burst test isn't built")
 else()
 	message(STATUS "No PS3DK headers in ${VITALS_PS3DK_INCLUDE}: the libhttp probe's host run isn't built")
 endif()

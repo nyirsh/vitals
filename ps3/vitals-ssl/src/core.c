@@ -8,6 +8,9 @@
 
 #include "crypto_platform.h"
 #include "pool.h"
+#if defined(__PPU__)
+#include "lock_stats.h"
+#endif
 #include "vs.h"
 #include "vitals_log.h"
 
@@ -40,12 +43,15 @@ int cellSslInit(void *pool, uint32_t size)
 		return VITALS_SSL_ERROR_INITIALIZATION_FAILED;
 	}
 
+	/* Without its slots, handshakes compute as they come (vs.h) */
+	(void)vs_platform_cpu_create(VS_CPU_SLOTS);
 	int rc = vitals_crypto_platform_init();
 	psa_status_t status = rc == 0 ? psa_crypto_init() : PSA_ERROR_GENERIC_ERROR;
 	VITALS_LOG("cellSslInit: platform %d, psa_crypto_init %d", rc, (int)status);
 	if (status != PSA_SUCCESS) {
 		if (rc == 0)
 			vitals_crypto_platform_free();
+		vs_platform_cpu_destroy();
 		vs_platform_lock_destroy();
 		vitals_pool_delete();
 		return VITALS_SSL_ERROR_INITIALIZATION_FAILED;
@@ -65,11 +71,15 @@ int cellSslEnd(void)
 	if (vitals_pool_use(&use) == 0)
 		VITALS_VERBOSE("cellSslEnd: pool of %u bytes, at most %u used, %u allocations refused", (unsigned)use.size,
 		       (unsigned)(use.size - use.lowest_free), (unsigned)use.refused);
+#if defined(__PPU__)
+	vitals_lock_report();
+#endif
 #endif
 	g_initialized = 0;
 	vs_ca_store_end();
 	mbedtls_psa_crypto_free();
 	vitals_crypto_platform_free();
+	vs_platform_cpu_destroy();
 	vs_platform_lock_destroy();
 	vitals_pool_delete();
 	return 0;

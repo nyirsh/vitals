@@ -38,6 +38,7 @@ import ftplib
 import io
 import os
 import re
+import socket
 import sys
 import time
 import urllib.error
@@ -126,10 +127,12 @@ def reboot():
     for going_down, limit in ((True, 60), (False, 240)):
         deadline = time.monotonic() + limit
         while time.monotonic() < deadline:
+            # A plain connection to the FTP port: connect() exits on a refused one, as the console's
+            # are while it comes back
             try:
-                connect().quit()
+                socket.create_connection((host(), int(os.environ.get("PS3_PORT", "21"))), timeout=5).close()
                 answering = True
-            except ftplib.all_errors:  # OSError included
+            except OSError:
                 answering = False
             if answering != going_down:
                 break

@@ -26,6 +26,8 @@ void unnamed_https_probe(void);
 /* vitals' additions (additions.c) */
 void additions_probe(void);
 void additions_https_probe(void);
+/* The connection pools (pool.c) */
+void pool_probe(void);
 
 #define HTTP_POOL_SIZE (512 * 1024)
 #define HOST "127.0.0.1"
@@ -567,6 +569,7 @@ int main(void)
 		cellHttpDestroyTransaction(transaction);
 
 	line("DestroyClient rc=0x%08x", cellHttpDestroyClient(client));
+	pool_probe();
 	https();
 	proxies_and_cookies();
 	util_probe();

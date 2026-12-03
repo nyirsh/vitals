@@ -220,9 +220,10 @@ void vs_platform_clear_net_errno(void);
 int vs_platform_socket_close(int fd);
 /* 1 when host is an IPv4 address, with its 4 bytes */
 int vs_platform_parse_ipv4(const char *host, unsigned char address[4]);
-/* Runs function on a thread with a stack large enough for a handshake (TLS 1.3 with elliptic
- * curves), waiting for it; on the caller's thread when one can't be made */
-void vs_platform_run_on_large_stack(void (*function)(void *), void *argument);
+/* Runs function where the stack is large enough for a handshake (TLS 1.3 with elliptic curves):
+ * on the caller's thread when its stack has room, else on a thread of its own, waiting for it.
+ * 0 when function ran, -1 when it couldn't (too little stack and no memory for a thread) */
+int vs_platform_run_on_large_stack(void (*function)(void *), void *argument);
 /* The certificate store (a VitalsCaRead, context unused): on the Vita, the kernel plugin's
  * vitals_ca_read: vitals' three files as one (vitals/ca_store.h), which no app can open itself */
 int vs_platform_ca_read(void *context, uint32_t offset, void *buffer, uint32_t size);

@@ -124,6 +124,11 @@ int vh_platform_tls_init(void)
     return 0;
 }
 
+unsigned int vh_platform_stack_left(void)
+{
+    return 0;
+}
+
 unsigned long long vh_platform_clock_us(void)
 {
     struct timespec now;
@@ -158,6 +163,12 @@ int vh_platform_thread(void (*function)(void *), void *argument)
         return (int)SCE_HTTP_ERROR_OUT_OF_MEMORY;
     }
     pthread_detach(thread);
+    return 0;
+}
+
+int vh_platform_run_with_stack(void (*function)(void *), void *argument)
+{
+    function(argument);
     return 0;
 }
 

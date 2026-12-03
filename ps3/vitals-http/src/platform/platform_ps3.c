@@ -227,6 +227,12 @@ int64_t vh_platform_now(void)
 	return (int64_t)seconds;
 }
 
+/* sys_timer_usleep (syscall 141) */
+void vh_platform_sleep(int64_t usec)
+{
+	lv2syscall1(141, (uint64_t)(usec > 0 ? usec : 0));
+}
+
 /* sys_memory_get_page_attribute (syscall 351), as Sony's libhttp checks an ID */
 int vh_platform_readable(const void *pointer)
 {

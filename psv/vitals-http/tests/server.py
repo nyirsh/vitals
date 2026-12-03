@@ -46,6 +46,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif path == "/conn":
             # Which socket the request came on, to see keep-alive reuse
             self.send_body(200, str(self.client_address[1]).encode())
+        elif path == "/empty":
+            # 200 with Content-Length: 0, which apps delete without reading (Sound Shapes)
+            self.send_body(200, b"")
         elif path == "/chunked":
             self.send_chunked([b"first ", b"second ", b"x" * 5000, b" end"])
         elif path == "/gzip":

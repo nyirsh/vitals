@@ -244,6 +244,7 @@ int sceHttpInit(unsigned int poolSize)
         result = 0;
     }
     vh_unlock();
+    VITALS_LOG("init pool=%u rc=%08X", poolSize, (unsigned int)result);
     return result;
 }
 

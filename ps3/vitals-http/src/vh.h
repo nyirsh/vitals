@@ -44,6 +44,9 @@
 #define VH_NET_RECV 0x80710700u
 #define VH_NET_SELECT 0x80710800u
 #define VH_ERROR_TIMEOUT ((int)0x80710093)
+/* A request that waited for a free connection (cellHttpClientSetConnectionWaitStatus) longer than
+ * the client's wait timeout: the system's ETIMEDOUT, as Sony's gives */
+#define VH_ERROR_WAIT_TIMEOUT ((int)0x8001000b)
 /* https (tls.c): a handshake that failed, the certificate check's refusal included (Sony's), then
  * libssl's failures after it, SSL_get_error's kind in the low byte: 0xc00 sending, 0xd00 receiving */
 #define VH_ERROR_SSL_REFUSED ((int)0x80710a06)
@@ -84,6 +87,9 @@ typedef struct VhIdle {
 	unsigned port;
 	int fd;
 	void *ssl; /* libssl's connection on fd, for https */
+	/* The transaction whose response ended on it, until it's destroyed: as Sony's, the connection
+	 * still counts as that transaction's for the pools, and isn't closed to make room (client.c) */
+	const struct VhTransaction *owner;
 } VhIdle;
 
 /* A proxy as libhttp or a client keeps it (proxy.c): its URI's parts, NULL ones as "" */
@@ -151,6 +157,8 @@ typedef struct VhTransaction {
 	VhHeaders request;
 	int64_t content_length; /* -1 without one */
 	int fd;
+	/* Counted in its client's pools while it connects, before fd is there (client.c) */
+	int connecting;
 	int https;  /* the scheme is https */
 	void *ssl;  /* libssl's connection on fd */
 	/* The SSL getters' answers, from the connection's handshake (tls.c) */
@@ -224,7 +232,14 @@ int vh_headers_get_all(const VhHeaders *headers, void *out, size_t *items, void 
 void vh_client_free(VhClient *client);
 /* A kept connection to host:port (with its TLS for https), -1 without one */
 int vh_client_take_idle(VhClient *client, const char *host, unsigned port, int https, void **ssl);
-void vh_client_keep_idle(VhClient *client, const char *host, unsigned port, int fd, void *ssl);
+void vh_client_keep_idle(VhClient *client, const char *host, unsigned port, int fd, void *ssl,
+                         const struct VhTransaction *owner);
+/* Room in the client's pools for a new connection of t's to key (idle_key's), t->port: 0 with t
+ * counted (t->connecting) until its fd is there, 0x80710012 when they're full and the client
+ * doesn't wait, 0x8001000b when its wait ran out */
+int vh_client_reserve(VhClient *client, struct VhTransaction *t, const char *key);
+/* t's kept connections no longer its own: t is going */
+void vh_client_disown(VhClient *client, const struct VhTransaction *t);
 /* A connection closed: its TLS, then its socket */
 /* The connection-state callback's call (state 0 opened, 1 closed), and a close with it */
 void vh_connection_state(VhClient *client, int fd, const VhTransaction *t, uint32_t state);
@@ -310,6 +325,8 @@ void *vh_platform_cookie_alloc(size_t size);
 void vh_platform_cookie_free(void *memory);
 /* Seconds since 1970 */
 int64_t vh_platform_now(void);
+/* The calling thread asleep for usec microseconds */
+void vh_platform_sleep(int64_t usec);
 /* Up to size bytes of the file at path from offset: how many were read (0 past its end), or a
  * negative error (cellFs's, as when there's no file) */
 int vh_platform_file_read(const char *path, unsigned offset, void *buffer, unsigned size);

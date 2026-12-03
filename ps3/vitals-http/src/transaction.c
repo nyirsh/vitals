@@ -85,6 +85,7 @@ static void free_transaction(VhTransaction *t)
 {
 	if (vh_client(t->client) != NULL) {
 		vh_lock();
+		vh_client_disown(t->client, t);
 		for (VhTransaction **at = &t->client->transactions; *at != NULL; at = &(*at)->next_in_client)
 			if (*at == t) {
 				*at = t->next_in_client;
@@ -226,6 +227,15 @@ static const char *idle_key(const VhTransaction *t, char *key, size_t size)
 	return key;
 }
 
+/* The transaction's socket, changed under libhttp's lock: other threads count it in its client's
+ * pools (client.c's vh_client_reserve) */
+static void set_fd(VhTransaction *t, int fd)
+{
+	vh_lock();
+	t->fd = fd;
+	vh_unlock();
+}
+
 /* The connection back to the client when its response ended cleanly and both ends keep it, else
  * closed */
 /* keep: 0 closes it, 1 keeps it when it can be kept and closes it otherwise, KEEP_OR_LEAVE (a body's
@@ -241,12 +251,12 @@ static void release_connection(VhTransaction *t, int keep)
 	               vh_client(t->client) != NULL;
 	if (keep && keepable) {
 		char key[600];
-		vh_client_keep_idle(t->client, idle_key(t, key, sizeof(key)), t->port, t->fd, t->ssl);
+		vh_client_keep_idle(t->client, idle_key(t, key, sizeof(key)), t->port, t->fd, t->ssl, t);
 	} else if (keep == KEEP_OR_LEAVE)
 		return;
 	else
 		vh_connection_closed(t->client, t, t->fd, t->ssl);
-	t->fd = -1;
+	set_fd(t, -1);
 	t->ssl = NULL;
 }
 
@@ -476,11 +486,13 @@ static int open_and_send_head(VhTransaction *t)
 	VhClient *client = t->client;
 	notify(t, CELL_HTTP_TRANSACTION_STATE_GETTING_CONNECTION);
 	void *ssl = NULL;
+	vh_lock(); /* read by the pools' count, as fd */
 	t->via_proxy = proxied(t);
+	vh_unlock();
 	char key[600];
 	int fd = vh_client_take_idle(client, idle_key(t, key, sizeof(key)), t->port, t->https, &ssl);
 	if (fd >= 0) {
-		t->fd = fd;
+		set_fd(t, fd);
 		t->ssl = ssl;
 		vh_tls_resume(t);
 		int sent = send_head(t);
@@ -491,13 +503,13 @@ static int open_and_send_head(VhTransaction *t)
 		unsigned kind = (unsigned)sent & 0xffffff00u;
 		if (kind != VH_NET_SEND && kind != VH_NET_TLS_SEND) {
 			vh_connection_closed(client, t, fd, ssl);
-			t->fd = -1;
+			set_fd(t, -1);
 			t->ssl = NULL;
 			return sent;
 		}
 		VITALS_VERBOSE("transaction %p: the kept socket %d is gone, connecting again", (void *)t, fd);
 		vh_connection_closed(client, t, fd, ssl);
-		t->fd = -1;
+		set_fd(t, -1);
 		t->ssl = NULL;
 	}
 	const char *to = t->via_proxy ? client->proxy.host : t->host;
@@ -506,13 +518,19 @@ static int open_and_send_head(VhTransaction *t)
 	int64_t recv_timeout = client->recv_timeout;
 	if (recv_timeout > 0 && recv_timeout < VH_REDIRECT_RECV_TIMEOUT && vh_redirect_is_target(t->host))
 		recv_timeout = VH_REDIRECT_RECV_TIMEOUT;
+	int room = vh_client_reserve(client, t, idle_key(t, key, sizeof(key)));
+	if (room != 0)
+		return room;
 	fd = vh_platform_connect(to, to_port, client->conn_timeout, client->send_timeout, recv_timeout);
+	vh_lock();
+	t->fd = fd < 0 ? -1 : fd;
+	t->connecting = 0;
+	vh_unlock();
 	if (fd < 0) {
 		VITALS_LOG("transaction %p can't connect to %s:%u: 0x%08x", (void *)t, t->host, t->port, (unsigned)fd);
 		return fd;
 	}
 	VITALS_VERBOSE("transaction %p connects to %s:%u: socket %d", (void *)t, t->host, t->port, fd);
-	t->fd = fd;
 	int rc = t->https && t->via_proxy ? tunnel(t) : 0;
 	if (rc == 0 && t->https)
 		rc = vh_tls_open(t);
@@ -526,7 +544,7 @@ static int open_and_send_head(VhTransaction *t)
 			vh_connection_closed(client, t, t->fd, t->ssl);
 		else
 			vh_connection_close(client, t->fd, t->ssl);
-		t->fd = -1;
+		set_fd(t, -1);
 		t->ssl = NULL;
 	}
 	return rc;
@@ -1313,8 +1331,10 @@ int cellHttpTransactionReleaseConnection(CellHttpTransId id, int *sid)
 	/* TLS state goes; the socket stays open for the game */
 	vh_tls_close_quietly(t->ssl);
 	t->ssl = NULL;
+	vh_lock();
 	t->fd = -1;
 	t->released = 1;
+	vh_unlock();
 	*sid = fd;
 	return 0;
 }
@@ -1344,7 +1364,9 @@ int cellHttp_3E30440C(CellHttpTransId id)
 	if (t->released)
 		return VH_ERROR_RELEASED;
 	close_own_connection(t);
+	vh_lock();
 	t->released = 1;
+	vh_unlock();
 	return 0;
 }
 

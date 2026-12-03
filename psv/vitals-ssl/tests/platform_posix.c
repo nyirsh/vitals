@@ -91,9 +91,10 @@ int vs_platform_parse_ipv4(const char *host, unsigned char address[4])
     return inet_pton(AF_INET, host, address) == 1;
 }
 
-void vs_platform_run_on_large_stack(void (*function)(void *), void *argument)
+int vs_platform_run_on_large_stack(void (*function)(void *), void *argument)
 {
     function(argument);
+    return 0;
 }
 
 /* The kernel plugin's call, as the console makes it: the tests' store is a file of their own */

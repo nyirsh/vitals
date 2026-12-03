@@ -106,6 +106,11 @@ http-probe:
 	$(DOCKER) '$(ENV) && cmake -Wno-deprecated -G Ninja -S tests/http-probe -B build/http-probe \
 		-DCMAKE_TOOLCHAIN_FILE=$(TOOLCHAIN) && cmake --build build/http-probe'
 
+# The burst (tests/http-burst): many HTTPS requests at once, in RPCS3 with tools/http_burst.sh
+http-burst:
+	$(DOCKER) '$(ENV) && cmake -Wno-deprecated -G Ninja -S tests/http-burst -B build/http-burst \
+		-DCMAKE_TOOLCHAIN_FILE=$(TOOLCHAIN) && cmake --build build/http-burst'
+
 # The boot plugin, with DEBUG's log (build/vitals-boot-debugN)
 plugin:
 	$(DOCKER) '$(ENV) && cmake -Wno-deprecated -G Ninja -S vitals-boot -B $(BOOT_DIR) -DCMAKE_TOOLCHAIN_FILE=$(TOOLCHAIN) -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
@@ -219,4 +224,4 @@ build/ps3dk-include/cell/http.h:
 		tar cf - cell/http.h cell/http cell/ssl.h cell/ssl cell/rtc.h cell/error.h' | tar xf - -C build/ps3dk-include
 	$(DOCKER) 'cat /opt/ps3dk-src/LICENSE' > build/ps3dk-include/LICENSE
 
-.PHONY: dns-plugin update-certs all ssl http http-probe plugin app upload-app preview test rpcs3 install uninstall reboot log app-log status fetch pull editor clean
+.PHONY: dns-plugin update-certs all ssl http http-probe http-burst plugin app upload-app preview test rpcs3 install uninstall reboot log app-log status fetch pull editor clean

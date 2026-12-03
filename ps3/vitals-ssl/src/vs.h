@@ -111,6 +111,7 @@ typedef struct VsSsl {
 	int connecting;
 	int ready; /* mbedtls_ssl_setup done */
 	int handshake_done;
+	int computing; /* holds one of the handshakes' compute slots (vs_platform_cpu_take) */
 	int close_notify; /* the server's close_notify arrived */
 	int close_sent;
 	VsFailure failure;
@@ -167,6 +168,18 @@ int vs_platform_lock_create(void);
 void vs_platform_lock_destroy(void);
 void vs_platform_lock(void);
 void vs_platform_unlock(void);
+/* The handshakes' compute slots (connection.c's cpu_take): VS_CPU_SLOTS handshakes compute at
+ * once, the rest wait for a slot; a handshake gives its slot back while it waits on its socket or
+ * for libhttp's and the game's certificate check. Mbed TLS allocates thousands of times a
+ * handshake, from one pool under one lock, and with more handshakes computing than the PPU has
+ * hardware threads, a thread switched out holding that lock queued all the others: 8 handshakes at
+ * once took three times as long as 8 in a row (tests/http-burst). Without the slots (create
+ * failed), handshakes compute as they come */
+#define VS_CPU_SLOTS 2
+int vs_platform_cpu_create(int slots);
+void vs_platform_cpu_destroy(void);
+void vs_platform_cpu_take(void);
+void vs_platform_cpu_give(void);
 /* The socket's receive and send: what moved, 0 at its end, or -1 with the system's errno set
  * (which the caller reads, as Sony's libhttp does); vs_platform_net_errno reads it */
 int vs_platform_recv(int fd, void *data, size_t size);

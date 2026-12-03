@@ -493,18 +493,13 @@ int sceHttpSetRequestContentLength(int id, unsigned long long int contentLength)
 
 /* ---- the request's socket and response ---- */
 
-/* The request goes to the connection's server, so the connection may keep its socket */
-static int same_server_kept(const VhConnection *connection, const VhRequest *request)
-{
-    size_t length = strlen(connection->host);
-    return connection->https == request->https && connection->port == request->port &&
-           strlen(request->host) == length && vh_equal_nocase(connection->host, request->host, length);
-}
-
 /* The connection's kept socket goes where the request goes: the same server, the same way */
 static int same_server(const VhConnection *connection, const VhRequest *request)
 {
-    return same_server_kept(connection, request) && connection->transport_proxied == request->proxied;
+    size_t length = strlen(connection->transport_host);
+    return connection->transport_https == request->https && connection->transport_port == request->port &&
+           strlen(request->host) == length && vh_equal_nocase(connection->transport_host, request->host, length) &&
+           connection->transport_proxied == request->proxied;
 }
 
 /* Whether the whole body came off the socket, so the next response is what follows */
@@ -531,8 +526,14 @@ static void release_transport(VhObject *connection, VhRequest *request, int keep
     request->transport = NULL;
     VhConnection *c = connection != NULL ? &connection->as.connection : NULL;
     if (keep && request->reusable && body_finished(request) && request->pending_offset == request->pending_size &&
-        c != NULL && c->keep_alive && c->transport == NULL && same_server_kept(c, request)) {
+        c != NULL && c->keep_alive) {
+        /* One idle socket per connection, the last one's: the next request likely goes where it went */
+        if (c->transport != NULL)
+            vh_transport_close(c->transport);
         c->transport = transport;
+        keep_name(c->transport_host, sizeof(c->transport_host), request->host);
+        c->transport_port = request->port;
+        c->transport_https = request->https;
         c->transport_proxied = request->proxied;
     }
     else
@@ -965,7 +966,8 @@ static int exchange(VhObject *object, VhObject *connection, const VhObject *temp
 
     current_url(request, url, sizeof(url));
     request->started_us = vh_platform_clock_us();
-    VITALS_VERBOSE("exchange request %d %s %s body=%u", object->id, request->method, url, (unsigned int)body_size);
+    VITALS_VERBOSE("exchange request %d %s %s body=%u stack left=%u", object->id, request->method, url,
+                   (unsigned int)body_size, vh_platform_stack_left());
     vh_lock();
     if (object->settings.cookie_enabled == SCE_HTTP_ENABLE)
         cookie = vh_cookie_header(request->host, request->path, request->https);
@@ -1378,7 +1380,9 @@ static int perform(VhObject *object, VhObject *connection, const VhObject *templ
             return failed(request, result);
         vh_lock();
         request->state = VH_REQUEST_RESPONDED;
-        if (request->body_mode == VH_BODY_NONE) {
+        /* No body, or an empty one (Content-Length: 0): done now, and the socket back on its
+         * connection, as apps delete such a request without a read (Sound Shapes) */
+        if (body_finished(request) && request->inflater == NULL) {
             request->state = VH_REQUEST_DONE;
             release_transport(connection, request, 1);
         }
@@ -1519,7 +1523,12 @@ void vh_request_read_done(VhObject *object, int count)
     if (count < 0) {
         request->state = VH_REQUEST_FAILED;
         release_transport(vh_parent(object), request, 0);
-    } else if (count == 0) {
+    } else if (count == 0 || (request->body_mode == VH_BODY_LENGTH && request->body_left == 0 &&
+                              request->inflater == NULL && request->pending_offset == request->pending_size)) {
+        /* Done, and the socket back on its connection, also when a read took a Content-Length body to
+         * its end: apps that read exactly that much (Sound Shapes) never read the 0 after it, so the
+         * socket would close with the request and each request take a new handshake. A read after
+         * this still returns 0 */
         request->state = VH_REQUEST_DONE;
         release_transport(vh_parent(object), request, 1);
     }
@@ -1559,6 +1568,34 @@ static int async_begin(VhObject *object, VhAsync kind, const void *data, size_t 
         return result;
     }
     return VH_ERROR_EAGAIN;
+}
+
+/* A blocking send or read, run where there is stack for it (vh_platform_run_with_stack) */
+typedef struct VhBlockingCall
+{
+    VhObject *object;
+    const unsigned char *body;
+    unsigned char *data;
+    size_t size;
+    int result;
+} VhBlockingCall;
+
+static void blocking_send(void *argument)
+{
+    VhBlockingCall *call = argument;
+    call->result = vh_request_perform(call->object, call->body, call->size);
+}
+
+static void blocking_read(void *argument)
+{
+    VhBlockingCall *call = argument;
+    call->result = vh_request_read(&call->object->as.request, call->data, call->size);
+}
+
+static int run_blocking(void (*function)(void *), VhBlockingCall *call)
+{
+    int result = vh_platform_run_with_stack(function, call);
+    return result < 0 ? result : call->result;
 }
 
 int sceHttpSendRequest(int reqId, const void *postData, unsigned int size)
@@ -1631,7 +1668,8 @@ int sceHttpSendRequest(int reqId, const void *postData, unsigned int size)
     request->busy = 1;
     vh_unlock();
 
-    result = vh_request_perform(object, postData, size);
+    VhBlockingCall call = {object, postData, NULL, size, 0};
+    result = run_blocking(blocking_send, &call);
 
     vh_lock();
     vh_free(upload);
@@ -1700,7 +1738,8 @@ int sceHttpReadData(int reqId, void *data, unsigned int size)
     request->busy = 1;
     vh_unlock();
 
-    int count = vh_request_read(request, data, size);
+    VhBlockingCall call = {object, NULL, data, size, 0};
+    int count = run_blocking(blocking_read, &call);
     VITALS_VERBOSE("read request %d size=%u rc=%d", reqId, size, count);
 
     vh_lock();

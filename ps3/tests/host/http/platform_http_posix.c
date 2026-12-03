@@ -80,20 +80,30 @@ typedef struct Block {
 } Block;
 
 static Pool g_pool, g_cookie_pool;
+/* One pool call at a time, as liblv2's heaps (the burst test's threads allocate together) */
+static pthread_mutex_t g_pool_lock = PTHREAD_MUTEX_INITIALIZER;
 
 /* What the console's heap takes of a block for itself (about) */
 #define HEAP_OVERHEAD 64u
 
 static void *pool_alloc(Pool *pool, size_t size)
 {
-	if (!pool->created || size > pool->capacity || pool->used + size + HEAP_OVERHEAD > pool->capacity)
+	pthread_mutex_lock(&g_pool_lock);
+	if (!pool->created || size > pool->capacity || pool->used + size + HEAP_OVERHEAD > pool->capacity) {
+		pthread_mutex_unlock(&g_pool_lock);
 		return NULL;
+	}
+	pool->used += size;
+	pthread_mutex_unlock(&g_pool_lock);
 	Block *block = malloc(sizeof(Block) + (size == 0 ? 1 : size));
-	if (block == NULL)
+	if (block == NULL) {
+		pthread_mutex_lock(&g_pool_lock);
+		pool->used -= size;
+		pthread_mutex_unlock(&g_pool_lock);
 		return NULL;
+	}
 	block->pool = pool;
 	block->size = size;
-	pool->used += size;
 	return block + 1;
 }
 
@@ -102,7 +112,9 @@ static void pool_free(void *memory)
 	if (memory == NULL)
 		return;
 	Block *block = (Block *)memory - 1;
+	pthread_mutex_lock(&g_pool_lock);
 	block->pool->used -= block->size;
+	pthread_mutex_unlock(&g_pool_lock);
 	free(block);
 }
 
@@ -132,17 +144,22 @@ void vh_platform_free(void *memory)
 
 uint32_t vh_platform_pool_free_size(void)
 {
-	return g_pool.created ? (uint32_t)(g_pool.capacity - g_pool.used - HEAP_OVERHEAD) : 0;
+	pthread_mutex_lock(&g_pool_lock);
+	uint32_t size = g_pool.created ? (uint32_t)(g_pool.capacity - g_pool.used - HEAP_OVERHEAD) : 0;
+	pthread_mutex_unlock(&g_pool_lock);
+	return size;
 }
 
 void vh_platform_pool_mallinfo(uint32_t info[10])
 {
 	memset(info, 0, 10 * sizeof(uint32_t));
+	pthread_mutex_lock(&g_pool_lock);
 	if (g_pool.created) {
 		info[0] = (uint32_t)g_pool.capacity;
 		info[7] = (uint32_t)g_pool.used;
 		info[8] = (uint32_t)(g_pool.capacity - g_pool.used);
 	}
+	pthread_mutex_unlock(&g_pool_lock);
 }
 
 int vh_platform_cookie_create(void *block, size_t size)
@@ -215,6 +232,11 @@ int vh_platform_stat(const char *path)
 int64_t vh_platform_now(void)
 {
 	return (int64_t)time(NULL);
+}
+
+void vh_platform_sleep(int64_t usec)
+{
+	usleep((useconds_t)(usec > 0 ? usec : 0));
 }
 
 /* Whether pointer can be read, as the console's page check says: a write from it into a pipe

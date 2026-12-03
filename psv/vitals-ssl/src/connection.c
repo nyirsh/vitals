@@ -724,7 +724,9 @@ static int connect_now(VsSsl *ssl)
     if (result != 0)
         return failed(ssl, result);
     Handshake run = {ssl, 0};
-    vs_platform_run_on_large_stack(handshake, &run);
+    /* Not run at all: as Mbed TLS's own failure to allocate, which the app sees as out of memory */
+    if (vs_platform_run_on_large_stack(handshake, &run) != 0)
+        run.result = MBEDTLS_ERR_SSL_ALLOC_FAILED;
     if (run.result != 0) {
         int returned = failed(ssl, run.result);
         if (ssl->failure == VS_FAILED_TLS)

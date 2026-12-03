@@ -48,6 +48,37 @@ void vs_platform_unlock(void)
 	(void)sys_lwmutex_unlock(&g_lock);
 }
 
+static sys_semaphore_t g_cpu;
+static int g_cpu_created;
+
+int vs_platform_cpu_create(int slots)
+{
+	sys_semaphore_attribute_t attr;
+	sys_semaphore_attribute_initialize(attr);
+	sys_semaphore_attribute_name_set(attr.name, "_sslcpu");
+	g_cpu_created = sys_semaphore_create(&g_cpu, &attr, slots, slots) == 0;
+	return g_cpu_created ? 0 : -1;
+}
+
+void vs_platform_cpu_destroy(void)
+{
+	if (g_cpu_created)
+		(void)sys_semaphore_destroy(g_cpu);
+	g_cpu_created = 0;
+}
+
+void vs_platform_cpu_take(void)
+{
+	if (g_cpu_created)
+		(void)sys_semaphore_wait(g_cpu, 0);
+}
+
+void vs_platform_cpu_give(void)
+{
+	if (g_cpu_created)
+		(void)sys_semaphore_post(g_cpu, 1);
+}
+
 int vs_platform_recv(int fd, void *data, size_t size)
 {
 	return (int)__ps3dk_raw_recv(fd, data, size, 0);

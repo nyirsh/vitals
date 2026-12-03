@@ -760,6 +760,23 @@ void SSL_set_connect_state(void *handle)
 		ssl->connecting = 1;
 }
 
+/* A handshake's compute slot (vs.h's VS_CPU_SLOTS): taken to compute, given back while waiting */
+static void cpu_take(VsSsl *ssl)
+{
+	if (!ssl->computing) {
+		vs_platform_cpu_take();
+		ssl->computing = 1;
+	}
+}
+
+static void cpu_give(VsSsl *ssl)
+{
+	if (ssl->computing) {
+		ssl->computing = 0;
+		vs_platform_cpu_give();
+	}
+}
+
 /* Sony's socket BIO (0xf990 receives, its sender alike): what moved, else -1 with sys_net's errno
  * left for the caller; EAGAIN is a retry */
 static int tls_send(void *context, const unsigned char *data, size_t size)
@@ -767,7 +784,12 @@ static int tls_send(void *context, const unsigned char *data, size_t size)
 	VsSsl *ssl = context;
 	if (!is_bio(ssl->wbio))
 		return MBEDTLS_ERR_NET_INVALID_CONTEXT;
+	/* A handshake's send may wait on the socket: without its slot */
+	int computing = ssl->computing;
+	cpu_give(ssl);
 	int result = vs_platform_send(ssl->wbio->fd, data, size);
+	if (computing)
+		cpu_take(ssl);
 	if (result > 0)
 		return result;
 	ssl->socket_errno = vs_platform_net_errno();
@@ -784,7 +806,11 @@ static int tls_recv(void *context, unsigned char *data, size_t size)
 	VsSsl *ssl = context;
 	if (!is_bio(ssl->rbio))
 		return MBEDTLS_ERR_NET_INVALID_CONTEXT;
+	int computing = ssl->computing;
+	cpu_give(ssl);
 	int result = vs_platform_recv(ssl->rbio->fd, data, size);
+	if (computing)
+		cpu_take(ssl);
 	if (result >= 0)
 		return result;
 	ssl->socket_errno = vs_platform_net_errno();
@@ -932,8 +958,14 @@ static int verify_with_callback(void *context, mbedtls_x509_crt *certificate, in
 	}
 	ssl->verify_result = 0;
 	VITALS_VERBOSE("ssl %p verify callback with a chain of %d", (void *)ssl, count);
+	/* libhttp's check and the game's callback, without the slot: they may wait on the game's locks,
+	 * which a thread waiting for a slot may hold */
+	int computing = ssl->computing;
+	cpu_give(ssl);
 	int accepted = ssl->context->verify_callback(ssl, handles, count, ssl->context->verify_argument,
 	                                             &ssl->verify_result);
+	if (computing)
+		cpu_take(ssl);
 	for (int i = 0; i < count; ++i)
 		vs_cert_return(&certs[i]);
 	VS_FREE(certs);
@@ -1148,7 +1180,9 @@ static int connect_now(VsSsl *ssl)
 	/* On the caller's thread and stack, as Sony's libssl runs its handshake: libhttp's certificate
 	 * check and the game's SSL callback then run on the game's thread, under its locks, as they
 	 * expect */
+	cpu_take(ssl);
 	int handshake = mbedtls_ssl_handshake(&ssl->tls);
+	cpu_give(ssl);
 	VITALS_VERBOSE("ssl %p handshake -0x%04X", (void *)ssl, (unsigned)-handshake);
 	if (ssl->failure == VS_FAILED_WANT_READ || ssl->failure == VS_FAILED_WANT_WRITE ||
 	    ssl->failure == VS_FAILED_SOCKET)

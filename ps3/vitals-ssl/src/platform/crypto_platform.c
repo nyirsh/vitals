@@ -1,4 +1,5 @@
 #include "crypto_platform.h"
+#include "lock_stats.h"
 
 #include <mbedtls/platform.h>
 #include <mbedtls/platform_time.h>
@@ -45,7 +46,7 @@ static void mutex_free(mbedtls_platform_mutex_t *mutex)
 
 static int mutex_lock(mbedtls_platform_mutex_t *mutex)
 {
-	return !mutex->created || sys_lwmutex_lock(&mutex->lwmutex, 0) != 0 ? MBEDTLS_ERR_THREADING_USAGE_ERROR : 0;
+	return !mutex->created || vitals_lock_counted(&mutex->lwmutex, VITALS_LOCK_CRYPTO, 0) != 0 ? MBEDTLS_ERR_THREADING_USAGE_ERROR : 0;
 }
 
 static int mutex_unlock(mbedtls_platform_mutex_t *mutex)

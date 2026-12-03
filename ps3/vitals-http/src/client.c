@@ -151,7 +151,8 @@ int vh_client_take_idle(VhClient *client, const char *host, unsigned port, int h
 }
 
 /* Kept for the next request there, unless the client keeps enough for that host already */
-void vh_client_keep_idle(VhClient *client, const char *host, unsigned port, int fd, void *ssl)
+void vh_client_keep_idle(VhClient *client, const char *host, unsigned port, int fd, void *ssl,
+                         const VhTransaction *owner)
 {
 	vh_lock();
 	unsigned kept = 0;
@@ -169,9 +170,87 @@ void vh_client_keep_idle(VhClient *client, const char *host, unsigned port, int 
 	idle->port = port;
 	idle->fd = fd;
 	idle->ssl = ssl;
+	idle->owner = owner;
 	VITALS_VERBOSE("client %p keeps socket %d to %s:%u", (void *)client, fd, host, port);
 	idle->next = client->idle;
 	client->idle = idle;
+	vh_unlock();
+}
+
+/* The pools, as Sony's (tests/http-probe/source/pool.c, in RPCS3): a client holds at most
+ * total_pool_size connections, and to one host (and port, and proxy) at most
+ * per_host_keep_alive_max with keep-alive on, per_host_pool_size with it off. Counted are those
+ * of its transactions (connecting, sending or receiving, or a response read with the transaction
+ * still there) and those kept for reuse; one given to the game (cellHttpTransactionReleaseConnection)
+ * or refused isn't. A kept one no transaction has makes room: it's closed. A request past the
+ * pools gets 0x80710012 at once, or with the connection wait on, waits for room up to the wait
+ * timeout, then gets 0x8001000b. The console's network hangs at about 30 sockets of a process
+ * (tests/http-burst on the PS3), which these keep a client well under */
+#define VH_POOL_WAIT_STEP 10000 /* microseconds between looks at the pools while waiting */
+
+static int same_host(const VhTransaction *a, const VhTransaction *b)
+{
+	return a->port == b->port && a->via_proxy == b->via_proxy && vh_equal_nocase(a->host, b->host);
+}
+
+int vh_client_reserve(VhClient *client, VhTransaction *t, const char *key)
+{
+	uint32_t host_max = client->keep_alive ? client->per_host_keep_alive_max : client->per_host_pool_size;
+	int64_t waited = 0;
+	for (;;) {
+		vh_lock();
+		for (;;) {
+			uint32_t total = 0, host = 0;
+			for (const VhTransaction *other = client->transactions; other != NULL; other = other->next_in_client)
+				if (other != t && !other->released && (other->connecting || other->fd >= 0)) {
+					++total;
+					host += same_host(other, t);
+				}
+			for (const VhIdle *idle = client->idle; idle != NULL; idle = idle->next) {
+				++total;
+				host += idle->port == t->port && vh_equal_nocase(idle->host, key);
+			}
+			if (total < client->total_pool_size && host < host_max) {
+				t->connecting = 1;
+				vh_unlock();
+				return 0;
+			}
+			/* A kept connection no transaction has: the host's when that's what is full */
+			VhIdle **spare = NULL;
+			for (VhIdle **at = &client->idle; *at != NULL; at = &(*at)->next)
+				if ((*at)->owner == NULL &&
+				    (host < host_max || ((*at)->port == t->port && vh_equal_nocase((*at)->host, key))))
+					spare = at;
+			if (spare == NULL)
+				break;
+			VhIdle *idle = *spare;
+			*spare = idle->next;
+			VITALS_VERBOSE("client %p: pools full, closing kept socket %d for room", (void *)client, idle->fd);
+			vh_connection_closed(client, NULL, idle->fd, idle->ssl);
+			vh_free(idle->host);
+			vh_free(idle);
+		}
+		vh_unlock();
+		if (!client->connection_wait) {
+			VITALS_LOG("transaction %p: the client's pools are full (%u in all, %u a host)", (void *)t,
+			           (unsigned)client->total_pool_size, (unsigned)host_max);
+			return VH_ERROR_NO_CONNECTION;
+		}
+		if (waited >= client->connection_wait_timeout) {
+			VITALS_LOG("transaction %p: no room in the client's pools after waiting", (void *)t);
+			return VH_ERROR_WAIT_TIMEOUT;
+		}
+		vh_platform_sleep(VH_POOL_WAIT_STEP);
+		waited += VH_POOL_WAIT_STEP;
+	}
+}
+
+void vh_client_disown(VhClient *client, const VhTransaction *t)
+{
+	vh_lock();
+	for (VhIdle *idle = client->idle; idle != NULL; idle = idle->next)
+		if (idle->owner == t)
+			idle->owner = NULL;
 	vh_unlock();
 }
 

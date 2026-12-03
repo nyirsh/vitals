@@ -1,10 +1,12 @@
 #include "pool.h"
+#include "lock_stats.h"
 
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
 
 #include <sys/synchronization.h>
+#include <sys/sys_time.h>
 
 /* libssl's memory: liblv2's heap on the block the app gives cellSslInit, as Sony's libssl, which
  * creates it the same way (in cellSslInit, dumps/ps3/4.93-cex/libssl.prx 0x1660: the name, the size, flags
@@ -34,7 +36,7 @@ static int g_heap_locked;
 static void heap_lock(void)
 {
 	if (g_heap_locked)
-		(void)sys_lwmutex_lock(&g_heap_lock, 0);
+		(void)vitals_lock_counted(&g_heap_lock, VITALS_LOCK_POOL, VITALS_LOCK_SPINS);
 }
 
 static void heap_unlock(void)
@@ -49,6 +51,33 @@ static uint32_t g_size, g_lowest_free, g_refused;
 
 #if VITALS_DEBUG >= 1
 void vs_log(const char *format, ...) __attribute__((format(printf, 1, 2)));
+
+/* Each kind's locks taken, slept on (still taken after the spin), and the microseconds slept */
+static uint32_t g_taken[VITALS_LOCK_KINDS], g_contended[VITALS_LOCK_KINDS];
+static uint64_t g_waited[VITALS_LOCK_KINDS];
+
+int vitals_lock_counted(sys_lwmutex_t *lock, VitalsLockKind kind, int spins)
+{
+	__atomic_add_fetch(&g_taken[kind], 1, __ATOMIC_RELAXED);
+	if (vitals_lock_spin(lock, spins > 0 ? spins : 1))
+		return 0;
+	system_time_t started = sys_time_get_system_time();
+	int result = sys_lwmutex_lock(lock, 0);
+	__atomic_add_fetch(&g_contended[kind], 1, __ATOMIC_RELAXED);
+	__atomic_add_fetch(&g_waited[kind], (uint64_t)(sys_time_get_system_time() - started), __ATOMIC_RELAXED);
+	return result;
+}
+
+void vitals_lock_report(void)
+{
+	static const char *const names[VITALS_LOCK_KINDS] = {"pool", "crypto"};
+	for (int kind = 0; kind < VITALS_LOCK_KINDS; ++kind) {
+		vs_log("locks: %s taken %u times, slept on %u, waited %u ms", names[kind], (unsigned)g_taken[kind],
+		       (unsigned)g_contended[kind], (unsigned)(g_waited[kind] / 1000));
+		g_taken[kind] = g_contended[kind] = 0;
+		g_waited[kind] = 0;
+	}
+}
 #endif
 
 /* NULL before cellSslInit, as there's no heap */

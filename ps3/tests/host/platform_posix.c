@@ -47,6 +47,48 @@ void vs_platform_unlock(void)
 	pthread_mutex_unlock(&g_lock);
 }
 
+/* The compute slots: a counted mutex and condition */
+static pthread_mutex_t g_cpu_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_cpu_freed = PTHREAD_COND_INITIALIZER;
+static int g_cpu_free, g_cpu_created;
+
+int vs_platform_cpu_create(int slots)
+{
+	pthread_mutex_lock(&g_cpu_lock);
+	g_cpu_free = slots;
+	g_cpu_created = 1;
+	pthread_mutex_unlock(&g_cpu_lock);
+	return 0;
+}
+
+void vs_platform_cpu_destroy(void)
+{
+	pthread_mutex_lock(&g_cpu_lock);
+	g_cpu_created = 0;
+	pthread_cond_broadcast(&g_cpu_freed);
+	pthread_mutex_unlock(&g_cpu_lock);
+}
+
+void vs_platform_cpu_take(void)
+{
+	pthread_mutex_lock(&g_cpu_lock);
+	while (g_cpu_created && g_cpu_free == 0)
+		pthread_cond_wait(&g_cpu_freed, &g_cpu_lock);
+	if (g_cpu_created)
+		--g_cpu_free;
+	pthread_mutex_unlock(&g_cpu_lock);
+}
+
+void vs_platform_cpu_give(void)
+{
+	pthread_mutex_lock(&g_cpu_lock);
+	if (g_cpu_created) {
+		++g_cpu_free;
+		pthread_cond_signal(&g_cpu_freed);
+	}
+	pthread_mutex_unlock(&g_cpu_lock);
+}
+
 int vs_platform_recv(int fd, void *data, size_t size)
 {
 	return (int)recv(fd, data, size, 0);

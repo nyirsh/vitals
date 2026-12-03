@@ -139,8 +139,12 @@ typedef struct VhConnection
     const char *origin_host;
     int keep_alive;
     /* The open socket of the last request, kept for the next one when the server allows it, and
-     * whether it goes through a proxy */
+     * the server it goes to, which a request's URL can make another than the connection's (Sound
+     * Shapes asks for its thumbnails that way), and whether it goes through a proxy */
     VhTransport *transport;
+    char transport_host[VH_HOST_MAX];
+    unsigned short transport_port;
+    int transport_https;
     int transport_proxied;
     /* Requests using the connection, which can't be deleted before them */
     unsigned int requests;
@@ -433,8 +437,15 @@ const char *vh_transport_protocol(const VhTransport *transport);
 long long vh_platform_time(void);
 /* A clock in microseconds, for timeouts */
 unsigned long long vh_platform_clock_us(void);
+/* For the debug log: how much of the calling thread's stack is left, 0 when it can't be told */
+unsigned int vh_platform_stack_left(void);
 /* Runs function(argument) on a new thread; 0 or an error */
 int vh_platform_thread(void (*function)(void *), void *argument);
+/* Runs function(argument) and returns once it is done: on the calling thread when its stack has
+ * room for a request, else on a thread of its own with a stack that has. 0, or an error when that
+ * thread couldn't run. Some games call with only a few KiB of stack left, which was enough for
+ * Sony's libhttp */
+int vh_platform_run_with_stack(void (*function)(void *), void *argument);
 /* A counter vh_platform_notify changes; vh_platform_wait waits, up to timeout_us (negative: no
  * limit), for it to differ from generation: 0, or SCE_HTTP_ERROR_TIMEOUT. Take the generation
  * before checking what is waited for, so a notify in between isn't missed */

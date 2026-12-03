@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.3
+
+- (Vita) HTTP and HTTPS requests run on a thread with enough stack when the game's own thread is short of it, instead of crashing
+- (Vita) Connections are kept open and reused between requests
+- (Vita) Installing vitals removes iTLS from config.txt wherever it was moved, not only from its own block
+- (PS3) Faster https connections
+- (PS3) Better libhttp matching
+
 ## 2.2
 
 - (Vita, PS3) redirects.txt can rewrite whole URLs: scheme, host, port and path, for a whole host or only some of its paths. Moving plain HTTP to HTTPS works in games that already use HTTPS

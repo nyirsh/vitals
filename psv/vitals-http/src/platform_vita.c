@@ -23,13 +23,17 @@
  * runtime (user_runtime.c) */
 
 #define VH_LW_MUTEX_RECURSIVE 0x02u
-/* The mspace's own bookkeeping, on top of the pool the app asks for */
-#define VH_POOL_SLACK(size) ((size) / 8u + 0x10000u)
 /* How often a connect that is waited for checks whether it was aborted, in microseconds */
 #define VH_CONNECT_SLICE 100000u
 /* A non-blocking request's worker: Mbed TLS's handshake runs on it */
 #define VH_WORKER_STACK 0x10000
 #define VH_WORKER_PRIORITY 0x10000100
+/* A blocking call whose caller has less stack than this left runs on a thread of VH_CALL_STACK.
+ * Measured on the console: a request's path to the TLS handshake takes about 1.3 KiB, the
+ * handshake about 3 KiB; these leave room for callbacks, reads and the log. On that thread
+ * vitals-ssl's handshake has room to run in place (its VS_HANDSHAKE_STACK_NEEDED) */
+#define VH_CALL_STACK_NEEDED 0x3000
+#define VH_CALL_STACK 0x8000
 /* Seconds from 0001-01-01, where the RTC counts from, to 1970-01-01 */
 #define VH_RTC_EPOCH 62135596800ll
 
@@ -102,9 +106,14 @@ static SceUID new_mspace(const char *name, size_t size, SceClibMspace *mspace)
 
 int vh_platform_init(unsigned int pool_size)
 {
-    SceUID block = new_mspace("vh_pool", (size_t)pool_size + VH_POOL_SLACK(pool_size), &g_pool);
-    if (block < 0)
+    /* The size the app asks for, as Sony's: a game that takes all its memory at start (Sound Shapes)
+     * leaves room for that and little more, and anything on top starves the game's own later
+     * allocations. core.c's accounting keeps use within pool_size */
+    SceUID block = new_mspace("vh_pool", pool_size, &g_pool);
+    if (block < 0) {
+        VITALS_LOG("pool %u not allocated rc=%08X", pool_size, (unsigned int)block);
         return (int)SCE_HTTP_ERROR_OUT_OF_MEMORY;
+    }
     g_pool_block = block;
     return 0;
 }
@@ -171,6 +180,17 @@ int vh_platform_useragent_read(void *buffer, unsigned int size)
     return vitals_useragent_read(buffer, size);
 }
 
+unsigned int vh_platform_stack_left(void)
+{
+    SceKernelThreadInfo info;
+    memset(&info, 0, sizeof(info));
+    info.size = sizeof(info);
+    if (sceKernelGetThreadInfo(sceKernelGetThreadId(), &info) < 0)
+        return 0;
+    uintptr_t here = (uintptr_t)__builtin_frame_address(0), base = (uintptr_t)info.stack;
+    return here > base && here - base <= (uintptr_t)info.stackSize ? (unsigned int)(here - base) : 0;
+}
+
 unsigned long long vh_platform_clock_us(void)
 {
     return sceKernelGetProcessTimeWide();
@@ -191,14 +211,49 @@ static int thread_entry(SceSize size, void *data)
     return sceKernelExitDeleteThread(0);
 }
 
+/* vh_platform_run_with_stack's thread: waited for and deleted by its caller */
+static int call_entry(SceSize size, void *data)
+{
+    (void)size;
+    const VhThreadStart *start = data;
+    start->function(start->argument);
+    return 0;
+}
+
+int vh_platform_run_with_stack(void (*function)(void *), void *argument)
+{
+    unsigned int left = vh_platform_stack_left();
+    if (left >= VH_CALL_STACK_NEEDED) {
+        function(argument);
+        return 0;
+    }
+    VhThreadStart start = {function, argument};
+    SceUID thread = sceKernelCreateThread("vh_call", call_entry, VH_WORKER_PRIORITY, VH_CALL_STACK, 0, 0, NULL);
+    int result = thread < 0 ? thread : sceKernelStartThread(thread, sizeof(start), &start);
+    if (result < 0) {
+        VITALS_LOG("call thread not started rc=%08X: caller's stack has %u left, needs %u", (unsigned int)result,
+                   left, VH_CALL_STACK_NEEDED);
+        if (thread >= 0)
+            sceKernelDeleteThread(thread);
+        return (int)SCE_HTTP_ERROR_OUT_OF_MEMORY;
+    }
+    VITALS_VERBOSE("call on a thread: caller's stack has %u left", left);
+    sceKernelWaitThreadEnd(thread, NULL, NULL);
+    sceKernelDeleteThread(thread);
+    return 0;
+}
+
 int vh_platform_thread(void (*function)(void *), void *argument)
 {
     VhThreadStart start = {function, argument};
     SceUID thread = sceKernelCreateThread("vh_worker", thread_entry, VH_WORKER_PRIORITY, VH_WORKER_STACK, 0, 0, NULL);
-    if (thread < 0)
+    if (thread < 0) {
+        VITALS_LOG("worker thread not created rc=%08X", (unsigned int)thread);
         return (int)SCE_HTTP_ERROR_OUT_OF_MEMORY;
+    }
     int result = sceKernelStartThread(thread, sizeof(start), &start);
     if (result < 0) {
+        VITALS_LOG("worker thread not started rc=%08X", (unsigned int)result);
         sceKernelDeleteThread(thread);
         return (int)SCE_HTTP_ERROR_OUT_OF_MEMORY;
     }
@@ -434,7 +489,8 @@ int vh_transport_connect(VhTransport *transport, const VhOpen *open, int *ssl_er
             return result;
     }
     if (open->https) {
-        VITALS_VERBOSE("tls start %s options=%03X", open->host, (unsigned int)open->https_options);
+        VITALS_VERBOSE("tls start %s options=%03X stack left=%u", open->host, (unsigned int)open->https_options,
+                       vh_platform_stack_left());
         return vh_tls_start(&transport->tls, transport, open, ssl_error, ssl_detail);
     }
     return 0;
@@ -526,6 +582,7 @@ int vh_platform_vitals_ssl(void)
     static int found;
     if (found != 0)
         return found > 0;
+    VITALS_VERBOSE("libssl lookup stack left=%u", vh_platform_stack_left());
     SceUID modules[128];
     SceSize count = sizeof(modules) / sizeof(modules[0]);
     if (sceKernelGetModuleList(0xFF, modules, &count) < 0)

@@ -733,6 +733,7 @@ int vitals_install_firmware_supported(char *description, size_t size)
  * Its certificate backup (CA_LIST.cer_old) is kept: it holds what the system had before, which the
  * install puts back */
 static const char itls_config_block[] = "# ITLS\n*KERNEL\nur0:tai/itls.skprx\n\n";
+#define ITLS_PLUGIN "itls.skprx"
 static const char *const itls_files[] = {
     "ur0:tai/itls.skprx",
     "ur0:tai/itls.suprx",
@@ -753,13 +754,47 @@ static int itls_install_present(void)
 
 static int remove_itls_install(void)
 {
-    int result;
+    char *config = NULL, *kept = NULL;
+    SceSize config_size = 0;
+    size_t kept_size = 0, removed = 0;
+    int result = 0;
 
-    if (!itls_install_present())
+    /* Its own block goes whole, comment included; then its plugin's line wherever else it is,
+     * the section around it kept: users often list their other kernel plugins in its block, and
+     * a line an earlier install left behind, its files gone, still counts */
+    if (path_exists("ur0:tai/config.txt"))
+    {
+        result = read_file("ur0:tai/config.txt", &config, &config_size);
+        if (result < 0)
+            return result;
+        char *block = strstr(config, itls_config_block);
+        if (block != NULL)
+        {
+            const size_t block_size = sizeof(itls_config_block) - 1;
+            memmove(block, block + block_size, config_size - (SceSize)(block - config) - block_size + 1);
+            config_size -= (SceSize)block_size;
+            removed = 1;
+        }
+        kept = malloc((size_t)config_size + 1);
+        if (kept == NULL)
+        {
+            free(config);
+            return -1;
+        }
+        if (vitals_config_remove_plugin(config, config_size, ITLS_PLUGIN, kept, &kept_size, NULL, NULL) != 0)
+            removed = 1;
+        free(config);
+    }
+    if (removed == 0 && !itls_install_present())
+    {
+        free(kept);
         return 0;
+    }
     printf("Removing iTLS-Enso, which cannot run alongside vitals... \n");
     /* The boot entry goes first, so a partial cleanup never leaves it pointing at nothing */
-    result = remove_config_block(itls_config_block, (SceSize)(sizeof(itls_config_block) - 1));
+    if (removed != 0)
+        result = write_config(kept, (SceSize)kept_size, "", 0);
+    free(kept);
     for (unsigned i = 0; result >= 0 && i < sizeof(itls_files) / sizeof(itls_files[0]); ++i)
         result = remove_if_exists(itls_files[i]);
     /* Best effort: an emptied directory is harmless if something else still lives there */

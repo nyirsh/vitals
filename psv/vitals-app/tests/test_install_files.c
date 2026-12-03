@@ -495,6 +495,37 @@ static void test_conflicting_installs_are_removed(void)
     assert(is(CA, SONY_CA) && store_absent() && is(CONFIG, ORIGINAL_CONFIG "*KERNEL\r\n"));
 }
 
+/* iTLS-Enso's line where users often keep it: in its block, among their other kernel plugins */
+static void test_itls_line_in_shared_section(void)
+{
+#define SHARED "# ITLS\n*KERNEL\nur0:tai/nonpdrm.skprx\nur0:tai/itls.skprx\nur0:tai/yamt_helper.skprx\n\n*main\n"
+#define WITHOUT "# ITLS\n*KERNEL\nur0:tai/nonpdrm.skprx\nur0:tai/yamt_helper.skprx\n\n*main\n"
+
+    /* With its files: they go, and only its line goes from the config */
+    fresh_console();
+    put(CONFIG, SHARED);
+    put("ur0:tai/itls.skprx", "old plugin\n");
+    put("vs0:/data/external/itls/libhttp.suprx", "old plugin\n");
+    put("vs0:/data/external/itls/np_commerce2.suprx", "old plugin\n");
+    assert(vitals_install_apply(VITALS_OPTION_FULL, 0, note) >= 0);
+    assert(!exists("ur0:tai/itls.skprx") && !exists("vs0:/data/external/itls"));
+    assert(is(CONFIG, VITALS_BLOCK WITHOUT));
+
+    /* Its files already gone, as an earlier install left it: the line still goes */
+    fresh_console();
+    put(CONFIG, SHARED);
+    assert(vitals_install_apply(VITALS_OPTION_FULL, 0, note) >= 0);
+    assert(is(CONFIG, VITALS_BLOCK WITHOUT));
+
+    /* Its own block and a second line elsewhere: both go */
+    fresh_console();
+    put(CONFIG, "# ITLS\n*KERNEL\nur0:tai/itls.skprx\n\n" ORIGINAL_CONFIG "*KERNEL\nUX0:TAI/ITLS.SKPRX\n");
+    assert(vitals_install_apply(VITALS_OPTION_FULL, 0, note) >= 0);
+    assert(is(CONFIG, VITALS_BLOCK ORIGINAL_CONFIG "*KERNEL\n"));
+}
+#undef SHARED
+#undef WITHOUT
+
 /* The plugin's line, wherever the user keeps it under *KERNEL, counts as vitals' entry */
 static void test_moved_plugin_line(void)
 {
@@ -680,6 +711,7 @@ int main(void)
     test_old_layout_moves();
     test_debug_levels();
     test_conflicting_installs_are_removed();
+    test_itls_line_in_shared_section();
     test_moved_plugin_line();
     test_placements();
     test_missing_config();
