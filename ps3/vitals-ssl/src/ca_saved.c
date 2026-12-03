@@ -1,10 +1,9 @@
 /* The store's saved index (ca_saved.h): what libssl and the app share of it */
 #include "ca_saved.h"
-#include "vitals/ca_prefix.h"
+#include "vitals/ca_subject.h"
 #include "vitals/ca_scan.h"
 
 #include <mbedtls/platform.h>
-#include <mbedtls/x509_crt.h>
 #include <psa/crypto.h>
 
 #include <string.h>
@@ -22,19 +21,15 @@ uint32_t vs_name_hash_raw(const unsigned char *der, size_t length)
 
 int vs_ca_block_hash(const unsigned char *block, size_t length, unsigned char *prefix, uint32_t *hash)
 {
+	/* Through the code both consoles' index shares (vitals/ca_subject.h) */
 	VitalsCaSubject subject;
-	int decoded = vitals_ca_base64_prefix(block, prefix, VITALS_CA_PREFIX);
-	if (decoded > 0 && vitals_ca_der_subject(prefix, prefix + decoded, &subject) == 0) {
-		*hash = vs_name_hash_raw(subject.raw, subject.raw_length);
-		return 0;
-	}
-	mbedtls_x509_crt crt;
-	mbedtls_x509_crt_init(&crt);
-	/* With its NUL, as Mbed TLS takes PEM */
-	int result = mbedtls_x509_crt_parse(&crt, block, length + 1) == 0 && crt.raw.p != NULL ? 0 : -1;
+	mbedtls_pem_context pem;
+	(void)length;
+	mbedtls_pem_init(&pem);
+	int result = vitals_ca_block_subject(block, prefix, &pem, &subject);
 	if (result == 0)
-		*hash = vs_name_hash_raw(crt.subject_raw.p, crt.subject_raw.len);
-	mbedtls_x509_crt_free(&crt);
+		*hash = vs_name_hash_raw(subject.raw, subject.raw_length);
+	mbedtls_pem_free(&pem);
 	return result;
 }
 

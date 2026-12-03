@@ -426,24 +426,33 @@ static void stamp_parts(VsCaSavedHeader *header)
 		}
 }
 
+/* Why load_saved didn't load the saved index */
+#define SAVED_MISSING (-1)
+#define SAVED_STALE (-2)
+#define SAVED_UNUSABLE (-3)
+
 /* The saved index into g_roots when it was made from the parts as they are (now, a header from
- * stamp_parts): 0, or -1 with nothing kept. Each root is checked to lie in its part, so a bad file
- * can't make a handshake read past it */
+ * stamp_parts): 0, or SAVED_MISSING, SAVED_STALE (a part changed since the app saved it) or
+ * SAVED_UNUSABLE with nothing kept. Each root is checked to lie in its part, so a bad file can't make
+ * a handshake read past it */
 static int load_saved(const VsCaSavedHeader *now)
 {
 	const char *path = vs_platform_saved_index_path();
 	VsCaSavedHeader header;
 	if (path == NULL)
-		return -1;
+		return SAVED_MISSING;
 	int fd = vs_platform_file_open(path);
 	if (fd < 0)
-		return -1;
-	int result = -1;
-	if (vs_platform_file_read(fd, &header, sizeof(header)) == (int)sizeof(header) &&
-	    memcmp(header.magic, now->magic, sizeof(header.magic)) == 0 && header.version == now->version &&
-	    memcmp(header.sizes, now->sizes, sizeof(header.sizes)) == 0 &&
-	    memcmp(header.modified, now->modified, sizeof(header.modified)) == 0 && header.count > 0 &&
-	    header.count <= VS_CA_SAVED_MAX_ROOTS && (g_roots = VS_CALLOC(header.count, sizeof(*g_roots))) != NULL) {
+		return SAVED_MISSING;
+	int result = SAVED_UNUSABLE;
+	if (vs_platform_file_read(fd, &header, sizeof(header)) != (int)sizeof(header) ||
+	    memcmp(header.magic, now->magic, sizeof(header.magic)) != 0 || header.version != now->version) {
+		result = SAVED_UNUSABLE;
+	} else if (memcmp(header.sizes, now->sizes, sizeof(header.sizes)) != 0 ||
+	           memcmp(header.modified, now->modified, sizeof(header.modified)) != 0) {
+		result = SAVED_STALE;
+	} else if (header.count > 0 && header.count <= VS_CA_SAVED_MAX_ROOTS &&
+	           (g_roots = VS_CALLOC(header.count, sizeof(*g_roots))) != NULL) {
 		size_t length = header.count * sizeof(*g_roots), done = 0;
 		while (done < length) {
 			int count = vs_platform_file_read(fd, (unsigned char *)g_roots + done, length - done);
@@ -451,12 +460,12 @@ static int load_saved(const VsCaSavedHeader *now)
 				break;
 			done += (size_t)count;
 		}
-		result = done == length ? 0 : -1;
+		result = done == length ? 0 : SAVED_UNUSABLE;
 		for (uint32_t i = 0; result == 0 && i < header.count; ++i) {
 			const BundleRoot *root = &g_roots[i];
 			if (root->part >= VS_CA_SAVED_PARTS || root->length == 0 || root->length > VS_BUNDLE_BLOCK ||
 			    root->offset > now->sizes[root->part] || now->sizes[root->part] - root->offset < root->length)
-				result = -1;
+				result = SAVED_UNUSABLE;
 		}
 		if (result == 0)
 			g_root_count = g_root_capacity = header.count;
@@ -477,13 +486,18 @@ static int bundle_ready(void)
 #endif
 		VsCaSavedHeader parts;
 		stamp_parts(&parts);
-		if (load_saved(&parts) == 0) {
+		int saved = load_saved(&parts);
+		if (saved == 0) {
 			g_bundle_state = 1;
 #ifdef VS_BUNDLE_TIMED
 			VITALS_LOG("ca store: index took %u ms: saved",
 			           (unsigned)((sys_time_get_system_time() - started) / 1000));
 #endif
 		} else {
+			/* The slow way, which the app's index spares every process: worth a line in a debug build */
+			VITALS_LOG("ca store: saved index %s, scanning the files: run Update certificates in the vitals app",
+			           saved == SAVED_STALE ? "stale (a certificate file changed)"
+			           : saved == SAVED_MISSING ? "missing" : "unusable");
 			g_bundle_state = index_bundle() == 0 ? 1 : -1;
 #ifdef VS_BUNDLE_TIMED
 			VITALS_LOG("ca store: index took %u ms: %u reads of %u bytes %u ms, parsing %u ms",

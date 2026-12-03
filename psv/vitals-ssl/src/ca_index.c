@@ -1,6 +1,6 @@
 #include "ca_index.h"
 #include "vitals/log.h"
-#include "vitals/ca_prefix.h"
+#include "vitals/ca_subject.h"
 #include "vitals/ca_store.h"
 #include "vitals/ca_scan.h"
 
@@ -58,16 +58,12 @@ static uint32_t hash_name(const mbedtls_x509_name *name) {
  * issuer and subject: the index's hash then agrees with the one taken of a child's issuer */
 int mbedtls_x509_get_name(unsigned char **p, const unsigned char *end, mbedtls_x509_name *cur);
 
-/* The subject of a certificate's DER, or of its first bytes (vitals/ca_prefix.h), read as Mbed TLS
- * reads it: 0 with its hash, 1 when more of the DER is needed, -1 when it isn't a certificate */
-static int subject_hash(const unsigned char *der, const unsigned char *end, uint32_t *hash) {
-    VitalsCaSubject found;
+/* A subject found by vitals_ca_block_subject, read as Mbed TLS reads it: 0 with its hash, or -1 */
+static int subject_hash(const VitalsCaSubject *found, uint32_t *hash) {
     mbedtls_x509_name subject;
-    int result = vitals_ca_der_subject(der, end, &found);
-    if (result != 0) return result;
-    unsigned char *p = (unsigned char *)found.contents;
+    unsigned char *p = (unsigned char *)found->contents;
     memset(&subject, 0, sizeof(subject));
-    result = found.length != 0 ? mbedtls_x509_get_name(&p, p + found.length, &subject) : 0;
+    int result = found->length != 0 ? mbedtls_x509_get_name(&p, p + found->length, &subject) : 0;
     /* An empty subject is hashed as Mbed TLS leaves it: one entry, all zero */
     if (result == 0) *hash = hash_name(&subject);
     mbedtls_asn1_free_named_data_list_shallow(subject.next);
@@ -96,20 +92,12 @@ static int add_entry(void *context, const unsigned char *block, size_t block_len
 #ifdef CA_TIMED
     uint64_t started = sceKernelGetSystemTimeWide();
 #endif
-    int decoded = vitals_ca_base64_prefix(block, build->prefix, VITALS_CA_PREFIX);
-    int found = decoded > 0 ? subject_hash(build->prefix, build->prefix + decoded, &hash) : 1;
-    if (found != 0) {
-        mbedtls_pem_context pem;
-        size_t used, der_length;
-        mbedtls_pem_init(&pem);
-        found = -1;
-        if (mbedtls_pem_read_buffer(&pem, "-----BEGIN CERTIFICATE-----", "-----END CERTIFICATE-----", block, NULL,
-                                    0, &used) == 0) {
-            unsigned char *der = (unsigned char *)mbedtls_pem_get_buffer(&pem, &der_length);
-            found = subject_hash(der, der + der_length, &hash);
-        }
-        mbedtls_pem_free(&pem);
-    }
+    /* Through the code both consoles' index shares (vitals/ca_subject.h) */
+    VitalsCaSubject subject;
+    mbedtls_pem_context pem;
+    mbedtls_pem_init(&pem);
+    int found = vitals_ca_block_subject(block, build->prefix, &pem, &subject) == 0 ? subject_hash(&subject, &hash) : -1;
+    mbedtls_pem_free(&pem);
 #ifdef CA_TIMED
     g_parse_us += sceKernelGetSystemTimeWide() - started;
 #endif
@@ -138,12 +126,12 @@ int vitals_ca_file_read(void *path, uint32_t offset, void *buffer, uint32_t size
     return result < 0 ? result : (int)done;
 }
 
-/* size bytes from offset through read: 0, or -1 when they aren't all there */
+/* size bytes from offset through read: 0, or read's error, or -1 when they aren't all there */
 static int read_all(VitalsCaRead read, void *context, uint32_t offset, void *buffer, uint32_t size) {
     uint32_t done = 0;
     while (done < size) {
         int count = read(context, offset + done, (unsigned char *)buffer + done, size - done);
-        if (count <= 0) return -1;
+        if (count <= 0) return count < 0 ? count : -1;
         done += (uint32_t)count;
     }
     return 0;
@@ -154,12 +142,14 @@ int vitals_ca_index_read(const VitalsCaIndex *index, uint32_t offset, void *buff
 }
 
 /* The saved index (vitals/ca_store.h) into index->entries, as read through saved, which gives it only
- * while it matches the store: 0, or -1 when there's none to use. Its entries are checked to lie
+ * while it matches the store: 0, or saved's error (VITALS_CA_SAVED_STALE when a part changed since the
+ * app saved it), or -1 when what it gave can't be used. Its entries are checked to lie
  * within the store it was made from, so a bad file can't make a handshake read past it */
 static int load_saved(VitalsCaIndex *index, VitalsCaRead saved, void *saved_context) {
     VitalsCaSavedHeader header;
-    if (read_all(saved, saved_context, 0, &header, sizeof(header)) != 0 ||
-        memcmp(header.magic, VITALS_CA_SAVED_MAGIC, sizeof(header.magic)) != 0 ||
+    int result = read_all(saved, saved_context, 0, &header, sizeof(header));
+    if (result != 0) return result;
+    if (memcmp(header.magic, VITALS_CA_SAVED_MAGIC, sizeof(header.magic)) != 0 ||
         header.version != VITALS_CA_SAVED_VERSION || header.count == 0 || header.count > VITALS_CA_INDEX_MAX_ENTRIES)
         return -1;
     uint32_t length = vitals_ca_saved_store_length(&header);
@@ -208,7 +198,8 @@ int vitals_ca_index_build_saved(VitalsCaIndex *index, VitalsCaRead read, void *c
 #endif
     /* The saved index when it's there and matches the store: nothing to read or scan then */
     if (saved != NULL) {
-        if (load_saved(index, saved, saved_context) == 0) {
+        int loaded = load_saved(index, saved, saved_context);
+        if (loaded == 0) {
 #ifdef CA_TIMED
             VITALS_LOG("event=ca.index took %u ms: saved",
                 (unsigned int)((sceKernelGetSystemTimeWide() - started) / 1000u));
@@ -218,6 +209,10 @@ int vitals_ca_index_build_saved(VitalsCaIndex *index, VitalsCaRead read, void *c
         }
         memset(index->entries, 0, VITALS_CA_INDEX_MAX_ENTRIES * sizeof(*index->entries));
         index->count = 0;
+        /* The slow way, which the app's index spares every process: worth a line in a debug build */
+        VITALS_LOG("event=ca.index saved index %s (0x%08X), scanning the store: run Update certificates in the vitals app",
+            loaded == VITALS_CA_SAVED_STALE ? "stale (a certificate file changed)" : loaded == -1 ? "unusable" : "missing",
+            (unsigned int)loaded);
     }
 
     /* The blocks, through the scanner both consoles' libssl use (../../../shared/src/ca_scan.c) */

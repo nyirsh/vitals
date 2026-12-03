@@ -38,7 +38,7 @@ uint32_t vs_name_hash_raw(const unsigned char *der, size_t length);
 /* A PEM block of the store (vitals/ca_scan.h's, NUL after its length bytes): 0 with its subject's
  * hash when it's a certificate, else -1. Only the DER's first VITALS_CA_PREFIX bytes are decoded,
  * into prefix, and the subject found there (vitals/ca_prefix.h); a subject past them, or text the
- * plain decoder doesn't take, goes through Mbed TLS's full parse */
+ * plain decoder doesn't take, through Mbed TLS's PEM reader (vitals/ca_subject.h) */
 int vs_ca_block_hash(const unsigned char *block, size_t length, unsigned char *prefix, uint32_t *hash);
 
 /* The app's: the roots of a part held in memory (text, length bytes) after the count already in
