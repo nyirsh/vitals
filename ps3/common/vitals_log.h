@@ -2,8 +2,10 @@
 #define VITALS_LOG_H
 
 /* A line in /dev_hdd0/vitals/logs/vitals.log and on the TTY (RPCS3's TTY log, a debug console), written
- * with lv2's own calls, so a module that logs imports nothing for it. Each line is opened, appended
- * and closed, so it survives the process ending right after. */
+ * with lv2's own calls, so a module that logs imports nothing for it. Each line is opened, appended,
+ * synced and closed, so it survives the process ending right after, and the console freezing: the
+ * hard reset a frozen console needs loses what dev_hdd0 hadn't written yet, a closed file's lines
+ * included. The sync costs a disk write a line, which only debug builds pay (release ones don't log) */
 
 #include <stdint.h>
 
@@ -14,11 +16,12 @@
 
 #define VITALS_LOG_PATH VITALS_LOG_FILE
 
-/* lv2: sys_tty_write 403, sys_fs_open 801, sys_fs_write 803, sys_fs_close 804 */
+/* lv2: sys_tty_write 403, sys_fs_open 801, sys_fs_write 803, sys_fs_close 804, sys_fs_fsync 820 */
 #define VITALS_LV2_TTY_WRITE 403
 #define VITALS_LV2_FS_OPEN 801
 #define VITALS_LV2_FS_WRITE 803
 #define VITALS_LV2_FS_CLOSE 804
+#define VITALS_LV2_FS_FSYNC 820
 #define VITALS_FS_APPEND_CREATE (01 | 0100 | 02000) /* write only, create, append */
 
 static inline uint32_t vitals_log_length(const char *text)
@@ -49,6 +52,12 @@ static inline void vitals_log_append(int fd, const char *text, uint32_t length)
 	lv2syscall4(VITALS_LV2_FS_WRITE, fd, (uint64_t)(uintptr_t)text, length, (uint64_t)(uintptr_t)&written);
 }
 
+/* What was written to fd, on the disk */
+static inline void vitals_log_sync(int fd)
+{
+	lv2syscall1(VITALS_LV2_FS_FSYNC, fd);
+}
+
 static inline void vitals_log_close(int fd)
 {
 	lv2syscall1(VITALS_LV2_FS_CLOSE, fd);
@@ -67,8 +76,10 @@ static inline void vitals_log(const char *who, const char *text)
 		if (fd >= 0)
 			vitals_log_append(fd, parts[i], length);
 	}
-	if (fd >= 0)
+	if (fd >= 0) {
+		vitals_log_sync(fd);
 		vitals_log_close(fd);
+	}
 }
 
 /* A value as eight hex digits, into out[9] */
