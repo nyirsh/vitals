@@ -88,6 +88,66 @@ static char *read_file(const char *path, size_t *size)
 	return data;
 }
 
+/* SSL callbacks that count the handshakes they're asked about: one that accepts only a server
+ * libhttp's own check accepted, as without a callback, and one that refuses every server */
+static int checked_only(uint32_t flags, CellSslCert const certificates[], int count, const char *host, CellHttpSslId ssl,
+                        void *argument)
+{
+	(void)certificates, (void)count, (void)host, (void)ssl;
+	++*(int *)argument;
+	return flags == 0 ? 0 : -1;
+}
+
+static int refuse_all(uint32_t flags, CellSslCert const certificates[], int count, const char *host, CellHttpSslId ssl,
+                      void *argument)
+{
+	(void)flags, (void)certificates, (void)count, (void)host, (void)ssl;
+	++*(int *)argument;
+	return -1;
+}
+
+/* A TLS connection kept for reuse is only given to a request whose certificate check is the one
+ * it was made under: changing the client's SSL callback, or the game's CA list, closes the kept
+ * ones, so the next request has its own handshake, checked the new way */
+static void test_kept_trust(char *ca, size_t ca_size, const char *other_ca_path)
+{
+	CellHttpsData list = {ca, (uint32_t)ca_size};
+	CHECK(cellHttpsEnd() == 0);
+	CHECK(cellHttpsInit(1, &list) == 0);
+	CellHttpClientId client = 0;
+	CHECK(cellHttpCreateClient(&client) == 0);
+	int checked = 0, refused = 0;
+	CHECK(cellHttpClientSetSslCallback(client, checked_only, &checked) == 0);
+	Fetched f, again;
+	fetch_at(client, "https", "127.0.0.1", g_port + 1, "/conn", &f);
+	CHECK(f.rc >= 0 && f.status == 200 && f.tls && checked == 1);
+	/* Kept and reused: the same socket, and no second handshake */
+	fetch_at(client, "https", "127.0.0.1", g_port + 1, "/conn", &again);
+	CHECK(again.rc >= 0 && strcmp(again.body, f.body) == 0 && checked == 1);
+
+	/* A stricter callback: the kept connection isn't the request's, so its handshake is refused */
+	CHECK(cellHttpClientSetSslCallback(client, refuse_all, &refused) == 0);
+	fetch_at(client, "https", "127.0.0.1", g_port + 1, "/conn", &f);
+	CHECK(f.rc < 0 && refused == 1);
+
+	/* The first callback again, a connection kept under it, then a CA list without the server's */
+	checked = 0;
+	CHECK(cellHttpClientSetSslCallback(client, checked_only, &checked) == 0);
+	fetch_at(client, "https", "127.0.0.1", g_port + 1, "/conn", &f);
+	CHECK(f.rc >= 0 && f.status == 200 && checked == 1);
+	size_t other_size = 0;
+	char *other = read_file(other_ca_path, &other_size);
+	CHECK(other != NULL);
+	static char other_copy[16384];
+	memcpy(other_copy, other, other_size + 1);
+	CellHttpsData other_list = {other_copy, (uint32_t)other_size};
+	CHECK(cellHttpsEnd() == 0);
+	CHECK(cellHttpsInit(1, &other_list) == 0);
+	fetch_at(client, "https", "127.0.0.1", g_port + 1, "/conn", &f);
+	CHECK(f.rc < 0 && checked == 2);
+	cellHttpDestroyClient(client);
+}
+
 /* flags/tls.off in /dev_hdd0/vitals, there or not */
 static void tls_off(int there)
 {
@@ -180,8 +240,18 @@ int vitals_probe_main(void)
 	tls_off(0);
 
 	cellHttpDestroyClient(client);
+
+	/* The client certificates' CA beside the server's: one that didn't sign it */
+	char other_ca[600];
+	snprintf(other_ca, sizeof(other_ca), "%s", ca_path);
+	char *slash = strrchr(other_ca, '/');
+	snprintf(slash != NULL ? slash + 1 : other_ca, sizeof(other_ca) - (size_t)(slash != NULL ? slash + 1 - other_ca : 0),
+	         "client.pem");
+	test_kept_trust(ca, size, other_ca);
+
 	cellHttpEnd();
 	puts(g_failed ? "URL rewrites: FAILED"
-	              : "URL rewrites: upgrades (host, path, redirect followed, none without TLS), paths moved, downgrade: PASS");
+	              : "URL rewrites: upgrades (host, path, redirect followed, none without TLS), paths moved, downgrade; "
+	                "kept TLS connections closed when the SSL callback or CA list changes: PASS");
 	return g_failed;
 }

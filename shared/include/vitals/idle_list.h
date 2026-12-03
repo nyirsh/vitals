@@ -56,6 +56,10 @@ unsigned vitals_idle_count(const VitalsIdleList *list, const char *host, unsigne
 int vitals_idle_add(VitalsIdleList *list, const VitalsIdleServer *server, void *handle, int fd, const void *owner);
 /* The newest kept for that server, taken out of the list: 1 with its handle and fd, 0 with none */
 int vitals_idle_take(VitalsIdleList *list, const VitalsIdleServer *server, void **handle, int *fd);
+/* Any kept one whose kind has a bit of mask (a console's https bit, to close them all once what
+ * their servers' certificates were checked against has changed), taken out of the list: 1 with its
+ * handle and fd (either may be NULL), 0 with none left */
+int vitals_idle_take_kind(VitalsIdleList *list, unsigned mask, void **handle, int *fd);
 /* The entry at *at taken out of the list: its handle and fd (either may be NULL) */
 void vitals_idle_remove(VitalsIdleList *list, VitalsIdle **at, void **handle, int *fd);
 /* Where the oldest is, of all of them (host NULL) or of those to a host and port: NULL with none */

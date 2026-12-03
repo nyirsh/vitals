@@ -603,16 +603,9 @@ void vh_idle_close_tls(void)
         VhObject *object = vh_object_at(slot);
         if (object == NULL || object->kind != VH_TEMPLATE || object->as.template_.idle.release == NULL)
             continue;
-        VitalsIdleList *list = &object->as.template_.idle;
-        for (VitalsIdle **at = &list->first; *at != NULL;) {
-            if (((*at)->kind & 1u) == 0) {
-                at = &(*at)->next;
-                continue;
-            }
-            void *transport = NULL;
-            vitals_idle_remove(list, at, &transport, NULL);
+        void *transport = NULL;
+        while (vitals_idle_take_kind(&object->as.template_.idle, 1u, &transport, NULL))
             vh_transport_close(transport);
-        }
     }
 }
 

@@ -157,6 +157,9 @@ typedef struct VhTransaction {
 	int connecting;
 	int https;  /* the scheme is https */
 	void *ssl;  /* libssl's connection on fd */
+	/* What ssl's server certificate was checked against (vh_tls_trust): the connection is only
+	 * kept, and only given to a request, while the client's are still the same */
+	uintptr_t trust[VITALS_IDLE_TAGS];
 	/* The SSL getters' answers, from the connection's handshake (tls.c) */
 	int has_ssl;
 	char cipher_name[64], cipher_version[32], cipher_description[128];
@@ -208,6 +211,8 @@ VhClient *vh_client(void *id);
 VhTransaction *vh_transaction(void *id);
 void vh_clients_add(VhClient *client);
 void vh_clients_remove(VhClient *client);
+/* Every client's kept TLS connections closed (vh_client_close_tls): the CA list changed */
+void vh_clients_close_tls(void);
 int vh_equal_nocase(const char *a, const char *b);
 /* text starts with word, case aside */
 int vh_equal_nocase_prefix(const char *text, const char *word);
@@ -226,14 +231,18 @@ int vh_headers_get_all(const VhHeaders *headers, void *out, size_t *items, void 
 
 /* ---- client.c ---- */
 void vh_client_free(VhClient *client);
-/* A kept connection to host:port (with its TLS for https), -1 without one */
-int vh_client_take_idle(VhClient *client, const char *host, unsigned port, int https, void **ssl);
+/* A kept connection to host:port (with its TLS for https, checked against trust), -1 without one */
+int vh_client_take_idle(VhClient *client, const char *host, unsigned port, int https,
+                        const uintptr_t trust[VITALS_IDLE_TAGS], void **ssl);
 void vh_client_keep_idle(VhClient *client, const char *host, unsigned port, int fd, void *ssl,
                          const struct VhTransaction *owner);
 /* Room in the client's pools for a new connection of t's to key (idle_key's), t->port: 0 with t
  * counted (t->connecting) until its fd is there, 0x80710012 when they're full and the client
  * doesn't wait, 0x8001000b when its wait ran out */
 int vh_client_reserve(VhClient *client, struct VhTransaction *t, const char *key);
+/* Closes the client's kept TLS connections, with the lock held: what their servers' certificates
+ * were checked against has changed */
+void vh_client_close_tls(VhClient *client);
 /* t's kept connections no longer its own: t is going */
 void vh_client_disown(VhClient *client, const struct VhTransaction *t);
 /* A connection closed: its TLS, then its socket */
@@ -279,6 +288,9 @@ void vh_notify_state(VhTransaction *t, int32_t state);
 
 /* ---- tls.c ---- */
 int vh_tls_initialized(void);
+/* What a client's handshakes check the server's certificate against, with the lock held: the CA
+ * list's generation (never 0), its SSL callback and that callback's argument */
+void vh_tls_trust(const VhClient *client, uintptr_t trust[VITALS_IDLE_TAGS]);
 void vh_tls_client_free(VhClient *client);
 /* The handshake on t->fd, to t->host: 0 with t->ssl set, or the error */
 int vh_tls_open(VhTransaction *t);

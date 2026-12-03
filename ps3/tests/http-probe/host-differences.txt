@@ -32,16 +32,29 @@
 > pool refused first rc=0x8071053d
 < https all headers rc=0x00000000 items=3 required=76
 > https all headers rc=0x00000000 items=3 required=100
+> ssl callback 1: flags 0x00000000, 1 certificates, host "127.0.0.1", argument ok -> 0
 < https callback all headers rc=0x00000000 items=1 required=34
 > https callback all headers rc=0x00000000 items=1 required=42
+< ssl callback 1: flags 0x00000400, 1 certificates, host "127.0.0.1", argument ok -> 0
+> ssl callback 2: flags 0x00000400, 1 certificates, host "127.0.0.1", argument ok -> 0
 < https callback wrong host all headers rc=0x00000000 items=3 required=76
 > https callback wrong host all headers rc=0x00000000 items=3 required=100
+< ssl callback 2: flags 0x00000008, 1 certificates, host "127.0.0.1", argument ok -> 0
+> ssl callback 3: flags 0x00000008, 1 certificates, host "127.0.0.1", argument ok -> 0
 < https callback self-signed all headers rc=0x00000000 items=3 required=76
 > https callback self-signed all headers rc=0x00000000 items=3 required=100
+< ssl callback 3: flags 0x00000800, 1 certificates, host "127.0.0.1", argument ok -> 0
+> ssl callback 4: flags 0x00000800, 1 certificates, host "127.0.0.1", argument ok -> 0
 < https callback expired all headers rc=0x00000000 items=3 required=76
 > https callback expired all headers rc=0x00000000 items=3 required=100
+< ssl callback 4: flags 0x00000000, 1 certificates, host "127.0.0.1", argument ok -> 0
+> ssl callback 5: flags 0x00000000, 1 certificates, host "127.0.0.1", argument ok -> 0
 < https callback valid all headers rc=0x00000000 items=3 required=76
 > https callback valid all headers rc=0x00000000 items=3 required=100
+< ssl callback 5: flags 0x00000400, 1 certificates, host "127.0.0.1", argument ok -> -1
+> ssl callback 6: flags 0x00000400, 1 certificates, host "127.0.0.1", argument ok -> -1
+< ssl callback 6: flags 0x00000008, 1 certificates, host "127.0.0.1", argument ok -> 1
+> ssl callback 7: flags 0x00000008, 1 certificates, host "127.0.0.1", argument ok -> 1
 < dead proxy https GET https://127.0.0.1:18443/plain send rc=0x80710316 rc=0x80710316 HTTP 0
 > dead proxy https GET https://127.0.0.1:18443/plain send rc=0x8071053d rc=0x8071053d HTTP 0
 < additions redirected https uri rc=0x00000000 host old.vitals-probe.invalid

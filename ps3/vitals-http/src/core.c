@@ -112,6 +112,16 @@ void vh_clients_remove(VhClient *client)
 		}
 }
 
+void vh_clients_close_tls(void)
+{
+	if (!g_initialized)
+		return;
+	vh_lock();
+	for (VhClient *client = g_clients; client != NULL; client = client->next)
+		vh_client_close_tls(client);
+	vh_unlock();
+}
+
 /* 0x80710001 a second time, 0x80710004 without a pool or a size, 0x80710003 when the heap can't
  * be made there */
 int cellHttpInit(void *pool, size_t size)

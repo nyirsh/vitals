@@ -130,24 +130,27 @@ void vh_connection_close(VhClient *client, int fd, void *ssl)
 	vh_platform_close(fd);
 }
 
-/* The server a kept connection is matched by: host and port, and https or not (a client's TLS
- * settings are all its own, so nothing else) */
-static VitalsIdleServer idle_server(const char *host, unsigned port, int https)
+/* The server a kept connection is matched by: host and port, https or not, and for https what its
+ * certificate was checked against (vh_tls_trust) */
+static VitalsIdleServer idle_server(const char *host, unsigned port, int https, const uintptr_t *trust)
 {
 	VitalsIdleServer server;
 	memset(&server, 0, sizeof(server));
 	server.host = host;
 	server.port = port;
 	server.kind = https != 0;
+	if (https && trust != NULL)
+		memcpy(server.tags, trust, sizeof(server.tags));
 	return server;
 }
 
-int vh_client_take_idle(VhClient *client, const char *host, unsigned port, int https, void **ssl)
+int vh_client_take_idle(VhClient *client, const char *host, unsigned port, int https,
+                        const uintptr_t trust[VITALS_IDLE_TAGS], void **ssl)
 {
 	int fd = -1;
 	*ssl = NULL;
 	vh_lock();
-	VitalsIdleServer server = idle_server(host, port, https);
+	VitalsIdleServer server = idle_server(host, port, https, trust);
 	if (vitals_idle_take(&client->idle, &server, ssl, &fd))
 		VITALS_VERBOSE("client %p reuses socket %d to %s:%u%s", (void *)client, fd, host, port, *ssl != NULL ? " (TLS)" : "");
 	vh_unlock();
@@ -159,8 +162,12 @@ void vh_client_keep_idle(VhClient *client, const char *host, unsigned port, int 
                          const VhTransaction *owner)
 {
 	vh_lock();
-	VitalsIdleServer server = idle_server(host, port, ssl != NULL);
-	if (vitals_idle_count(&client->idle, host, port) >= client->per_host_keep_alive_max ||
+	VitalsIdleServer server = idle_server(host, port, ssl != NULL, owner->trust);
+	/* A TLS connection checked against what the client has since changed isn't kept */
+	uintptr_t now[VITALS_IDLE_TAGS];
+	vh_tls_trust(client, now);
+	if ((ssl != NULL && memcmp(owner->trust, now, sizeof(now)) != 0) ||
+	    vitals_idle_count(&client->idle, host, port) >= client->per_host_keep_alive_max ||
 	    vitals_idle_add(&client->idle, &server, ssl, fd, owner) != 0) {
 		vh_unlock();
 		vh_connection_close(client, fd, ssl);
@@ -232,6 +239,16 @@ int vh_client_reserve(VhClient *client, VhTransaction *t, const char *key)
 		}
 		vh_platform_sleep(VH_POOL_WAIT_STEP);
 		waited += VH_POOL_WAIT_STEP;
+	}
+}
+
+void vh_client_close_tls(VhClient *client)
+{
+	void *ssl = NULL;
+	int fd = -1;
+	while (vitals_idle_take_kind(&client->idle, 1u, &ssl, &fd)) {
+		VITALS_VERBOSE("client %p: certificate checks changed, closing kept socket %d", (void *)client, fd);
+		vh_connection_closed(client, NULL, fd, ssl);
 	}
 }
 
@@ -514,8 +531,22 @@ CALLBACK(TransactionStateCallback, CellHttpTransactionStateCallback, VH_CALLBACK
 CALLBACK(RedirectCallback, CellHttpRedirectCallback, VH_CALLBACK_REDIRECT)
 CALLBACK(CookieSendCallback, CellHttpCookieSendCallback, VH_CALLBACK_COOKIE_SEND)
 CALLBACK(CookieRecvCallback, CellHttpCookieRecvCallback, VH_CALLBACK_COOKIE_RECV)
-/* Given every handshake's findings (tls.c) */
-CALLBACK(SslCallback, CellHttpsSslCallback, VH_CALLBACK_SSL)
+/* Given every handshake's findings (tls.c); the TLS connections kept from the old one's checks are
+ * closed */
+int cellHttpClientSetSslCallback(CellHttpClientId id, CellHttpsSslCallback callback, void *argument)
+{
+	VITALS_LOG("cellHttpClientSetSslCallback %p %p", (void *)id, (void *)callback);
+	WITH_CLIENT(id, client);
+	vh_lock();
+	if (client->callbacks[VH_CALLBACK_SSL] != (void *)callback ||
+	    client->callback_arguments[VH_CALLBACK_SSL] != argument) {
+		client->callbacks[VH_CALLBACK_SSL] = (void *)callback;
+		client->callback_arguments[VH_CALLBACK_SSL] = argument;
+		vh_client_close_tls(client);
+	}
+	vh_unlock();
+	return 0;
+}
 CALLBACK(SslIdDestroyCallback, CellHttpSslIdDestroyCallback, VH_CALLBACK_SSL_ID_DESTROY)
 /* Called by vh_connection_state */
 CALLBACK(ConnectionStateCallback, void *, VH_CALLBACK_CONNECTION_STATE)

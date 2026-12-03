@@ -69,6 +69,16 @@ int vitals_idle_take(VitalsIdleList *list, const VitalsIdleServer *server, void 
 	return 0;
 }
 
+int vitals_idle_take_kind(VitalsIdleList *list, unsigned mask, void **handle, int *fd)
+{
+	for (VitalsIdle **at = &list->first; *at != NULL; at = &(*at)->next)
+		if (((*at)->kind & mask) != 0) {
+			vitals_idle_remove(list, at, handle, fd);
+			return 1;
+		}
+	return 0;
+}
+
 VitalsIdle **vitals_idle_oldest(VitalsIdleList *list, const char *host, unsigned port)
 {
 	VitalsIdle **oldest = NULL;

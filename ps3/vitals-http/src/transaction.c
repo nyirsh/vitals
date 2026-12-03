@@ -488,9 +488,11 @@ static int open_and_send_head(VhTransaction *t)
 	void *ssl = NULL;
 	vh_lock(); /* read by the pools' count, as fd */
 	t->via_proxy = proxied(t);
+	/* What a kept connection's certificate must have been checked against: the client's now */
+	vh_tls_trust(client, t->trust);
 	vh_unlock();
 	char key[600];
-	int fd = vh_client_take_idle(client, idle_key(t, key, sizeof(key)), t->port, t->https, &ssl);
+	int fd = vh_client_take_idle(client, idle_key(t, key, sizeof(key)), t->port, t->https, t->trust, &ssl);
 	if (fd >= 0) {
 		set_fd(t, fd);
 		t->ssl = ssl;
@@ -1226,7 +1228,7 @@ static void close_own_connection(VhTransaction *t)
 	else if (t->head_sent && !t->released) {
 		char key[600];
 		void *ssl = NULL;
-		int fd = vh_client_take_idle(t->client, idle_key(t, key, sizeof(key)), t->port, t->https, &ssl);
+		int fd = vh_client_take_idle(t->client, idle_key(t, key, sizeof(key)), t->port, t->https, t->trust, &ssl);
 		if (fd >= 0)
 			vh_connection_closed(t->client, t, fd, ssl);
 	}
@@ -1324,7 +1326,7 @@ int cellHttpTransactionReleaseConnection(CellHttpTransId id, int *sid)
 	if (fd < 0)
 	{
 		char key[600];
-		fd = vh_client_take_idle(t->client, idle_key(t, key, sizeof(key)), t->port, t->https, &t->ssl);
+		fd = vh_client_take_idle(t->client, idle_key(t, key, sizeof(key)), t->port, t->https, t->trust, &t->ssl);
 	}
 	if (fd < 0)
 		return VH_ERROR_NO_CONNECTION;

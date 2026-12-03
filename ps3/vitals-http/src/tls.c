@@ -32,6 +32,23 @@ static int g_https;
 static void *g_cas[MAX_CAS];
 static unsigned g_ca_count;
 static uint64_t g_mask;
+/* Changed with the CA list, so that a connection kept from before isn't taken as checked against
+ * the new one (vh_tls_trust) */
+static uintptr_t g_cas_generation = 1;
+
+static void cas_changed(void)
+{
+	if (++g_cas_generation == 0)
+		g_cas_generation = 1;
+	vh_clients_close_tls();
+}
+
+void vh_tls_trust(const VhClient *client, uintptr_t trust[VITALS_IDLE_TAGS])
+{
+	trust[0] = g_cas_generation;
+	trust[1] = (uintptr_t)client->callbacks[VH_CALLBACK_SSL];
+	trust[2] = (uintptr_t)client->callback_arguments[VH_CALLBACK_SSL];
+}
 
 int vh_tls_initialized(void)
 {
@@ -90,6 +107,7 @@ int cellHttpsInit(size_t count, const CellHttpsData *list)
 	(void)cellSsl_CC6A0CB5(&g_mask);
 	VITALS_LOG("cellHttpsInit: %u CAs", g_ca_count);
 	g_https = 1;
+	cas_changed();
 	return 0;
 }
 
@@ -101,6 +119,7 @@ int cellHttpsEnd(void)
 	while (g_ca_count > 0)
 		SSLCERT_free(g_cas[--g_ca_count]);
 	g_https = 0;
+	cas_changed();
 	return 0;
 }
 
@@ -350,6 +369,10 @@ int vh_tls_open(VhTransaction *t)
 	BIO_set_cb_arg(bio, t);
 	SSL_set_bio(ssl, bio, bio);
 	SSL_set_connect_state(ssl);
+	uintptr_t before[VITALS_IDLE_TAGS], after[VITALS_IDLE_TAGS];
+	vh_lock();
+	vh_tls_trust(t->client, before);
+	vh_unlock();
 	int rc = SSL_do_handshake(ssl);
 	if (rc != 1) {
 		VITALS_LOG("transaction %p: handshake with %s failed (SSL_get_error %d)", (void *)t, t->host, SSL_get_error(ssl, rc));
@@ -357,6 +380,14 @@ int vh_tls_open(VhTransaction *t)
 		return VH_ERROR_SSL_REFUSED;
 	}
 	t->ssl = ssl;
+	/* Settings changed during the handshake: which ones it checked with isn't known, so the
+	 * connection is never kept (no generation is 0) */
+	vh_lock();
+	vh_tls_trust(t->client, after);
+	vh_unlock();
+	memcpy(t->trust, before, sizeof(t->trust));
+	if (memcmp(before, after, sizeof(before)) != 0)
+		t->trust[0] = 0;
 	snapshot(t);
 	VITALS_LOG("transaction %p: TLS with %s, %s", (void *)t, t->host, t->cipher_name);
 	return 0;

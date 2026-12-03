@@ -4,6 +4,19 @@
 > default UserAgent size rc=0x00000000 required=59
 > default UserAgent small rc=0x80710006 required=59
 > default UserAgent rc=0x00000000 "PS3Application libhttp/4.9.3-000 (CellOS) vitals-probe/1.0" required=59
+> ssl callback 1: flags 0x00000000, 1 certificates, host "127.0.0.1", argument ok -> 0
+< ssl callback 1: flags 0x00000400, 1 certificates, host "127.0.0.1", argument ok -> 0
+> ssl callback 2: flags 0x00000400, 1 certificates, host "127.0.0.1", argument ok -> 0
+< ssl callback 2: flags 0x00000008, 1 certificates, host "127.0.0.1", argument ok -> 0
+> ssl callback 3: flags 0x00000008, 1 certificates, host "127.0.0.1", argument ok -> 0
+< ssl callback 3: flags 0x00000800, 1 certificates, host "127.0.0.1", argument ok -> 0
+> ssl callback 4: flags 0x00000800, 1 certificates, host "127.0.0.1", argument ok -> 0
+< ssl callback 4: flags 0x00000000, 1 certificates, host "127.0.0.1", argument ok -> 0
+> ssl callback 5: flags 0x00000000, 1 certificates, host "127.0.0.1", argument ok -> 0
+< ssl callback 5: flags 0x00000400, 1 certificates, host "127.0.0.1", argument ok -> -1
+> ssl callback 6: flags 0x00000400, 1 certificates, host "127.0.0.1", argument ok -> -1
+< ssl callback 6: flags 0x00000008, 1 certificates, host "127.0.0.1", argument ok -> 1
+> ssl callback 7: flags 0x00000008, 1 certificates, host "127.0.0.1", argument ok -> 1
 < additions redirected https uri rc=0x00000000 host old.vitals-probe.invalid
 < additions redirected https send rc=0x80710101
 > additions redirected https uri rc=0x00000000 host 127.0.0.1
