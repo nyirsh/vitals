@@ -20,6 +20,9 @@ vitals_download("${VITALS_MBEDTLS_URL}" "${VITALS_MBEDTLS_SHA256}" VITALS_MBEDTL
 set(VITALS_PSA_USER_CONFIG "${CMAKE_CURRENT_SOURCE_DIR}/crypto/psa_user_config.h")
 add_subdirectory(../vitals-ssl/crypto "${CMAKE_CURRENT_BINARY_DIR}/mbedtls")
 add_subdirectory(../../shared/curl "${CMAKE_CURRENT_BINARY_DIR}/curl")
+# The PS3's builds have no build type, so curl would have no optimization at all (the Vita's Release
+# build gives it -O3)
+target_compile_options(libcurl_static PRIVATE -O2)
 
 add_executable(vitals-app
 	# The app itself, the same on the Vita (../../shared/app)
