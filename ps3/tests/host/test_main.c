@@ -1317,7 +1317,7 @@ static size_t save_index_as_app(const char *saved)
  * and never written by libssl: ca.pem in Mozilla's, client.pem in the user's copy */
 static void test_saved_index(void)
 {
-	char saved[600], custom[600], command[2048];
+	char saved[512], custom[512], command[2048];
 	size_t length, saved_length;
 	snprintf(vs_test_bundle_path, sizeof(vs_test_bundle_path), "%s/bundle.pem", g_directory);
 	snprintf(custom, sizeof(custom), "%s/custom-saved.pem", g_directory);

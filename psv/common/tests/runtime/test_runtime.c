@@ -2,10 +2,12 @@
 #include "user_runtime.h"
 #include "user_runtime_mock.h"
 #include <assert.h>
+#include <errno.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 static int failure, block_live, heap_live, fail_allocate;
@@ -22,7 +24,12 @@ int sceKernelGetMemBlockBase(SceUID id, void **out) {
     assert(id == 1); if (failure == 2) return -18; *out = block; return 0;
 }
 int sceKernelFreeMemBlock(SceUID id) { assert(id == 1 && block_live); free(block); block_live = 0; return 0; }
-int sceKernelDelayThread(unsigned int microseconds) { usleep(microseconds); return 0; }
+/* nanosleep, not usleep: POSIX 2008 dropped usleep, and glibc hides it at this _POSIX_C_SOURCE */
+int sceKernelDelayThread(unsigned int microseconds) {
+    struct timespec wait = {(time_t)(microseconds / 1000000u), (long)(microseconds % 1000000u) * 1000L};
+    while (nanosleep(&wait, &wait) != 0 && errno == EINTR) {}
+    return 0;
+}
 SceClibMspace sceClibMspaceCreate(void *base, SceSize size) {
     assert(base == block && size == VITALS_HTTP_HEAP_BYTES);
     if (failure == 4) return NULL;

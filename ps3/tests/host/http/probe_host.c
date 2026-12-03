@@ -17,7 +17,8 @@ int vitals_probe_main(void);
 
 extern char vs_test_sony_cert_directory[512], vs_test_bundle_path[512], vs_test_custom_path[512], vs_test_title_id[10];
 
-static char g_hdd[512] = ".";
+/* Short enough that the paths built from it fit vs_test_*_path */
+static char g_hdd[256] = ".";
 
 const char *vh_test_hdd(void)
 {

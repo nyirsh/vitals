@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #define FAILED ((int)0x80010002)
@@ -114,9 +115,15 @@ int sceIoGetstat(const char *path, SceIoStat *status)
     if (map(path, host, sizeof(host)) == NULL || stat(host, &info) != 0)
         return FAILED;
     status->st_size = (uint64_t)info.st_size;
+    time_t seconds = info.st_mtime;
+    /* glibc defines st_mtime as a macro for struct stat's st_mtim.tv_sec, which would rename the
+     * Vita field too */
+#pragma push_macro("st_mtime")
+#undef st_mtime
     /* Enough of the time to tell a rewrite apart: the seconds since 1970 in its fields */
     memset(&status->st_mtime, 0, sizeof(status->st_mtime));
-    status->st_mtime.microsecond = (unsigned int)info.st_mtime;
+    status->st_mtime.microsecond = (unsigned int)seconds;
+#pragma pop_macro("st_mtime")
     return 0;
 }
 

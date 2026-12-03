@@ -251,7 +251,9 @@ int vh_platform_readable(const void *pointer)
 	if (write(pipes[1], pointer, 1) != 1)
 		return 0;
 	char drained;
-	(void)read(pipes[0], &drained, 1);
+	/* Only drains the byte written: glibc warns when read's result is cast away */
+	ssize_t drained_length = read(pipes[0], &drained, 1);
+	(void)drained_length;
 	return 1;
 }
 
