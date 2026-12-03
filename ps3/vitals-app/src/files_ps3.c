@@ -27,6 +27,9 @@ int platform_write_file(const char *path, const void *data, size_t length)
 	int rc = cellFsWrite(fd, data, length, &written);
 	if (cellFsClose(fd) != CELL_FS_SUCCEEDED)
 		rc = -1;
+	/* cellFs makes it 0600, which games' processes can't open: Mozilla's file is read in them */
+	if (rc == CELL_FS_SUCCEEDED && cellFsChmod(path, 0666) != CELL_FS_SUCCEEDED)
+		rc = -1;
 	return rc == CELL_FS_SUCCEEDED && written == length ? 0 : -1;
 }
 

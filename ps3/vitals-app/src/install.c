@@ -112,6 +112,9 @@ static int write_file(const char *path, const void *data, size_t length)
 		rc = cellFsFsync(fd);
 	if (cellFsClose(fd) != CELL_FS_SUCCEEDED && rc == CELL_FS_SUCCEEDED)
 		rc = -1;
+	/* cellFs makes it 0600, which games' processes can't open: Mozilla's file is read in them */
+	if (rc == CELL_FS_SUCCEEDED)
+		rc = cellFsChmod(temporary, 0666);
 	if (rc == CELL_FS_SUCCEEDED) {
 		cellFsUnlink(path);
 		rc = cellFsRename(temporary, path);

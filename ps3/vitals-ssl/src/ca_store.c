@@ -10,6 +10,7 @@
 
 #include "ca_store.h"
 #include "sony_cas.h"
+#include "vitals/ca_prefix.h"
 #include "vitals/ca_scan.h"
 
 #include "certificate.h"
@@ -285,6 +286,15 @@ int cellSsl_CC6A0CB5(uint64_t *mask)
 #define VS_BUNDLE_CHUNK 512u
 #define VS_BUNDLE_GROWTH 64u
 
+/* Debug builds on the console time the index's two parts, the files' reads and the roots' parsing,
+ * logged with its line (as the Vita's libssl does). It is built once, under the library's lock */
+#if VITALS_DEBUG >= 1 && defined(__PPU__)
+#include <sys/sys_time.h>
+#define VS_BUNDLE_TIMED 1
+static uint64_t g_read_us, g_parse_us;
+static unsigned g_reads;
+#endif
+
 /* A root: its subject's hash (SSLCERT_NAME_hash's), the file it's in (vs_platform_store_path's
  * part: Mozilla's, or the user's custom-certs.pem) and its PEM block's place there */
 typedef struct BundleRoot {
@@ -298,16 +308,43 @@ static int g_bundle_state;
 static BundleRoot *g_roots;
 static size_t g_root_count, g_root_capacity;
 
-/* A block of the part being indexed (vitals/ca_scan.h): a root when it's a certificate. 0, or -1
+/* The part being indexed, and the buffer for its blocks' first DER bytes (VITALS_CA_PREFIX) */
+typedef struct IndexContext {
+	unsigned part;
+	unsigned char *prefix;
+} IndexContext;
+
+/* A block of the part being indexed (vitals/ca_scan.h): a root when it's a certificate, by its
+ * subject's hash. Only the DER's first bytes are decoded and the subject found (vitals/ca_prefix.h),
+ * not the whole certificate parsed: that was most of the index's time on the console (about 360 ms
+ * of 450 for Mozilla's roots). A subject past them, or text the plain decoder doesn't take, goes
+ * through Mbed TLS's full parse. read_root parses the roots a handshake asks for in full. 0, or -1
  * when the index can't grow */
 static int add_root(void *context, const unsigned char *block, size_t length, uint32_t offset, uint32_t end)
 {
-	unsigned part = *(const unsigned *)context;
+	const IndexContext *index = context;
+	unsigned part = index->part;
 	++length; /* with its NUL, as Mbed TLS takes PEM */
 	mbedtls_x509_crt crt;
 	mbedtls_x509_crt_init(&crt);
 	int result = 0;
-	if (mbedtls_x509_crt_parse(&crt, block, length) == 0 && crt.raw.p != NULL) {
+	uint32_t hash = 0;
+#ifdef VS_BUNDLE_TIMED
+	system_time_t started = sys_time_get_system_time();
+#endif
+	VitalsCaSubject subject;
+	int decoded = vitals_ca_base64_prefix(block, index->prefix, VITALS_CA_PREFIX);
+	int parsed = decoded > 0 && vitals_ca_der_subject(index->prefix, index->prefix + decoded, &subject) == 0;
+	if (parsed) {
+		hash = vs_name_hash_raw(subject.raw, subject.raw_length);
+	} else if (mbedtls_x509_crt_parse(&crt, block, length) == 0 && crt.raw.p != NULL) {
+		hash = vs_name_hash_raw(crt.subject_raw.p, crt.subject_raw.len);
+		parsed = 1;
+	}
+#ifdef VS_BUNDLE_TIMED
+	g_parse_us += (uint64_t)(sys_time_get_system_time() - started);
+#endif
+	if (parsed) {
 		if (g_root_count == g_root_capacity) {
 			BundleRoot *roots = VS_CALLOC(g_root_capacity + VS_BUNDLE_GROWTH, sizeof(*roots));
 			if (roots == NULL) {
@@ -322,7 +359,7 @@ static int add_root(void *context, const unsigned char *block, size_t length, ui
 		}
 		if (result == 0) {
 			BundleRoot *root = &g_roots[g_root_count++];
-			root->hash = vs_name_hash_raw(crt.subject_raw.p, crt.subject_raw.len);
+			root->hash = hash;
 			root->offset = offset;
 			root->length = end - offset;
 			root->part = part;
@@ -336,18 +373,27 @@ static int add_root(void *context, const unsigned char *block, size_t length, ui
 static int read_part(void *context, uint32_t offset, void *buffer, uint32_t size)
 {
 	(void)offset;
+#ifdef VS_BUNDLE_TIMED
+	system_time_t started = sys_time_get_system_time();
+	int count = vs_platform_file_read(*(const int *)context, buffer, size);
+	g_read_us += (uint64_t)(sys_time_get_system_time() - started);
+	++g_reads;
+	return count;
+#else
 	return vs_platform_file_read(*(const int *)context, buffer, size);
+#endif
 }
 
 /* A part's roots, through the scanner both consoles' libssl use (../../shared/src/ca_scan.c): what
  * isn't a whole certificate is skipped. 0 (also for a part that isn't there), or -1 when it can't be
  * read or the index can't grow */
-static int index_part(unsigned part, VitalsCaScanner *scanner)
+static int index_part(unsigned part, VitalsCaScanner *scanner, unsigned char *prefix)
 {
 	int fd = vs_platform_file_open(vs_platform_store_path(part));
 	if (fd < 0)
 		return 0;
-	int result = vitals_ca_scan(scanner, UINT32_MAX, read_part, &fd, add_root, &part) == 0 ? 0 : -1;
+	IndexContext index = {part, prefix};
+	int result = vitals_ca_scan(scanner, UINT32_MAX, read_part, &fd, add_root, &index) == 0 ? 0 : -1;
 	vs_platform_file_close(fd);
 	return result;
 }
@@ -357,15 +403,17 @@ static int index_part(unsigned part, VitalsCaScanner *scanner)
 static int index_bundle(void)
 {
 	VitalsCaScanner *scanner = VS_CALLOC(1, VITALS_CA_SCANNER_SIZE(VS_BUNDLE_CHUNK));
+	unsigned char *prefix = VS_CALLOC(1, VITALS_CA_PREFIX);
 	int result = -1;
-	if (scanner != NULL) {
+	if (scanner != NULL && prefix != NULL) {
 		scanner->chunk_size = VS_BUNDLE_CHUNK;
 		result = 0;
 		for (unsigned part = 0; result == 0 && vs_platform_store_path(part) != NULL; ++part)
-			result = index_part(part, scanner);
+			result = index_part(part, scanner, prefix);
 		if (result == 0 && g_root_count == 0)
 			result = -1;
 	}
+	VS_FREE(prefix);
 	VS_FREE(scanner);
 	return result;
 }
@@ -380,7 +428,17 @@ static void forget_bundle(void)
 static int bundle_ready(void)
 {
 	if (g_bundle_state == 0) {
+#ifdef VS_BUNDLE_TIMED
+		system_time_t started = sys_time_get_system_time();
+		g_read_us = g_parse_us = 0;
+		g_reads = 0;
+#endif
 		g_bundle_state = index_bundle() == 0 ? 1 : -1;
+#ifdef VS_BUNDLE_TIMED
+		VITALS_LOG("ca store: index took %u ms: %u reads of %u bytes %u ms, parsing %u ms",
+		           (unsigned)((sys_time_get_system_time() - started) / 1000), g_reads, VS_BUNDLE_CHUNK,
+		           (unsigned)(g_read_us / 1000), (unsigned)(g_parse_us / 1000));
+#endif
 		if (g_bundle_state < 0)
 			forget_bundle();
 		VITALS_LOG("ca store: %u roots in Mozilla's file and custom-certs.pem", (unsigned)g_root_count);

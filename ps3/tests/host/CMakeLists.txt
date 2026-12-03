@@ -218,3 +218,17 @@ target_compile_options(vitals_ca_scan_tests PRIVATE -std=gnu11 -g -Wall -Wextra 
 	-fsanitize=address,undefined -fno-omit-frame-pointer)
 target_link_options(vitals_ca_scan_tests PRIVATE -fsanitize=address,undefined)
 add_test(NAME vitals_ca_scan COMMAND vitals_ca_scan_tests)
+
+# The CA store's prefix reader both consoles' libssl index with (../../../shared/include/vitals/
+# ca_prefix.h), against Mbed TLS's full parse of Mozilla's roots and the Vita's list of Sony's
+# (with the host's platform for Mbed TLS, as vitals_ssl_tests has)
+add_executable(vitals_ca_prefix_tests ${SHARED}/tests/test_ca_prefix.c ${SHARED}/src/ca_scan.c
+	${SSL}/src/platform/gmtime.c pool_posix.c crypto_platform_posix.c)
+target_include_directories(vitals_ca_prefix_tests BEFORE PRIVATE include)
+target_include_directories(vitals_ca_prefix_tests PRIVATE ${SSL}/src ${SSL}/src/platform ${SSL}/../common ${SHARED}/include)
+target_compile_options(vitals_ca_prefix_tests PRIVATE -std=gnu11 -g -Wall -Wextra -Werror -UNDEBUG
+	-fsanitize=address,undefined -fno-omit-frame-pointer)
+target_link_options(vitals_ca_prefix_tests PRIVATE -fsanitize=address,undefined)
+target_link_libraries(vitals_ca_prefix_tests PRIVATE mbedx509 tfpsacrypto Threads::Threads)
+add_test(NAME vitals_ca_prefix COMMAND vitals_ca_prefix_tests ${SHARED}/assets/mozilla-certs.pem
+	${SHARED}/../psv/vitals-app/assets/sony-certs.pem)
