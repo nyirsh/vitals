@@ -109,8 +109,10 @@ add_test(NAME vitals_app_config_edit COMMAND vitals_app_config_edit_tests)
 add_executable(vitals_app_install_files_tests test_install_files.c vita_files.c ${APP_DIR}/install.c
     ${APP_DIR}/files_vita.c ${SHARED_APP}/installed.c
     ${APP_DIR}/options.c ${APP_DIR}/config_edit.c ${APP_DIR}/module_version.c)
-target_include_directories(vitals_app_install_files_tests PRIVATE include ${APP_DIR} ${APP_DIR}/../../shared/include)
-target_link_libraries(vitals_app_install_files_tests PRIVATE ZLIB::ZLIB)
+target_include_directories(vitals_app_install_files_tests PRIVATE include ${APP_DIR} ${APP_DIR}/../../shared/include
+    ${APP_DIR}/../vitals-ssl/src)
+# Mbed TLS for ca_index.h's types only: the index build is the test's stand-in
+target_link_libraries(vitals_app_install_files_tests PRIVATE ZLIB::ZLIB mbedx509)
 add_test(NAME vitals_app_install_files COMMAND vitals_app_install_files_tests)
 
 # Reading a module's version from its file header, which the app shows for the installed plugin

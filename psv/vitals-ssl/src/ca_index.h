@@ -43,6 +43,11 @@ int vitals_ca_index_build(VitalsCaIndex *index, VitalsCaRead read, void *context
 /* The same, reading read_size bytes at a time (one of the sizes above); a build that can't have the
  * memory for a large read reads in the small size instead */
 int vitals_ca_index_build_sized(VitalsCaIndex *index, VitalsCaRead read, void *context, uint32_t read_size);
+/* The same, taking the index the app saved (vitals/ca_store.h), read through saved, when it gives
+ * one: nothing is read or scanned then. Without one (saved NULL, or a read of it that fails, such as
+ * a stale one) the whole store is scanned */
+int vitals_ca_index_build_saved(VitalsCaIndex *index, VitalsCaRead read, void *context, uint32_t read_size,
+    VitalsCaRead saved, void *saved_context);
 /* The size for a pool of capacity bytes with used in use: the large one when it leaves at least
  * VITALS_CA_INDEX_LARGE_FREE free, the small one otherwise and with no pool (capacity 0) */
 uint32_t vitals_ca_index_read_size(unsigned int capacity, unsigned int used);

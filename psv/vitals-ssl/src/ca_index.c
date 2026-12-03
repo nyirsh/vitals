@@ -1,6 +1,7 @@
 #include "ca_index.h"
 #include "vitals/log.h"
 #include "vitals/ca_prefix.h"
+#include "vitals/ca_store.h"
 #include "vitals/ca_scan.h"
 
 #include <mbedtls/asn1.h>
@@ -12,6 +13,10 @@
 
 #define MAX_FILE_SIZE (4 * 1024 * 1024)
 _Static_assert(VITALS_CA_INDEX_MAX_BLOCK == VITALS_CA_SCAN_BLOCK, "the index reads back what the scanner found");
+_Static_assert(sizeof(VitalsCaEntry) == 3 * sizeof(uint32_t) && offsetof(VitalsCaEntry, name_hash) == 0 &&
+                   offsetof(VitalsCaEntry, offset) == 4 && offsetof(VitalsCaEntry, length) == 8,
+               "a saved index's entries are VitalsCaEntry's (vitals/ca_store.h)");
+_Static_assert(VITALS_CA_SAVED_MAX_ENTRIES == VITALS_CA_INDEX_MAX_ENTRIES, "a saved index fits the index");
 
 /* Debug builds on the console time the build's two parts, the bundle's reads and the certificates'
  * parsing, logged with its event line. The build runs once, under libssl's lock */
@@ -133,13 +138,40 @@ int vitals_ca_file_read(void *path, uint32_t offset, void *buffer, uint32_t size
     return result < 0 ? result : (int)done;
 }
 
-int vitals_ca_index_read(const VitalsCaIndex *index, uint32_t offset, void *buffer, uint32_t size) {
+/* size bytes from offset through read: 0, or -1 when they aren't all there */
+static int read_all(VitalsCaRead read, void *context, uint32_t offset, void *buffer, uint32_t size) {
     uint32_t done = 0;
     while (done < size) {
-        int count = index->read(index->context, offset + done, (unsigned char *)buffer + done, size - done);
+        int count = read(context, offset + done, (unsigned char *)buffer + done, size - done);
         if (count <= 0) return -1;
         done += (uint32_t)count;
     }
+    return 0;
+}
+
+int vitals_ca_index_read(const VitalsCaIndex *index, uint32_t offset, void *buffer, uint32_t size) {
+    return read_all(index->read, index->context, offset, buffer, size);
+}
+
+/* The saved index (vitals/ca_store.h) into index->entries, as read through saved, which gives it only
+ * while it matches the store: 0, or -1 when there's none to use. Its entries are checked to lie
+ * within the store it was made from, so a bad file can't make a handshake read past it */
+static int load_saved(VitalsCaIndex *index, VitalsCaRead saved, void *saved_context) {
+    VitalsCaSavedHeader header;
+    if (read_all(saved, saved_context, 0, &header, sizeof(header)) != 0 ||
+        memcmp(header.magic, VITALS_CA_SAVED_MAGIC, sizeof(header.magic)) != 0 ||
+        header.version != VITALS_CA_SAVED_VERSION || header.count == 0 || header.count > VITALS_CA_INDEX_MAX_ENTRIES)
+        return -1;
+    uint32_t length = vitals_ca_saved_store_length(&header);
+    if (read_all(saved, saved_context, sizeof(header), index->entries, header.count * sizeof(*index->entries)) != 0)
+        return -1;
+    for (uint32_t i = 0; i < header.count; ++i) {
+        const VitalsCaEntry *entry = &index->entries[i];
+        if (entry->length == 0 || entry->length >= VITALS_CA_INDEX_MAX_BLOCK || entry->offset > length ||
+            length - entry->offset < entry->length)
+            return -1;
+    }
+    index->count = header.count;
     return 0;
 }
 
@@ -153,6 +185,11 @@ int vitals_ca_index_build(VitalsCaIndex *index, VitalsCaRead read, void *context
 }
 
 int vitals_ca_index_build_sized(VitalsCaIndex *index, VitalsCaRead read, void *context, uint32_t read_size) {
+    return vitals_ca_index_build_saved(index, read, context, read_size, NULL, NULL);
+}
+
+int vitals_ca_index_build_saved(VitalsCaIndex *index, VitalsCaRead read, void *context, uint32_t read_size,
+    VitalsCaRead saved, void *saved_context) {
     VitalsCaScanner *scanner = NULL;
     BuildContext build = {index, NULL};
     int result = MBEDTLS_ERR_X509_FILE_IO_ERROR;
@@ -161,21 +198,41 @@ int vitals_ca_index_build_sized(VitalsCaIndex *index, VitalsCaRead read, void *c
     memset(index, 0, sizeof(*index));
     if (read_size != VITALS_CA_INDEX_READ_LARGE) read_size = VITALS_CA_INDEX_READ_SMALL;
 
-    /* The blocks, through the scanner both consoles' libssl use (../../../shared/src/ca_scan.c) */
     index->entries = calloc(VITALS_CA_INDEX_MAX_ENTRIES, sizeof(*index->entries));
+    if (index->entries == NULL) {
+        result = MBEDTLS_ERR_X509_ALLOC_FAILED;
+        goto cleanup;
+    }
+#ifdef CA_TIMED
+    uint64_t started = sceKernelGetSystemTimeWide();
+#endif
+    /* The saved index when it's there and matches the store: nothing to read or scan then */
+    if (saved != NULL) {
+        if (load_saved(index, saved, saved_context) == 0) {
+#ifdef CA_TIMED
+            VITALS_LOG("event=ca.index took %u ms: saved",
+                (unsigned int)((sceKernelGetSystemTimeWide() - started) / 1000u));
+#endif
+            VITALS_LOG("event=ca.index entries=%u, saved", (unsigned int)index->count);
+            goto ready;
+        }
+        memset(index->entries, 0, VITALS_CA_INDEX_MAX_ENTRIES * sizeof(*index->entries));
+        index->count = 0;
+    }
+
+    /* The blocks, through the scanner both consoles' libssl use (../../../shared/src/ca_scan.c) */
     scanner = malloc(VITALS_CA_SCANNER_SIZE(read_size));
     if (scanner == NULL && read_size != VITALS_CA_INDEX_READ_SMALL) {
         read_size = VITALS_CA_INDEX_READ_SMALL;
         scanner = malloc(VITALS_CA_SCANNER_SIZE(read_size));
     }
     build.prefix = malloc(VITALS_CA_PREFIX);
-    if (scanner == NULL || index->entries == NULL || build.prefix == NULL) {
+    if (scanner == NULL || build.prefix == NULL) {
         result = MBEDTLS_ERR_X509_ALLOC_FAILED;
         goto cleanup;
     }
     scanner->chunk_size = read_size;
 #ifdef CA_TIMED
-    uint64_t started = sceKernelGetSystemTimeWide();
     g_timed_read = read;
     g_read_us = g_parse_us = 0;
     g_reads = 0;
@@ -193,6 +250,7 @@ int vitals_ca_index_build_sized(VitalsCaIndex *index, VitalsCaRead read, void *c
         result = MBEDTLS_ERR_X509_INVALID_FORMAT;
         goto cleanup;
     }
+ready:
     index->read = read;
     index->context = context;
     result = 0;

@@ -19,6 +19,7 @@ vitals_kernel:
       syscall: true
       functions:
         - vitals_ca_read
+        - vitals_ca_saved_read
     vitals_log:
       syscall: true
       functions:

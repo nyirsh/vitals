@@ -111,6 +111,16 @@ int vs_platform_ca_read(void *context, uint32_t offset, void *buffer, uint32_t s
     return vitals_ca_file_read((void *)vh_test_ca_path, offset, buffer, size);
 }
 
+/* No saved index here: the tests' store is scanned whole */
+int vs_platform_ca_saved_read(void *context, uint32_t offset, void *buffer, uint32_t size)
+{
+    (void)context;
+    (void)offset;
+    (void)buffer;
+    (void)size;
+    return -1;
+}
+
 /* Only the CA store's lookups by name use it (Sony's libhttp's verify callback), which vitals-http
  * doesn't make */
 unsigned int vs_platform_thread_id(void)

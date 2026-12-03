@@ -49,6 +49,8 @@ plugin_test(vitals_dns_watch ${DNS_DIR}/tests/test_dns_watch.c ../vitals-dns/dns
 target_compile_definitions(vitals_dns_watch_tests PRIVATE VITALS_DEBUG=2)
 # Reading the redirect list for games, which may not open it themselves
 plugin_test(vitals_redirects test_redirects.c redirects.c)
+# The store's saved index, read only while it matches the store
+plugin_test(vitals_ca_saved test_ca_saved.c ca_saved.c)
 # The debug output's file, as a debug build has it
 plugin_test(vitals_log_file test_log_file.c log_file.c)
 target_compile_definitions(vitals_log_file_tests PRIVATE VITALS_DEBUG=1)

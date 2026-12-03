@@ -10,7 +10,12 @@ typedef int32_t SceSSize;
 typedef int64_t SceOff;
 typedef uint32_t SceUInt;
 typedef struct {
+    unsigned short year, month, day, hour, minute, second;
+    unsigned int microsecond;
+} SceDateTime;
+typedef struct {
     uint64_t st_size;
+    SceDateTime st_mtime;
 } SceIoStat;
 typedef struct {
     SceSize size;

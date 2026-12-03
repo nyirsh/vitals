@@ -110,3 +110,13 @@ int vs_platform_ca_read(void *context, uint32_t offset, void *buffer, uint32_t s
     (void)context;
     return vitals_ca_read(offset, buffer, size);
 }
+
+/* No saved index here: the tests' store is scanned whole */
+int vs_platform_ca_saved_read(void *context, uint32_t offset, void *buffer, uint32_t size)
+{
+    (void)context;
+    (void)offset;
+    (void)buffer;
+    (void)size;
+    return (int)0x80010002;
+}

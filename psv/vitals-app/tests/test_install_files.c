@@ -2,7 +2,10 @@
  * mapped onto a temporary folder, the removal of iTLS-Enso, tls_fixer and reAuth, and what
  * config.txt and the certificate store look like when any rename fails */
 #include "install.h"
+#include "ca_index.h"
 #include "ca_update.h"
+#include "vitals/ca_store.h"
+#include <psp2/types.h>
 #include "vita_files.h"
 
 #include <assert.h>
@@ -69,18 +72,59 @@ int vitals_ca_prepare(const char *bundle, size_t length, const char *sony, size_
 }
 void vitals_ca_free(VitalsCaBundle *bundle) { free(bundle->data); bundle->data = NULL; }
 
+/* The store index the app saves, as vitals-ssl builds it (tested there): here one entry, its first
+ * block, which it checks was given the store's three files as they are, each with its line break
+ * (the user's when it's there) */
+static int index_builds;
+static const char *get(const char *vita_path);
+int vitals_ca_index_build(VitalsCaIndex *index, VitalsCaRead read, void *context)
+{
+    char store[512], expected[512] = "";
+    static const char *const parts[] = {"ux0:data/vitals/system/sony-certs.pem", "ux0:data/vitals/system/mozilla-certs.pem",
+                                        "ux0:data/vitals/custom-certs.pem"};
+    for (int i = 0; i < 3; ++i)
+    {
+        const char *text = get(parts[i]);
+        if (text != NULL && *text != '\0')
+        {
+            strcat(expected, text);
+            strcat(expected, "\n");
+        }
+    }
+    int length = read(context, 0, store, sizeof(store));
+    assert(length == (int)strlen(expected) && memcmp(store, expected, (size_t)length) == 0);
+    assert(read(context, (uint32_t)length, store, sizeof(store)) == 0);
+    ++index_builds;
+    memset(index, 0, sizeof(*index));
+    index->entries = calloc(1, sizeof(*index->entries));
+    *index->entries = (VitalsCaEntry){7, 0, 10};
+    index->count = 1;
+    return 0;
+}
+void vitals_ca_index_free(VitalsCaIndex *index)
+{
+    free(index->entries);
+    memset(index, 0, sizeof(*index));
+}
+
 static void note(const char *line) { (void)line; }
 
 static int is(const char *vita_path, const char *expected);
 static int exists(const char *vita_path);
-/* vitals' store: Sony's list as the app carries it, and the Mozilla certificates it lacks */
-static int store_installed(void)
+static int saved_index_matches(void);
+/* vitals' store: Sony's list as the app carries it, and the Mozilla certificates it lacks, with the
+ * index saved for them */
+static int store_parts_installed(void)
 {
     return is(SONY_STORE, "contents of sony-certs.pem\n") && is(STORE, BUNDLE) && !exists(COMBINED_STORE);
 }
+static int store_installed(void)
+{
+    return store_parts_installed() && saved_index_matches();
+}
 static int store_absent(void)
 {
-    return !exists(SONY_STORE) && !exists(STORE) && !exists(COMBINED_STORE);
+    return !exists(SONY_STORE) && !exists(STORE) && !exists(COMBINED_STORE) && !exists(VITALS_CA_SAVED_PATH);
 }
 
 /* ---- Files on the mapped console ---- */
@@ -138,6 +182,47 @@ static int is(const char *vita_path, const char *expected)
 {
     const char *text = get(vita_path);
     return text != NULL && strcmp(text, expected) == 0;
+}
+
+/* The saved index (vitals/ca_store.h): the stand-in's one entry, for Sony's and Mozilla's parts with
+ * their sizes and times as they are now */
+static int saved_index_matches(void)
+{
+    unsigned char data[sizeof(VitalsCaSavedHeader) + sizeof(VitalsCaEntry) + 1];
+    FILE *file = fopen(vita_files_path(VITALS_CA_SAVED_PATH), "rb");
+    if (file == NULL)
+        return 0;
+    size_t length = fread(data, 1, sizeof(data), file);
+    fclose(file);
+    VitalsCaSavedHeader header;
+    VitalsCaEntry entry;
+    if (length != sizeof(header) + sizeof(entry))
+        return 0;
+    memcpy(&header, data, sizeof(header));
+    memcpy(&entry, data + sizeof(header), sizeof(entry));
+    /* Each part's size and time as they are now; the user's, when missing, 0 and all zero */
+    const char *paths[3] = {SONY_STORE, STORE, "ux0:data/vitals/custom-certs.pem"};
+    for (int i = 0; i < 3; ++i)
+    {
+        struct stat info;
+        SceDateTime when;
+        uint32_t size = 0;
+        memset(&when, 0, sizeof(when));
+        if (stat(vita_files_path(paths[i]), &info) == 0)
+        {
+            when.microsecond = (unsigned int)info.st_mtime;
+            size = (uint32_t)info.st_size;
+        }
+        else if (i < 2)
+        {
+            return 0;
+        }
+        if (header.sizes[i] != size || memcmp(header.mtimes[i], &when, sizeof(when)) != 0)
+            return 0;
+    }
+    return memcmp(header.magic, VITALS_CA_SAVED_MAGIC, sizeof(header.magic)) == 0 &&
+           header.version == VITALS_CA_SAVED_VERSION && header.count == 1 && entry.name_hash == 7 &&
+           entry.offset == 0 && entry.length == 10;
 }
 
 /* Where earlier versions installed their HTTP provider and PSN redirect */
@@ -378,6 +463,15 @@ static void test_install_reinstall_uninstall(void)
     download_fails = 1;
     assert(vitals_install_apply(VITALS_OPTION_CERTIFICATES, 0, note) < 0);
     assert(is(STORE, "OLDER VITALS BUNDLE\n") && downloads == 2 && app_bundles == 0);
+    /* but saves the index again, for the store as it is: so an edited custom-certs.pem gets in */
+    assert(saved_index_matches());
+    put("ux0:data/vitals/custom-certs.pem", "MY CERTIFICATES\n");
+    assert(!saved_index_matches());
+    network = 0;
+    assert(vitals_install_apply(VITALS_OPTION_CERTIFICATES, 0, note) < 0);
+    assert(saved_index_matches());
+    assert(remove(vita_files_path("ux0:data/vitals/custom-certs.pem")) == 0 && !saved_index_matches());
+    network = 1;
     /* An install takes the bundle the app carries instead, with or without a network */
     assert(vitals_install_apply(VITALS_OPTION_FULL, 0, note) >= 0);
     expect_installed();
@@ -680,7 +774,9 @@ static void test_failed_renames(int removing, int migrating)
         if (result >= 0)
         {
             assert(config_new && is(CA, SONY_CA) && !exists(CA_BACKUP));
-            assert(removing ? store_absent() : store_installed());
+            /* The saved index's own rename failing leaves none: the store is scanned whole then */
+            assert(removing ? store_absent()
+                            : store_parts_installed() && (saved_index_matches() || !exists(VITALS_CA_SAVED_PATH)));
         }
     }
 }

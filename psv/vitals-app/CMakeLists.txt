@@ -81,6 +81,9 @@ add_executable(vitals-app
     options.c
     config_edit.c
     ../../shared/src/store_certs.c
+    # The store's index the app saves, as vitals-ssl builds it (vitals/ca_store.h)
+    ../vitals-ssl/src/ca_index.c
+    ../../shared/src/ca_scan.c
     ../vitals-ssl/src/platform_shims.c
     module_version.c
     # The host redirect list is read as vitals' provider reads it

@@ -16,6 +16,7 @@
 
 #include <stdarg.h>
 
+#include "ca_index.h"
 #include "ca_update.h"
 #include "app_log.h"
 #include "installed.h"
@@ -1057,9 +1058,122 @@ static int restore_system_certificates(void)
     return had_current ? remove_if_exists(rollback_path) : 0;
 }
 
+/* The memory the index is built over: the store's parts, each with its line break, as the kernel
+ * plugin reads the store (a part that's missing or empty adds nothing) */
+typedef struct
+{
+    char *parts[VITALS_CA_SAVED_PARTS];
+    SceSize sizes[VITALS_CA_SAVED_PARTS];
+} StoreParts;
+
+static int store_parts_read(void *context, uint32_t offset, void *buffer, uint32_t size)
+{
+    const StoreParts *store = context;
+    uint32_t copied = 0, start = 0;
+    for (int i = 0; i < VITALS_CA_SAVED_PARTS && copied < size; ++i)
+    {
+        if (store->sizes[i] == 0)
+            continue;
+        uint32_t end = start + store->sizes[i] + 1u;
+        while (copied < size && offset + copied < end)
+        {
+            uint32_t position = offset + copied - start;
+            if (position < store->sizes[i])
+            {
+                uint32_t want = store->sizes[i] - position;
+                if (want > size - copied)
+                    want = size - copied;
+                memcpy((char *)buffer + copied, store->parts[i] + position, want);
+                copied += want;
+            }
+            else
+            {
+                ((char *)buffer)[copied++] = '\n';
+            }
+        }
+        start = end;
+    }
+    return (int)copied;
+}
+
+/* The store's index (vitals/ca_store.h), saved for vitals-ssl in every process: made from the three
+ * parts as they are on the memory card now (the user's custom-certs.pem may be missing), with their
+ * sizes and times, which are taken before and after they're read so that a file changed meanwhile
+ * isn't saved. A failure only means each process scans the whole store, as without one */
+static void save_store_index(void)
+{
+    static const char temporary_path[] = VITALS_CA_SAVED_PATH ".prepared";
+    static const char *const paths[VITALS_CA_SAVED_PARTS] = {VITALS_CA_SONY_PATH, VITALS_CA_MOZILLA_PATH,
+                                                             VITALS_CUSTOM_CERTIFICATES_PATH};
+    StoreParts store;
+    VitalsCaSavedHeader header;
+    VitalsCaIndex index;
+    int result = 0;
+
+    memset(&store, 0, sizeof(store));
+    memset(&header, 0, sizeof(header));
+    memcpy(header.magic, VITALS_CA_SAVED_MAGIC, sizeof(header.magic));
+    header.version = VITALS_CA_SAVED_VERSION;
+    for (int i = 0; i < VITALS_CA_SAVED_PARTS && result >= 0; ++i)
+    {
+        SceIoStat before, after;
+        memset(&before, 0, sizeof(before));
+        memset(&after, 0, sizeof(after));
+        int missing = sceIoGetstat(paths[i], &before) < 0;
+        /* Only the user's file may be missing */
+        if (missing && i < 2)
+            result = -1;
+        if (!missing && result >= 0)
+            result = read_file(paths[i], &store.parts[i], &store.sizes[i]);
+        if (!missing && result >= 0 &&
+            (sceIoGetstat(paths[i], &after) < 0 || (uint64_t)before.st_size != store.sizes[i] ||
+             (uint64_t)after.st_size != store.sizes[i] ||
+             memcmp(&before.st_mtime, &after.st_mtime, sizeof(before.st_mtime)) != 0))
+            result = -1;
+        if (result < 0)
+        {
+            printf("The certificates' index wasn't saved: %s can't be read (0x%08X)\n", paths[i],
+                   (unsigned int)result);
+            break;
+        }
+        header.sizes[i] = (uint32_t)store.sizes[i];
+        if (!missing)
+            memcpy(header.mtimes[i], &before.st_mtime, sizeof(header.mtimes[i]));
+    }
+    if (result >= 0)
+    {
+        result = vitals_ca_index_build(&index, store_parts_read, &store);
+        if (result != 0)
+            printf("The certificates' index wasn't saved: 0x%08X\n", (unsigned int)result);
+    }
+    for (int i = 0; i < VITALS_CA_SAVED_PARTS; ++i)
+        free(store.parts[i]);
+    if (result != 0)
+        return;
+    header.count = (uint32_t)index.count;
+    (void)remove_if_exists(temporary_path);
+    SceUID descriptor = sceIoOpen(temporary_path, SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0777);
+    result = descriptor < 0 ? descriptor : write_all(descriptor, &header, sizeof(header));
+    if (result >= 0)
+        result = write_all(descriptor, index.entries, (SceSize)(index.count * sizeof(*index.entries)));
+    if (descriptor >= 0)
+    {
+        int close_result = sceIoClose(descriptor);
+        if (result >= 0 && close_result < 0)
+            result = close_result;
+    }
+    vitals_ca_index_free(&index);
+    if (result >= 0)
+        result = replace_file(temporary_path, VITALS_CA_SAVED_PATH);
+    (void)remove_if_exists(temporary_path);
+    if (result < 0)
+        printf("The certificates' index wasn't saved (0x%08X)\n", (unsigned int)result);
+}
+
 /* vitals' certificate store (vitals/ca_store.h): Sony's list as the app carries it, then Mozilla's
  * certificates it lacks, which a certificate update rewrites; the kernel reads the user's
- * custom-certs.pem after them as it is, so it's never written here */
+ * custom-certs.pem after them as it is, so it's never written here, but it's in the index saved
+ * after them, which the update saves again even when it can't download Mozilla's */
 static int install_certificates(int requested_state)
 {
     static const char temporary_path[] = VITALS_CA_MOZILLA_PATH ".prepared";
@@ -1069,6 +1183,9 @@ static int install_certificates(int requested_state)
     result = restore_system_certificates();
     if (result < 0)
         return result;
+    /* The saved index is left as it is until the parts are written: one that no longer matches them
+     * isn't read (vitals_ca_saved_read) */
+    (void)remove_if_exists(VITALS_CA_SAVED_PATH ".prepared");
     /* Where an earlier build kept the store in one file */
     (void)remove_if_exists(VITALS_CA_COMBINED_PATH ".prepared");
     result = remove_if_exists(VITALS_CA_COMBINED_PATH);
@@ -1078,6 +1195,7 @@ static int install_certificates(int requested_state)
     {
         printf("Removing vitals CA certs... \n");
         (void)remove_if_exists(temporary_path);
+        (void)remove_if_exists(VITALS_CA_SAVED_PATH);
         result = remove_if_exists(VITALS_CA_MOZILLA_PATH);
         if (result >= 0)
             result = remove_if_exists(VITALS_CA_SONY_PATH);
@@ -1114,6 +1232,8 @@ static int install_certificates(int requested_state)
         printf("The certificates weren't changed\n");
         free(sony);
         free(mozilla);
+        /* The index is saved again all the same, for an edited custom-certs.pem */
+        save_store_index();
         return -1;
     }
     if (prepared < 0)
@@ -1121,10 +1241,12 @@ static int install_certificates(int requested_state)
         printf("Using the certificates the app carries\n");
         prepared = vitals_ca_prepare(mozilla, mozilla_size, sony, sony_size, &bundle, g_note);
     }
-    free(sony);
     free(mozilla);
     if (prepared < 0)
+    {
+        free(sony);
         return -1;
+    }
     result = make_system_directory();
     /* Sony's, as the app carries it */
     if (result >= 0)
@@ -1142,11 +1264,14 @@ static int install_certificates(int requested_state)
         if (result >= 0 && close_result < 0)
             result = close_result;
     }
-    vitals_ca_free(&bundle);
     /* Mozilla's is replaced whole: the old one stays until the new one is complete */
     if (result >= 0)
         result = replace_file(temporary_path, VITALS_CA_MOZILLA_PATH);
     (void)remove_if_exists(temporary_path);
+    vitals_ca_free(&bundle);
+    free(sony);
+    if (result >= 0)
+        save_store_index();
     return result;
 }
 

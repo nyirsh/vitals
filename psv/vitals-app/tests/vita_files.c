@@ -114,6 +114,9 @@ int sceIoGetstat(const char *path, SceIoStat *status)
     if (map(path, host, sizeof(host)) == NULL || stat(host, &info) != 0)
         return FAILED;
     status->st_size = (uint64_t)info.st_size;
+    /* Enough of the time to tell a rewrite apart: the seconds since 1970 in its fields */
+    memset(&status->st_mtime, 0, sizeof(status->st_mtime));
+    status->st_mtime.microsecond = (unsigned int)info.st_mtime;
     return 0;
 }
 

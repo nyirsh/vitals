@@ -227,6 +227,9 @@ int vs_platform_run_on_large_stack(void (*function)(void *), void *argument);
 /* The certificate store (a VitalsCaRead, context unused): on the Vita, the kernel plugin's
  * vitals_ca_read: vitals' three files as one (vitals/ca_store.h), which no app can open itself */
 int vs_platform_ca_read(void *context, uint32_t offset, void *buffer, uint32_t size);
+/* The store's index as the app saved it (a VitalsCaRead, context unused): on the Vita, the kernel
+ * plugin's vitals_ca_saved_read, which gives it only while it matches the store */
+int vs_platform_ca_saved_read(void *context, uint32_t offset, void *buffer, uint32_t size);
 unsigned int vs_platform_thread_id(void);
 
 /* The SceSslInternal exports written so far (core.c, connection.c, certificate.c), with the

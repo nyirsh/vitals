@@ -202,3 +202,9 @@ int vs_platform_ca_read(void *context, uint32_t offset, void *buffer, uint32_t s
     (void)context;
     return vitals_ca_read(offset, buffer, size);
 }
+
+int vs_platform_ca_saved_read(void *context, uint32_t offset, void *buffer, uint32_t size)
+{
+    (void)context;
+    return vitals_ca_saved_read(offset, buffer, size);
+}
