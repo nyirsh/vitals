@@ -22,10 +22,11 @@
 #define MBEDTLS_PLATFORM_STD_CALLOC vitals_pool_calloc
 #define MBEDTLS_PLATFORM_STD_FREE vitals_pool_free
 
-/* No assembly: Mbed TLS's PowerPC64 multiply (bn_mul.h) uses pointers as 64-bit registers hold
- * them, and on the PS3 (32-bit pointers, ILP32) their upper halves needn't be clear, which GCC's
- * own code allows for and the assembly doesn't: it crashed in mbedtls_mpi_core_mul on the console
- * and in RPCS3 */
+/* No assembly: Mbed TLS's PowerPC64 multiply (bn_mul.h) loads and stores its pointer variables with
+ * ld and std, 8 bytes, where the PS3's pointers (ILP32) are 4: it reads a pointer together with the
+ * 4 bytes after it, a wrong address, and its stores overwrite the 4 bytes after one. It crashed in
+ * mbedtls_mpi_core_mul on the console and in RPCS3. Not worth fixing: built with -O2
+ * (CMakeLists.txt), GCC's own code with 64-bit limbs and 128-bit products is fast enough */
 #undef MBEDTLS_HAVE_ASM
 /* Intel's AES instructions, which never apply on the console, need that assembly (or intrinsics
  * the default flags don't give) where they do: the host tests on x86_64 */
