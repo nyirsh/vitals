@@ -30,13 +30,18 @@ class BrowserMakefileTests(unittest.TestCase):
         self.assertIn("docker run", output)
         self.assertIn("make -C vitals-browser DEBUG=2", output)
 
-    def test_edition_reaches_the_crypto_builds(self):
-        # LITE by default, FULL when asked, through the root Makefile too; anything else stops make
-        self.assertIn("-DVITALS_EDITION=LITE", dry_run(ROOT / "vitals-ssl"))
-        self.assertIn("-DVITALS_EDITION=FULL", dry_run(ROOT / "vitals-ssl", "EDITION=FULL"))
-        self.assertIn("EDITION=FULL", dry_run(ROOT, "vitals-ssl", "EDITION=FULL", "NATIVE=0"))
-        with self.assertRaises(subprocess.CalledProcessError):
-            dry_run(ROOT, "vitals-ssl", "EDITION=SMALL", "NATIVE=0")
+    def test_crypto_settings_reach_the_crypto_builds(self):
+        # CRYPTO sets CIPHERS and OPTIMIZE (LITE: LITE and SIZE, the default; FULL: FULL and SPEED),
+        # each of which can be given on its own, through the root Makefile too; anything else stops make
+        ssl = ROOT / "vitals-ssl"
+        self.assertIn("-DVITALS_CIPHERS=LITE -DVITALS_OPTIMIZE=SIZE", dry_run(ssl))
+        self.assertIn("-DVITALS_CIPHERS=FULL -DVITALS_OPTIMIZE=SPEED", dry_run(ssl, "CRYPTO=FULL"))
+        self.assertIn("-DVITALS_CIPHERS=FULL -DVITALS_OPTIMIZE=SIZE", dry_run(ssl, "CRYPTO=FULL", "OPTIMIZE=SIZE"))
+        self.assertIn("-DVITALS_CIPHERS=FULL -DVITALS_OPTIMIZE=SIZE", dry_run(ssl, "CIPHERS=FULL"))
+        self.assertIn("CIPHERS=FULL OPTIMIZE=SPEED", dry_run(ROOT, "vitals-ssl", "CRYPTO=FULL", "NATIVE=0"))
+        for bad in ("CRYPTO=SMALL", "CIPHERS=SOME", "OPTIMIZE=O3"):
+            with self.assertRaises(subprocess.CalledProcessError):
+                dry_run(ROOT, "vitals-ssl", bad, "NATIVE=0")
 
     def test_root_options_reach_the_providers_natively(self):
         # With NATIVE=1 (the default when VITASDK names an SDK) it runs here, with the same options

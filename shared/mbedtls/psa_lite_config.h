@@ -1,6 +1,7 @@
-/* The lite edition's crypto options (EDITION=LITE, the default; edition.cmake), both consoles':
+/* The lite ciphers' crypto options (CIPHERS=LITE, the default, as with CRYPTO=LITE; crypto.cmake),
+ * both consoles':
  * after the console's own psa_user_config.h, what no client of theirs needs is left out, so libssl
- * takes less memory (the PS3's XMB has little to give a module). EDITION=FULL keeps Mbed TLS's set.
+ * takes less memory (the PS3's XMB has little to give a module). CIPHERS=FULL keeps Mbed TLS's set.
  *
  * In TLS the client lists what it supports and the server picks from it, so a server can't ask for
  * what's left out: a server offering only that fails its handshake, as one asking for anything

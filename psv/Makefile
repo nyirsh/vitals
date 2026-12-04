@@ -61,17 +61,14 @@ endef
 # Every core, counted where the build runs (nproc in the image and on Linux, sysctl on macOS)
 CORES = $(or $(JOBS),$$(nproc 2>/dev/null || sysctl -n hw.ncpu))
 # The options that reach the components, as the container has no make above it to inherit them from
-OPTIONS = $(if $(DEBUG),DEBUG=$(DEBUG)) $(if $(TLS_HEAP_KIB),TLS_HEAP_KIB=$(TLS_HEAP_KIB)) $(if $(USER_AGENT),"USER_AGENT=$(USER_AGENT)") $(if $(BUILD_DIR),BUILD_DIR=$(BUILD_DIR)) $(if $(JOBS),JOBS=$(JOBS)) EDITION=$(EDITION)
+OPTIONS = $(if $(DEBUG),DEBUG=$(DEBUG)) $(if $(TLS_HEAP_KIB),TLS_HEAP_KIB=$(TLS_HEAP_KIB)) $(if $(USER_AGENT),"USER_AGENT=$(USER_AGENT)") $(if $(BUILD_DIR),BUILD_DIR=$(BUILD_DIR)) $(if $(JOBS),JOBS=$(JOBS)) $(CRYPTO_MAKE)
 
 ifeq ($(filter 0 1 2,$(or $(DEBUG),0)),)
 $(error DEBUG must be 0, 1 or 2)
 endif
-# LITE (the default) leaves the crypto no console client needs out of vitals-ssl and the app's
-# Mbed TLS (../shared/mbedtls/psa_lite_config.h); FULL builds Mbed TLS's full set
-EDITION ?= LITE
-ifeq ($(filter LITE FULL,$(EDITION)),)
-$(error EDITION must be LITE or FULL)
-endif
+# CRYPTO=LITE|FULL, CIPHERS=LITE|FULL, OPTIMIZE=SIZE|SPEED: how Mbed TLS is built
+# (../shared/mbedtls/crypto.mk)
+include ../shared/mbedtls/crypto.mk
 
 # The Vita: on make's command line (make status VITA_HOST=...), else tools/vita_comms.py reads ../.env
 $(foreach v,VITA_HOST VITA_PORT,$(if $($(v)),$(eval export $(v))))
@@ -123,7 +120,7 @@ http-burst:
 # the Vita; build/crypto-timing/vitals-timing.vpk, whose lines go to ux0:data/vitals-timing.txt
 crypto-timing:
 	$(check_mode)
-	$(DOCKER) 'cmake -S tests/crypto-timing -B build/crypto-timing -DVITALS_EDITION=$(EDITION) -DCMAKE_TOOLCHAIN_FILE=$$VITASDK/share/vita.toolchain.cmake -DCMAKE_BUILD_TYPE=Release && cmake --build build/crypto-timing --parallel $(CORES)'
+	$(DOCKER) 'cmake -S tests/crypto-timing -B build/crypto-timing $(CRYPTO_CMAKE) -DCMAKE_TOOLCHAIN_FILE=$$VITASDK/share/vita.toolchain.cmake -DCMAKE_BUILD_TYPE=Release && cmake --build build/crypto-timing --parallel $(CORES)'
 
 # Drawn by the PS3's preview, which has the Vita's size too
 preview:

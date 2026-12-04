@@ -6,14 +6,13 @@
 BUILD_DIR := $(abspath ../build)
 # Every core (CMake's Makefiles build one file at a time without it): nproc on Linux, sysctl on macOS
 JOBS ?= $(shell nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)
-# The edition: LITE (the default) leaves out the crypto no console client needs
-# (../../shared/mbedtls/psa_lite_config.h), FULL builds Mbed TLS's full set
-EDITION ?= LITE
+# CRYPTO, CIPHERS and OPTIMIZE: how Mbed TLS is built
+include ../../shared/mbedtls/crypto.mk
 OUT_DIR = $(BUILD_DIR)/vitals-app
 VITA_TOOLCHAIN = $(VITASDK)/share/vita.toolchain.cmake
 
 all: modules
-	cmake -S . -B $(OUT_DIR) -DVITALS_EDITION=$(EDITION) -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_TOOLCHAIN_FILE=$(VITA_TOOLCHAIN) -DCMAKE_BUILD_TYPE=Release
+	cmake -S . -B $(OUT_DIR) $(CRYPTO_CMAKE) -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_TOOLCHAIN_FILE=$(VITA_TOOLCHAIN) -DCMAKE_BUILD_TYPE=Release
 	cmake --build $(OUT_DIR) --parallel $(JOBS)
 
 # The plugin, vitals-http, vitals-ssl and the providers have their own Makefiles; CMake decides what
@@ -35,7 +34,7 @@ update-certs:
 TEST_DIR = $(BUILD_DIR)/vitals-app-tests
 
 test:
-	cmake -S tests -B $(TEST_DIR) -DVITALS_EDITION=$(EDITION) -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_BUILD_TYPE=Debug
+	cmake -S tests -B $(TEST_DIR) $(CRYPTO_CMAKE) -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_BUILD_TYPE=Debug
 	cmake --build $(TEST_DIR) --parallel $(JOBS)
 	ctest --test-dir $(TEST_DIR) --output-on-failure
 	python3 -m unittest discover -s tests -p 'test_*.py'

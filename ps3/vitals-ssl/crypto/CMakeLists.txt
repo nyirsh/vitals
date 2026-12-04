@@ -14,8 +14,8 @@ set(MBEDTLS_USER_CONFIG_FILE "${VITALS_SHARED_MBEDTLS}/mbedtls_user_config.h" CA
 if(NOT VITALS_PSA_USER_CONFIG)
     set(VITALS_PSA_USER_CONFIG "${CMAKE_CURRENT_LIST_DIR}/psa_user_config.h")
 endif()
-# With the edition's (VITALS_EDITION: LITE leaves out what no console client needs)
-include("${VITALS_SHARED_MBEDTLS}/edition.cmake")
+# With CIPHERS' (VITALS_CIPHERS: LITE leaves out what no console client needs; ../../../shared/mbedtls/crypto.cmake)
+include("${VITALS_SHARED_MBEDTLS}/crypto.cmake")
 vitals_psa_config(VITALS_PSA_CONFIG_FILE "${VITALS_PSA_USER_CONFIG}")
 set(TF_PSA_CRYPTO_USER_CONFIG_FILE "${VITALS_PSA_CONFIG_FILE}" CACHE FILEPATH "" FORCE)
 
@@ -67,10 +67,5 @@ foreach(target mbedtls mbedx509 tfpsacrypto)
     target_compile_options(${target} PRIVATE -ffunction-sections -fdata-sections -Os ${VITALS_NO_UNWIND})
 endforeach()
 # The cryptography itself (big numbers, RSA, elliptic curves, ciphers, hashes) and its helpers are
-# TF-PSA-Crypto's own targets, which the loop above doesn't reach: with no build type they had no
-# optimization at all, where the Vita's Release build gives them -O2, as here
-foreach(target builtin everest extras p256-m platform pqcp utilities)
-    if(TARGET ${target})
-        target_compile_options(${target} PRIVATE -O2 ${VITALS_NO_UNWIND})
-    endif()
-endforeach()
+# TF-PSA-Crypto's own targets, which the loop above doesn't reach: OPTIMIZE's flags (crypto.cmake)
+vitals_crypto_optimize(${VITALS_NO_UNWIND})

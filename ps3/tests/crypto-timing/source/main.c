@@ -1,6 +1,6 @@
 /* What a TLS handshake's public-key steps cost on the PS3 (../../../../shared/tests/crypto-timing),
  * with Mbed TLS built as vitals' libssl builds it: to weigh session resumption. Its lines go to
- * /dev_hdd0/vitals-timing.txt, ending with "done", and to the console's output (RPCS3's log) */
+ * /dev_hdd0/vitals-timing/vitals-timing.txt, ending with "done", and to the console's output (RPCS3's log) */
 
 #include <stdint.h>
 #include <stdio.h>
@@ -19,7 +19,10 @@
 
 SYS_PROCESS_PARAM(1001, 0x10000);
 
-#define OUT "/dev_hdd0/vitals-timing.txt"
+/* In a folder of its own, as the burst's: the drive's root isn't writable for it, so nothing was
+ * written there */
+#define FOLDER "/dev_hdd0/vitals-timing"
+#define OUT FOLDER "/vitals-timing.txt"
 
 static int g_out = -1;
 
@@ -41,6 +44,7 @@ static uint64_t now(void)
 int main(void)
 {
 	cellSysmoduleLoadModule(CELL_SYSMODULE_FS);
+	cellFsMkdir(FOLDER, 0777);
 	if (cellFsOpen(OUT, CELL_FS_O_WRONLY | CELL_FS_O_CREAT | CELL_FS_O_TRUNC, &g_out, NULL, 0) != CELL_FS_SUCCEEDED)
 		g_out = -1;
 	line("start");
