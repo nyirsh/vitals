@@ -13,7 +13,6 @@
 #include "vitals_log.h"
 #define VITALS_LOG_PRINTF vs_log
 #include "vitals/log.h"
-#include "vitals_xmb.h"
 
 /* Calls so far: written on every call, so a run also proves the module's data segment can be
  * written once loaded (a console refuses a segment both writable and executable) */
@@ -42,31 +41,14 @@ static void say(const char *name)
 	}
 #include "cellssl_exports.h"
 
-/* Every function's NID and descriptor, in cellssl_exports.h's order: what the boot plugin asks for
- * when it loads this module into the XMB (vitals-xmb/src/vitals_xmb.h) */
-#undef CELLSSL_EXPORT
-#define CELLSSL_EXPORT(nid, name) {nid, (uint32_t)(uintptr_t)name},
-static const VitalsXmbFunction k_functions[] = {
-#include "cellssl_exports.h"
-};
-
 /* What tells this module from Sony's in the app's connection test (common/vitals_marker.h) */
 static const char k_marker[] = VITALS_MARKER("libssl");
 
 int module_start(size_t args, void *argp)
 {
 	VITALS_KEEP_MARKER(k_marker);
-	VitalsXmbRequest *request = argp;
-	if (args == sizeof(*request) && request != NULL && request->magic == VITALS_XMB_MAGIC) {
-		uint32_t count = sizeof(k_functions) / sizeof(k_functions[0]);
-		if (count > VITALS_XMB_FUNCTIONS)
-			count = VITALS_XMB_FUNCTIONS;
-		for (uint32_t i = 0; i < count; ++i)
-			request->functions[i] = k_functions[i];
-		request->count = count;
-		say("module_start: the XMB's functions given");
-		return SYS_PRX_RESIDENT;
-	}
+	(void)args;
+	(void)argp;
 	say("module_start");
 	return SYS_PRX_RESIDENT;
 }

@@ -44,7 +44,7 @@ if(VITALS_SSL_UNVERIFIED)
 	target_compile_definitions(libssl_code PRIVATE VITALS_SSL_UNVERIFIED=1)
 	message(WARNING "VITALS_SSL_UNVERIFIED: servers' certificates aren't checked")
 endif()
-target_include_directories(libssl_code PRIVATE src src/platform ../common ../../shared/include ../vitals-xmb/src)
+target_include_directories(libssl_code PRIVATE src src/platform ../common ../../shared/include)
 # The release (../../VERSION) in the module's marker (common/vitals_marker.h)
 include(${CMAKE_CURRENT_SOURCE_DIR}/../../version.cmake)
 target_compile_definitions(libssl_code PRIVATE VITALS_VERSION="${VITALS_VERSION}")
@@ -65,19 +65,9 @@ target_link_libraries(libssl PRIVATE mbedtls mbedx509 tfpsacrypto gcc)
 vitals_trimmed_stubs(libssl OBJECTS libssl_code ARCHIVES mbedtls mbedx509 tfpsacrypto
 	STUBS ${VITALS_STUB_LV2} ${VITALS_STUB_NET} ${VITALS_STUB_FS})
 
-# The module info as Sony's: cellSsl_Library 1.1, attributes 0x0006. The XMB's copy
-# (VITALS_SSL_XMB_COPY, system/libssl-xmb.sprx) has a name of its own, no attributes and no cellSsl
-# library, as the XMB already has Sony's: the boot plugin takes its functions from module_start
-# (vitals-xmb/src/vitals_xmb.h), so nothing in the XMB can link to it
-option(VITALS_SSL_XMB_COPY "libssl for the XMB: no cellSsl library, a module name of its own" OFF)
-if(VITALS_SSL_XMB_COPY)
-	target_compile_definitions(libssl_code PRIVATE VITALS_SSL_XMB_COPY=1)
-	set(VITALS_SSL_MODULE_NAME vitals_ssl_xmb)
-	set(VITALS_SSL_MODULE_ATTRIBUTES 0x0000)
-else()
-	set(VITALS_SSL_MODULE_NAME cellSsl_Library)
-	set(VITALS_SSL_MODULE_ATTRIBUTES 0x0006)
-endif()
+# The module info as Sony's: cellSsl_Library 1.1, attributes 0x0006
+set(VITALS_SSL_MODULE_NAME cellSsl_Library)
+set(VITALS_SSL_MODULE_ATTRIBUTES 0x0006)
 vitals_add_prx(libssl
 	NAME ${VITALS_SSL_MODULE_NAME}
 	VERSION 1.1

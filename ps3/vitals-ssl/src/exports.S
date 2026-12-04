@@ -25,8 +25,6 @@
 	.section ".rodata.sceExportNID","a"
 .Lnids_end:
 
-/* The XMB's copy exports no library: the XMB has Sony's cellSsl already (CMakeLists.txt) */
-#ifndef VITALS_SSL_XMB_COPY
 	.section ".lib.ent","a"
 	.align 2
 	.byte  0x1c                            /* size */
@@ -42,4 +40,3 @@
 	.long  .Lname
 	.long  .Lnids
 	.long  .Laddrs
-#endif

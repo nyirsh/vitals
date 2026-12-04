@@ -13,12 +13,11 @@
  * from here or from boot_plugins_kernel.txt: their hooks overflowed the kernel stack. It isn't loaded on a boot after one that didn't end properly (TURNOFF,
  * below): a power cut or a freeze, so a plugin that froze the console is left out of the next boot.
  *
- * The XMB's own TLS (the browser, PSN, the Store, trophies) is SSL-C built into vsh.elf, which the
- * redirection doesn't reach, and stays Sony's: vitals' libssl in the XMB, even loaded and unused,
- * takes the system down when a game starts. Built with VITALS_XMB (make plugin
- * XMB=1, for working on it only), xmb.c puts vitals' libssl in SSL-C's place, in memory, on 4.93's
- * XMB only, and not on a boot after one that didn't end properly; the plugin then stays loaded, as
- * the XMB's SSL calls go through its bridge, and xmb-tls.off and xmb-http.off turn it off.
+ * The XMB's own TLS and HTTP (the browser, PSN, the Store, trophies) are SSL-C and libhttp built into
+ * vsh.elf, which the redirection doesn't reach, and stay Sony's. Built with VITALS_XMB (make plugin
+ * XMB=1, not packaged yet), xmb.c writes vitals' libssl and libhttp over them, in memory, on 4.93's
+ * XMB only, and not on a boot after one that didn't end properly or a write that never got the XMB
+ * to its menu; xmb-tls.off and xmb-http.off turn it off.
  *
  * Each component has a switch in /dev_hdd0/vitals/flags (common/vitals_paths.h): while tls.off is
  * there, Sony's libssl stays for games (vitals' libhttp works on either); http.off, Sony's libhttp; dns.off, no DNS rules; redirects.off, no host redirects (vitals'
@@ -151,7 +150,7 @@ static int map_libhttp(void)
 /* The system's own marker while it runs: written a few seconds into each boot (after this plugin
  * starts), deleted at a proper shutdown. Found when this plugin starts, with a time from before, the
  * last boot didn't end properly (power cut, freeze): DNS isn't loaded on that boot */
-#define TURNOFF "/dev_hdd0/tmp/turnoff"
+#define TURNOFF VITALS_SYSTEM_TURNOFF
 /* A marker this much older than now is the last boot's, not this one's */
 #define TURNOFF_STALE_SECONDS 10
 /* The plugin's buffer: its 64 KB pages, larger than any build so far (about 57 KB) */
@@ -671,8 +670,7 @@ int module_start(size_t args, void *argp)
 	}
 	int notifying = start_notify();
 #ifdef VITALS_XMB
-	/* The XMB's thread runs this module's code, and once it's done the XMB's SSL calls go through
-	 * this module's bridge (xmb_bridge.S): it stays */
+	/* The XMB's thread runs this module's code (the write, then the wait for the XMB's menu): it stays */
 	if (g_xmb == XMB_PENDING)
 		return SYS_PRX_RESIDENT;
 #endif

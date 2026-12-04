@@ -31,13 +31,14 @@ function(vitals_add_prx target)
 endfunction()
 
 # vitals_trimmed_stubs(<target> OBJECTS <object library> [ARCHIVES <static library targets>...]
-#                      STUBS <archive>=<yaml>[=<renames>]...)
+#                      STUBS <archive>=<yaml>[=<renames>]... [IMPORTS_OF <prx>...])
 # Links <target> with import stubs of only the functions its code calls (tools/trim_stubs.py), in
 # place of PS3DK's whole libraries: 52 bytes of code and its tables less for each function it doesn't.
 # <target>'s code is <object library>'s; the ARCHIVES it links are read too, and what both call is
 # followed through the libraries every PRX links after them (VITALS_DEFAULT_LIBRARIES: libc, liblv2's
 # wrappers...). STUBS name each library's PS3DK YAML (and for libnet its renames). A call to a
-# function outside them fails the link
+# function outside them fails the link. IMPORTS_OF names PRXs whose imports from those libraries
+# are kept too, uncalled (tools/trim_stubs.py --imports-of)
 # The libraries lv2-prx.specs links every PRX with, but for the stubs, and the start code: what
 # reaches a stub only through them counts too
 execute_process(COMMAND "${CMAKE_C_COMPILER}" -print-file-name=libc.a OUTPUT_VARIABLE _vitals_libc
@@ -61,7 +62,7 @@ set(VITALS_STUB_NET "net=${VITALS_PS3DK_SOURCE}/tools/nidgen/nids/extracted/libn
 set(VITALS_STUB_FS "fs=${VITALS_PS3DK_SOURCE}/tools/nidgen/nids/cellFs.yaml")
 
 function(vitals_trimmed_stubs target)
-    cmake_parse_arguments(_VTS "" "OBJECTS" "ARCHIVES;STUBS" ${ARGN})
+    cmake_parse_arguments(_VTS "" "OBJECTS" "ARCHIVES;STUBS;IMPORTS_OF" ${ARGN})
     get_filename_component(_bin "${CMAKE_C_COMPILER}" DIRECTORY)
     set(_dir "${CMAKE_CURRENT_BINARY_DIR}/${target}_stubs")
     set(_inputs "$<TARGET_OBJECTS:${_VTS_OBJECTS}>")
@@ -89,8 +90,8 @@ function(vitals_trimmed_stubs target)
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../tools/trim_stubs.py"
             --toolchain-bin "${_bin}" --nidgen "${PS3_TOOL_nidgen}" --out-dir "${_dir}"
             ${_arguments} --inputs ${_inputs} "${PS3DK}/ppu/lib/lv2-prx-crt.o"
-            --libraries ${VITALS_DEFAULT_LIBRARIES}
-        DEPENDS ${_inputs} ${_files} "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../tools/trim_stubs.py"
+            --libraries ${VITALS_DEFAULT_LIBRARIES} --imports-of ${_VTS_IMPORTS_OF}
+        DEPENDS ${_inputs} ${_files} ${_VTS_IMPORTS_OF} "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../tools/trim_stubs.py"
         COMMENT "vitals: ${target}'s import stubs, only what it calls"
         COMMAND_EXPAND_LISTS
         VERBATIM)

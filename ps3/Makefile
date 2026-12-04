@@ -5,23 +5,17 @@
 #   make ssl [DEBUG=N]      only libssl (build/vitals-ssl, or -debugN: 1 the calls, the CA store, each
 #                           handshake's result, why a chain was refused, the server's alerts; 2 also
 #                           which CA the chain comes from, every read and write, the pool and the HTTP
-#                           headers that go by, secrets as their length); XMB_COPY=1 builds the XMB's
-#                           copy (system/libssl-xmb.sprx, -xmb-copy): no cellSsl library and a module
-#                           name of its own, for working on the XMB, never packaged
+#                           headers that go by, secrets as their length)
 #   make http [DEBUG=N] [USER_AGENT=...]   vitals' libhttp (build/vitals-http, or -debugN: 1 calls
 #                           and handshakes, 2 also sockets, cookies, reads and header values, secrets as
 #                           their length); USER_AGENT replaces "libhttp/4.9.3-000 (CellOS)" in the
 #                           default agent, as the Vita's (useragent.txt on the console overrides it)
-#   make plugin [DEBUG=N] [XMB=1] [XMB_DRY_RUN=1]
+#   make plugin [DEBUG=N] [XMB=1|dry]
 #                           the boot plugin (build/vitals-boot, or -debugN: 1 what happened at boot,
 #                           2 also addresses, codes and times); XMB=1 builds in vitals' TLS for the
-#                           XMB itself, off otherwise (it crashes games: -xmb, for
-#                           working on it, never packaged); XMB_DRY_RUN=1 checks the XMB and loads
-#                           vitals' libssl into it without patching it (-xmb-dry-run, never packaged);
-#                           XMB_DRY_RUN=keep also leaves it loaded, for what its memory alone does
-#                           (-xmb-keep); XMB_DRY_RUN=watch loads nothing and only watches the XMB's
-#                           free memory (-xmb-watch); XMB_DRY_RUN=hold also holds as much of it
-#                           as vitals' libssl takes, loading nothing (-xmb-hold)
+#                           XMB itself: vitals' libssl and libhttp written over the XMB's own SSL-C
+#                           and libhttp from system/xmb_image.bin (make xmb-image, made first; -xmb),
+#                           XMB=dry all but the writing (-xmb-dry-run); neither packaged yet
 #   make dns-plugin [DEBUG=N]   vitals' DNS kernel plugin, build/vitals-dns/vitals_dns.bin (the raw
 #                           image Cobra loads, checked to be the same wherever it's linked), or
 #                           -debugN's (1 what it did, 2 also where it is)
@@ -37,6 +31,7 @@
 #                           the libhttp probe against vitals' libhttp and libssl (PS3DK's cell/http
 #                           and cell/ssl headers copied out of the SDK image first), the app's
 #                           (vitals-app/tests)
+#   make xmb-image [DEBUG=N]   libssl and libhttp as one image for the XMB's own code (build/xmb_image.bin)
 #   make rpcs3 APP=<app.elf> [DEBUG=N] [SECONDS=60]   runs the app in RPCS3 with that libssl in Sony's place
 #   make install [DEBUG=N] [SIGNED=1]   puts that libssl and libhttp, the boot plugin, the DNS
 #                           kernel plugin, Mozilla's CA bundle and the example lists on the console
@@ -74,10 +69,10 @@ include ../shared/mbedtls/crypto.mk
 # The console: on make's command line (make reboot PS3_HOST=...), else tools/ps3_comms.py reads ../.env
 $(foreach v,PS3_HOST PS3_PORT PS3_HTTP_PORT,$(if $($(v)),$(eval export $(v))))
 
-SSL_DIR = build/vitals-ssl$(if $(filter-out 0,$(DEBUG)),-debug$(DEBUG))$(if $(filter 1,$(XMB_COPY)),-xmb-copy)
+SSL_DIR = build/vitals-ssl$(if $(filter-out 0,$(DEBUG)),-debug$(DEBUG))
 SSL_MODULE = $(SSL_DIR)/libssl.fake.sprx
 HTTP_DIR = build/vitals-http$(if $(filter-out 0,$(DEBUG)),-debug$(DEBUG))
-BOOT_DIR = build/vitals-boot$(if $(filter-out 0,$(DEBUG)),-debug$(DEBUG))$(if $(filter 1,$(XMB_DRY_RUN)),-xmb-dry-run)$(if $(filter keep,$(XMB_DRY_RUN)),-xmb-keep)$(if $(filter watch,$(XMB_DRY_RUN)),-xmb-watch)$(if $(filter hold,$(XMB_DRY_RUN)),-xmb-hold)$(if $(filter 1,$(XMB)),-xmb)
+BOOT_DIR = build/vitals-boot$(if $(filter-out 0,$(DEBUG)),-debug$(DEBUG))$(if $(filter 1,$(XMB)),-xmb)$(if $(filter dry,$(XMB)),-xmb-dry-run)
 DNS_DIR = build/vitals-dns$(if $(filter-out 0,$(DEBUG)),-debug$(DEBUG))
 TOOLCHAIN = /opt/ps3dk-src/cmake/ps3-ppu-toolchain.cmake
 # A command in the image, in this folder: the whole repository is /src, so the build sees ../VERSION
@@ -95,7 +90,7 @@ all: app
 
 ssl:
 	$(DOCKER) '$(ENV) && cmake -Wno-deprecated -G Ninja -S vitals-ssl -B $(SSL_DIR) $(CRYPTO_CMAKE) -DCMAKE_TOOLCHAIN_FILE=$(TOOLCHAIN) -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
-		-DVITALS_DEBUG=$(DEBUG) -DVITALS_SSL_XMB_COPY=$(if $(filter 1,$(XMB_COPY)),ON,OFF) && cmake --build $(SSL_DIR)'
+		-DVITALS_DEBUG=$(DEBUG) && cmake --build $(SSL_DIR)'
 
 # libhttp rewritten (README, plan step 5), with DEBUG's log as libssl's (build/vitals-http-debugN);
 # what isn't written yet says it was called
@@ -118,6 +113,13 @@ http-burst:
 	$(DOCKER) '$(ENV) && cmake -Wno-deprecated -G Ninja -S tests/http-burst -B build/http-burst \
 		-DCMAKE_TOOLCHAIN_FILE=$(TOOLCHAIN) && cmake --build build/http-burst'
 
+# libssl and libhttp as one image for the XMB's own code, in place of its SSL-C and libhttp
+# (vitals-xmb/tools/xmb_image.py): build/xmb_image[-debugN].bin, from that level's modules
+XMB_IMAGE = build/xmb_image$(if $(filter-out 0,$(DEBUG)),-debug$(DEBUG)).bin
+xmb-image: ssl http
+	python3 vitals-xmb/tools/xmb_image.py --libssl $(SSL_DIR)/libssl.prx --libhttp $(HTTP_DIR)/libhttp.prx \
+		--out $(XMB_IMAGE)
+
 # The crypto timing (tests/crypto-timing): what a handshake's key exchange and signature checks cost on
 # the PS3; its lines go to /dev_hdd0/vitals-timing/vitals-timing.txt
 crypto-timing:
@@ -125,13 +127,14 @@ crypto-timing:
 		$(CRYPTO_CMAKE) -DCMAKE_TOOLCHAIN_FILE=$(TOOLCHAIN) && cmake --build build/crypto-timing'
 
 # The boot plugin, with DEBUG's log (build/vitals-boot-debugN)
-plugin:
+# The XMB build imports what the modules do (vitals-boot/CMakeLists.txt): they, and the image, come
+# first
+plugin: $(if $(filter 1 dry,$(XMB)),xmb-image)
 	$(DOCKER) '$(ENV) && cmake -Wno-deprecated -G Ninja -S vitals-boot -B $(BOOT_DIR) -DCMAKE_TOOLCHAIN_FILE=$(TOOLCHAIN) -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
-		-DVITALS_DEBUG=$(DEBUG) -DVITALS_XMB_DRY_RUN=$(if $(filter 1 keep watch hold,$(XMB_DRY_RUN)),ON,OFF) \
-		-DVITALS_XMB_KEEP_LOADED=$(if $(filter keep,$(XMB_DRY_RUN)),ON,OFF) \
-		-DVITALS_XMB_WATCH_ONLY=$(if $(filter watch,$(XMB_DRY_RUN)),ON,OFF) \
-		-DVITALS_XMB_HOLD=$(if $(filter hold,$(XMB_DRY_RUN)),ON,OFF) \
-		-DVITALS_XMB=$(if $(filter 1,$(XMB)),ON,OFF) && cmake --build $(BOOT_DIR)'
+		-DVITALS_DEBUG=$(DEBUG) -DVITALS_XMB=$(if $(filter 1 dry,$(XMB)),ON,OFF) \
+		-DVITALS_XMB_DRY_RUN=$(if $(filter dry,$(XMB)),ON,OFF) \
+		"-DVITALS_XMB_MODULES=$(if $(filter 1 dry,$(XMB)),/src/ps3/$(SSL_DIR)/libssl.prx;/src/ps3/$(HTTP_DIR)/libhttp.prx)" \
+		&& cmake --build $(BOOT_DIR)'
 
 # The app carries every debug level's libssl, libhttp, boot plugin and DNS plugin, so all twelve are
 # built first
@@ -198,6 +201,7 @@ test: build/ps3dk-include/cell/http.h
 	python3 -m unittest discover -s vitals-app/tests -p 'test_*.py'
 	python3 -m unittest discover -s ../shared/tests -p 'test_*.py'
 	python3 -m unittest discover -s tools/tests -p 'test_*.py'
+	python3 -m unittest discover -s vitals-xmb/tools/tests -p 'test_*.py'
 
 
 rpcs3: ssl
@@ -239,4 +243,4 @@ build/ps3dk-include/cell/http.h:
 		tar cf - cell/http.h cell/http cell/ssl.h cell/ssl cell/rtc.h cell/error.h' | tar xf - -C build/ps3dk-include
 	$(DOCKER) 'cat /opt/ps3dk-src/LICENSE' > build/ps3dk-include/LICENSE
 
-.PHONY: dns-plugin update-certs all ssl http http-probe http-burst crypto-timing plugin app upload-app preview test rpcs3 install uninstall reboot log app-log status fetch pull editor clean
+.PHONY: dns-plugin update-certs all ssl http xmb-image http-probe http-burst crypto-timing plugin app upload-app preview test rpcs3 install uninstall reboot log app-log status fetch pull editor clean

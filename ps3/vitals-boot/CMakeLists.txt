@@ -13,46 +13,36 @@ if(NOT VITALS_DEBUG MATCHES "^[012]$")
 	message(FATAL_ERROR "VITALS_DEBUG is 0, 1 or 2")
 endif()
 
-# vitals' TLS for the XMB itself (../vitals-xmb/src/xmb.c), off: vitals' libssl in the XMB, even unused, takes the
-# system down when a game starts. For working on it only (make plugin XMB=1); the
-# dry runs below build it too
-option(VITALS_XMB "Put vitals' libssl in the XMB's own SSL-C's place" OFF)
-# The XMB's own TLS checked and vitals' libssl loaded into it, nothing written (../vitals-xmb/src/xmb.c): for a
-# first boot with it (make plugin XMB_DRY_RUN=1)
-option(VITALS_XMB_DRY_RUN "Check the XMB and load vitals' libssl into it, without patching it" OFF)
+# vitals' TLS for the XMB itself, off: vitals' libssl and libhttp written over the XMB's own SSL-C and
+# libhttp, as one image (../vitals-xmb/src/xmb.c, xmb_in_place.c, make xmb-image), nothing loaded
+# beside them (make plugin XMB=1); with VITALS_XMB_DRY_RUN, all but the writing (make plugin XMB=dry).
+# The image's system imports are the plugin's own, so it imports what the modules do
+# (VITALS_XMB_MODULES, their paths)
+option(VITALS_XMB "Write vitals' libssl and libhttp over the XMB's own SSL-C and libhttp" OFF)
+option(VITALS_XMB_DRY_RUN "With VITALS_XMB, check and load everything but write nothing" OFF)
+set(VITALS_XMB_MODULES "" CACHE STRING "vitals' libssl.prx and libhttp.prx, for the XMB build's imports")
 set(VITALS_BOOT_DEFINITIONS VITALS_DEBUG=${VITALS_DEBUG} VITALS_VERSION="${VITALS_VERSION}"
 	VITALS_LOG_NAME="vitals-boot" VITALS_LOG_PLAIN)
-if(VITALS_XMB_DRY_RUN)
-	list(APPEND VITALS_BOOT_DEFINITIONS VITALS_XMB_DRY_RUN)
-endif()
-# The dry run, with vitals' libssl left loaded in the XMB: what its memory alone does (make plugin
-# XMB_DRY_RUN=keep)
-option(VITALS_XMB_KEEP_LOADED "With VITALS_XMB_DRY_RUN, leave vitals' libssl loaded in the XMB" OFF)
-if(VITALS_XMB_KEEP_LOADED)
-	list(APPEND VITALS_BOOT_DEFINITIONS VITALS_XMB_KEEP_LOADED)
-endif()
-# Nothing loaded into the XMB at all, only its free memory watched: what launching an app takes
-# with Sony's TLS alone (make plugin XMB_DRY_RUN=watch)
-option(VITALS_XMB_WATCH_ONLY "Load nothing into the XMB, only watch its free memory" OFF)
-if(VITALS_XMB_WATCH_ONLY)
-	list(APPEND VITALS_BOOT_DEFINITIONS VITALS_XMB_WATCH_ONLY VITALS_XMB_KEEP_LOADED)
-endif()
-# Watch only, with as much of the XMB's memory held as vitals' libssl takes (768 KB), and no
-# module of vitals' in it: whether memory alone takes a game's start down (make plugin
-# XMB_DRY_RUN=hold)
-option(VITALS_XMB_HOLD "Watch only, holding as much of the XMB's memory as vitals' libssl takes" OFF)
-if(VITALS_XMB_HOLD)
-	list(APPEND VITALS_BOOT_DEFINITIONS VITALS_XMB_HOLD VITALS_XMB_HOLD_BYTES=0xC0000u VITALS_XMB_WATCH_ONLY
-		VITALS_XMB_KEEP_LOADED)
-endif()
 set(VITALS_BOOT_SOURCES src/boot.c ../../shared/src/host_map.c)
-if(VITALS_XMB OR VITALS_XMB_DRY_RUN)
+set(VITALS_BOOT_STUBS ${VITALS_STUB_LV2})
+set(VITALS_BOOT_IMPORTS_OF)
+if(VITALS_XMB)
+	if(NOT VITALS_XMB_MODULES)
+		message(FATAL_ERROR "VITALS_XMB needs VITALS_XMB_MODULES")
+	endif()
 	list(APPEND VITALS_BOOT_DEFINITIONS VITALS_XMB)
-	list(APPEND VITALS_BOOT_SOURCES ../vitals-xmb/src/xmb.c ../vitals-xmb/src/xmb_bridge.S)
+	if(VITALS_XMB_DRY_RUN)
+		list(APPEND VITALS_BOOT_DEFINITIONS VITALS_XMB_DRY_RUN)
+	endif()
+	list(APPEND VITALS_BOOT_SOURCES ../vitals-xmb/src/xmb.c ../vitals-xmb/src/xmb_in_place.c)
+	list(APPEND VITALS_BOOT_STUBS ${VITALS_STUB_NET} ${VITALS_STUB_FS})
+	set(VITALS_BOOT_IMPORTS_OF IMPORTS_OF ${VITALS_XMB_MODULES})
+elseif(VITALS_XMB_DRY_RUN)
+	message(FATAL_ERROR "VITALS_XMB_DRY_RUN needs VITALS_XMB")
 endif()
 
 # The boot plugin Cobra loads into the XMB: redirects Sony's libssl to vitals' (src/boot.c), and
-# gives the XMB vitals' TLS (../vitals-xmb/src/xmb.c, xmb_bridge.S)
+# gives the XMB vitals' TLS (../vitals-xmb/src/xmb.c)
 # With the redirect list's parser, for the boot notification's count (../../shared/src/host_map.c)
 # Compiled apart from its link, so its import stubs can be trimmed to what it calls (vitals_trimmed_stubs,
 # cmake/vitals.cmake): it sits in the XMB the whole time
@@ -62,7 +52,7 @@ target_compile_options(vitals_boot_code PRIVATE -Os -Wall -Wextra -Werror
 	-fno-asynchronous-unwind-tables -fno-unwind-tables)
 target_compile_definitions(vitals_boot_code PRIVATE ${VITALS_BOOT_DEFINITIONS})
 add_executable(vitals_boot $<TARGET_OBJECTS:vitals_boot_code>)
-vitals_trimmed_stubs(vitals_boot OBJECTS vitals_boot_code STUBS ${VITALS_STUB_LV2})
+vitals_trimmed_stubs(vitals_boot OBJECTS vitals_boot_code STUBS ${VITALS_BOOT_STUBS} ${VITALS_BOOT_IMPORTS_OF})
 
 vitals_add_prx(vitals_boot
     NAME vitals_boot
@@ -77,7 +67,7 @@ target_compile_definitions(vitals_boot_stay_code PRIVATE VITALS_BOOT_STAY ${VITA
 target_compile_options(vitals_boot_stay_code PRIVATE -Os -Wall -Wextra -Werror
 	-fno-asynchronous-unwind-tables -fno-unwind-tables)
 add_executable(vitals_boot_stay $<TARGET_OBJECTS:vitals_boot_stay_code>)
-vitals_trimmed_stubs(vitals_boot_stay OBJECTS vitals_boot_stay_code STUBS ${VITALS_STUB_LV2})
+vitals_trimmed_stubs(vitals_boot_stay OBJECTS vitals_boot_stay_code STUBS ${VITALS_BOOT_STUBS} ${VITALS_BOOT_IMPORTS_OF})
 vitals_add_prx(vitals_boot_stay
     NAME vitals_boot
     VERSION 1.0

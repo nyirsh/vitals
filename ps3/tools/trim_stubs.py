@@ -15,7 +15,11 @@ then defines its functions a second time, rather than going missing quietly.
 
     trim_stubs.py --toolchain-bin DIR --nidgen PATH --out-dir DIR [--abi ilp32]
                   --stub ARCHIVE=YAML[=RENAMES] ... --inputs OBJECT_OR_ARCHIVE ...
-                  [--libraries ARCHIVE ...]
+                  [--libraries ARCHIVE ...] [--imports-of PRX ...]
+
+--imports-of keeps too what those modules import from the same libraries, uncalled: the in-place
+boot plugin hands its own imports' descriptors to vitals' libssl and libhttp (vitals-xmb/src/
+xmb_in_place.c), whose imports the system's loader doesn't see.
 
 ARCHIVE is the YAML's archive_name (the output is lib<ARCHIVE>_stub.a); RENAMES is objcopy's
 --redefine-syms file, whose old names count as references too."""
@@ -104,6 +108,33 @@ def split_yaml(path):
     return header, entries
 
 
+def library_name(header):
+    """The YAML's library (the import's name, as a PRX lists it)"""
+    for line in header:
+        if line.startswith("library:"):
+            return line.split(":", 1)[1].strip().strip("'\"")
+    return None
+
+
+def entry_nid(lines):
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("nid:"):
+            return int(stripped.split(":", 1)[1].strip().strip("'\""), 16)
+    return None
+
+
+def prx_imports(paths):
+    """{(library, NID)} the modules import"""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from prx import Prx
+    wanted = set()
+    for path in paths:
+        for library, entries in Prx(path).imports():
+            wanted |= {(library, nid) for nid, _stub in entries}
+    return wanted
+
+
 def renames(path):
     """objcopy --redefine-syms' pairs: old name, new name"""
     pairs = {}
@@ -158,12 +189,14 @@ def main():
     parser.add_argument("--stub", action="append", required=True)
     parser.add_argument("--inputs", nargs="+", required=True)
     parser.add_argument("--libraries", nargs="*", default=[])
+    parser.add_argument("--imports-of", nargs="*", default=[])
     arguments = parser.parse_args()
 
     nm, objcopy, ar = (tool(arguments.toolchain_bin, name) for name in ("nm", "objcopy", "ar"))
     symbols = undefined_symbols(nm, arguments.inputs)
     if arguments.libraries:
         symbols = follow_libraries(nm, symbols, defined_symbols(nm, arguments.inputs), arguments.libraries)
+    wanted = prx_imports(arguments.imports_of)
     os.makedirs(arguments.out_dir, exist_ok=True)
     for spec in arguments.stub:
         parts = spec.split("=")
@@ -172,7 +205,9 @@ def main():
         archive_name, yaml = parts[0], parts[1]
         renamed = renames(parts[2] if len(parts) == 3 else None)
         header, entries = split_yaml(yaml)
-        kept = [entry for entry in entries if referenced(entry, symbols, renamed)]
+        library = library_name(header)
+        kept = [entry for entry in entries
+                if referenced(entry, symbols, renamed) or (library, entry_nid(entry[1])) in wanted]
         work = os.path.join(arguments.out_dir, archive_name)
         os.makedirs(work, exist_ok=True)
         archive = os.path.join(arguments.out_dir, f"lib{archive_name}_stub.a")

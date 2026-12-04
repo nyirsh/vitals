@@ -13,10 +13,8 @@ libssl:
 
 --header writes the boot plugin's tables (vitals-xmb/src/xmb_493.h), for SSL-C's 114 functions and
 libhttp's 201 (cellHttp and cellHttpUtil): each one's NID, descriptor, code address and first
-instruction, which the boot plugin checks and then writes over with a branch (some exports are a
-single instruction); and each library's island area, code of its own that nothing but its exports
-reaches, dead once they go elsewhere, where the branches land: its address and a checksum of what's
-there, which the boot plugin checks too."""
+instruction; and what the in-place write (vitals-xmb/src/xmb_in_place.c) checks and points
+elsewhere: the block, its callers and its descriptors."""
 
 import argparse
 import bisect
@@ -38,15 +36,6 @@ CELLHTTPUTIL_NIDS, CELLHTTPUTIL_ADDRESSES, CELLHTTPUTIL_COUNT = 0x640858, 0x6408
 SSL_BOUNDS = (0x587600, 0x5D1854)
 HTTP_BOUNDS = (0x559BDC, 0x587600)
 DFORM = {14, 15, 24, 25, *range(32, 56), 58, 62}
-# Each export's island, where its first instruction branches to (vitals-xmb/src/xmb.c): its
-# vitals descriptor into r11, then the bridge's address into r12 and a jump there
-ISLAND_WORDS = 6
-# The island area: SSL-C's largest function that nothing outside SSL-C calls or points at, and no
-# function at all calls directly (an entry of its own tables)
-ISLAND_AREA = 0x5B0478
-# libhttp's: the start of its longest stretch of internal functions, with no export in it (34 KB,
-# between cellHttp's last and cellHttpUtil's first), all of it dead once the exports go elsewhere
-HTTP_ISLAND_AREA = 0x57ACA0
 
 
 class Vsh:
@@ -138,69 +127,204 @@ def fnv1a(data):
     return value
 
 
-def library_rows(vsh, libraries, area, size, bounds, starts, calls, exports_must_be_outside):
-    """The table's rows for one patch: each function's library, NID, descriptor, code address and first
-    instruction, after checking the island area holds its islands, in reach of a branch"""
-    rows, exports = [], set()
+def library_rows(vsh, libraries):
+    """The table's rows for libraries: each function's library, NID, descriptor, code address and
+    first instruction"""
+    rows = []
     for index, (nids_at, addresses_at, count) in libraries:
         for i in range(count):
             nid = vsh.u32(nids_at + 4 * i)
             descriptor = vsh.u32(addresses_at + 4 * i)
             address = vsh.u32(descriptor)
-            exports.add(address)
-            if abs(area + size - address) >= 1 << 25 or abs(area - address) >= 1 << 25:
-                sys.exit(f"{address:#x} is out of a branch's reach of the islands at {area:#x}")
             rows.append(f"\t{{{index}u, 0x{nid:08X}u, 0x{descriptor:08X}u, 0x{address:08X}u, 0x{vsh.u32(address):08X}u}},")
-    if not bounds[0] <= area < area + size <= bounds[1] or area not in starts:
-        sys.exit(f"{area:#x} isn't a function of the library, with room for {size} bytes")
-    if any(area <= e < area + size for e in exports):
-        sys.exit(f"{area:#x}: an export is where the islands would go")
-    if exports_must_be_outside and any(target == area for _source, target in calls):
-        sys.exit(f"{area:#x} is called directly")
-    return rows, fnv1a(vsh.data[vsh.offset(area):vsh.offset(area) + size])
+    return rows
+
+
+def block_rows(vsh, starts, calls):
+    """The in-place block (vitals-xmb/tools/xmb_image.py): libhttp and SSL-C, one run of code, and the
+    one function of it the rest of the XMB calls directly rather than through an export (SSL-C's
+    binary search), which the image keeps a copy of"""
+    low, high = HTTP_BOUNDS[0], SSL_BOUNDS[1]
+    exports = set()
+    for nids_at, addresses_at, count in ((CELLSSL_NIDS, CELLSSL_ADDRESSES, CELLSSL_COUNT),
+                                         (CELLHTTP_NIDS, CELLHTTP_ADDRESSES, CELLHTTP_COUNT),
+                                         (CELLHTTPUTIL_NIDS, CELLHTTPUTIL_ADDRESSES, CELLHTTPUTIL_COUNT)):
+        exports |= {vsh.u32(vsh.u32(addresses_at + 4 * i)) for i in range(count)}
+    if not all(low <= e < high for e in exports):
+        sys.exit("an export is outside the block")
+    kept = sorted({target for source, target in calls
+                   if low <= target < high and not low <= source < high and target not in exports})
+    if len(kept) != 1:
+        sys.exit(f"expected one block function called from outside, found {[hex(k) for k in kept]}")
+    keep = kept[0]
+    keep_size = starts[bisect.bisect_right(starts, keep)] - keep
+    return low, high, fnv1a(vsh.data[vsh.offset(low):vsh.offset(high)]), keep, keep_size
+
+
+def executable(vsh):
+    """The code's own ranges, from the section headers: the text segment holds read-only data after
+    it (from 0x637C08 on 4.93), where a word can read as a call that isn't one"""
+    data = vsh.data
+    shoff = struct.unpack_from(">Q", data, 0x28)[0]
+    ranges = []
+    for i in range(struct.unpack_from(">H", data, 0x3C)[0]):
+        _name, _kind, flags, address, _offset, size, *_rest = struct.unpack_from(">IIQQQQIIQQ", data, shoff + 64 * i)
+        if flags & 4 and size:  # SHF_EXECINSTR
+            ranges.append((address, address + size))
+    if not ranges:
+        sys.exit("vsh.elf has no section headers to tell its code from its data")
+    return ranges
+
+
+def caller_rows(vsh, calls):
+    """What the in-place loader points elsewhere once vitals' code is in the block: every call from
+    outside the block into an export (to its island) or into the keep (to the image's copy of it),
+    with the instruction there; and every function descriptor of an export in the XMB's data (to
+    vitals' descriptor's code and TOC), the export tables' own and any other. Exports are numbered
+    as k_xmb_ssl, then k_xmb_http list them"""
+    low, high = HTTP_BOUNDS[0], SSL_BOUNDS[1]
+    ranges = executable(vsh)
+    code = lambda a: any(start <= a < end for start, end in ranges)  # noqa: E731
+    index = {}
+    for nids_at, addresses_at, count in ((CELLSSL_NIDS, CELLSSL_ADDRESSES, CELLSSL_COUNT),
+                                         (CELLHTTP_NIDS, CELLHTTP_ADDRESSES, CELLHTTP_COUNT),
+                                         (CELLHTTPUTIL_NIDS, CELLHTTPUTIL_ADDRESSES, CELLHTTPUTIL_COUNT)):
+        for i in range(count):
+            index.setdefault(vsh.u32(vsh.u32(addresses_at + 4 * i)), len(index))
+    _low, _high, _sum, keep, _keep_size = block_rows(vsh, *vsh_functions(vsh))
+    export_calls, keep_calls = [], []
+    for source, target in calls:
+        if low <= source < high or not code(source):
+            continue
+        if target in index:
+            export_calls.append((source, vsh.u32(source), index[target]))
+        elif target == keep:
+            keep_calls.append((source, vsh.u32(source)))
+    descriptors, keep_descriptors = [], []
+    for data_offset, vaddr, size in vsh.segments[1:]:
+        for o in range(0, size - 7, 4):
+            address, toc = struct.unpack_from(">II", vsh.data, data_offset + o)
+            if toc == vsh.toc and address in index:
+                descriptors.append((vaddr + o, index[address]))
+            elif toc == vsh.toc and address == keep:
+                keep_descriptors.append(vaddr + o)
+    # Every function of the block another library of the XMB's exports (its stdc exports the keep,
+    # bsearch, to the plugins it loads) must be one of these: the plugins call it through its descriptor
+    others = [(name, nid, hex(code)) for name, nid, descriptor, code in export_rows(vsh)
+              if low <= code < high and code not in index and descriptor not in keep_descriptors]
+    if others:
+        sys.exit(f"the XMB exports functions of the block nothing here points elsewhere: {others}")
+    return sorted(export_calls), sorted(keep_calls), sorted(descriptors), sorted(keep_descriptors)
+
+
+def export_rows(vsh):
+    """Every function the XMB exports to the modules it loads, from its export tables (.lib.ent,
+    0x1C bytes each): (library, NID, descriptor, code)"""
+    text_offset, text_start, text_size = vsh.segments[0]
+    data = vsh.data
+    rows = []
+    for o in range(0, text_size - 0x1C, 4):
+        at = text_offset + o
+        if data[at] != 0x1C or data[at + 1] != 0:
+            continue
+        functions, variables = struct.unpack_from(">HH", data, at + 6)
+        name, nids, addresses = struct.unpack_from(">III", data, at + 0x10)
+        inside = lambda a: text_start <= a < text_start + text_size  # noqa: E731
+        if not 0 < functions + variables < 2000 or not inside(nids) or not inside(addresses):
+            continue
+        label = data[vsh.offset(name):data.index(b"\0", vsh.offset(name))].decode(errors="replace") if name else ""
+        for i in range(functions):
+            descriptor = vsh.u32(addresses + 4 * i)
+            try:
+                code = vsh.u32(descriptor)
+            except Exception:  # noqa: BLE001 - not a descriptor in the file
+                continue
+            rows.append((label, vsh.u32(nids + 4 * i), descriptor, code))
+    return rows
 
 
 def write_header(vsh, starts, calls, path):
-    ssl_size = 4 * ISLAND_WORDS * CELLSSL_COUNT
+    block_low, block_high, block_sum, keep, keep_size = block_rows(vsh, starts, calls)
+    export_calls, keep_calls, descriptors, keep_descriptors = caller_rows(vsh, calls)
     http_count = CELLHTTP_COUNT + CELLHTTPUTIL_COUNT
-    http_size = 4 * ISLAND_WORDS * http_count
-    ssl_rows, ssl_sum = library_rows(vsh, [(0, (CELLSSL_NIDS, CELLSSL_ADDRESSES, CELLSSL_COUNT))], ISLAND_AREA, ssl_size,
-                                     SSL_BOUNDS, starts, calls, True)
-    http_rows, http_sum = library_rows(vsh, [(1, (CELLHTTP_NIDS, CELLHTTP_ADDRESSES, CELLHTTP_COUNT)),
-                                             (2, (CELLHTTPUTIL_NIDS, CELLHTTPUTIL_ADDRESSES, CELLHTTPUTIL_COUNT))],
-                                       HTTP_ISLAND_AREA, http_size, HTTP_BOUNDS, starts, calls, False)
+    ssl_rows = library_rows(vsh, [(0, (CELLSSL_NIDS, CELLSSL_ADDRESSES, CELLSSL_COUNT))])
+    http_rows = library_rows(vsh, [(1, (CELLHTTP_NIDS, CELLHTTP_ADDRESSES, CELLHTTP_COUNT)),
+                                   (2, (CELLHTTPUTIL_NIDS, CELLHTTPUTIL_ADDRESSES, CELLHTTPUTIL_COUNT))])
     with open(path, "w", encoding="utf-8") as file:
         file.write(f"""/* Generated by vitals-xmb/tools/vsh_ssl.py --header from 4.93's vsh.elf; do not edit.
  * The XMB's own SSL-C and libhttp exports, in its export tables' order: each one's library (0
  * cellSsl, 1 cellHttp, 2 cellHttpUtil), NID, its descriptor and code in the XMB, and its first
- * instruction, which the boot plugin checks before writing a branch over it; and each library's
- * island area, where the branches go (code of the library that nothing reaches but its own exports),
- * with the FNV-1a checksum of what's there */
-
-#define XMB_ISLAND_WORDS {ISLAND_WORDS}u
+ * instruction */
 
 typedef struct XmbFunction {{
 \tuint32_t library, nid, descriptor, code, first;
 }} XmbFunction;
 
 #define XMB_SSL_COUNT {CELLSSL_COUNT}u
-#define XMB_SSL_ISLAND_AREA 0x{ISLAND_AREA:08X}u
-#define XMB_SSL_ISLAND_AREA_SIZE {ssl_size}u
-#define XMB_SSL_ISLAND_AREA_FNV1A 0x{ssl_sum:08X}u
 
 static const XmbFunction k_xmb_ssl[XMB_SSL_COUNT] = {{
 """ + "\n".join(ssl_rows) + f"""
 }};
 
 #define XMB_HTTP_COUNT {http_count}u
-#define XMB_HTTP_ISLAND_AREA 0x{HTTP_ISLAND_AREA:08X}u
-#define XMB_HTTP_ISLAND_AREA_SIZE {http_size}u
-#define XMB_HTTP_ISLAND_AREA_FNV1A 0x{http_sum:08X}u
 
 static const XmbFunction k_xmb_http[XMB_HTTP_COUNT] = {{
-""" + "\n".join(http_rows) + "\n};\n")
-    print(f"{path}: SSL-C {CELLSSL_COUNT} functions, islands at {ISLAND_AREA:#x} ({ssl_size} bytes); "
-          f"libhttp {http_count}, islands at {HTTP_ISLAND_AREA:#x} ({http_size} bytes)")
+""" + "\n".join(http_rows) + f"""
+}};
+
+/* The in-place block: libhttp and SSL-C, one run of code the image (vitals-xmb/tools/xmb_image.py)
+ * goes over once nothing calls it, with the FNV-1a checksum of what's there; and the one function of
+ * it the rest of the XMB calls directly, which the image keeps a copy of */
+#define XMB_BLOCK_START 0x{block_low:08X}u
+#define XMB_BLOCK_END 0x{block_high:08X}u
+#define XMB_BLOCK_FNV1A 0x{block_sum:08X}u
+#define XMB_KEEP 0x{keep:08X}u
+#define XMB_KEEP_SIZE {keep_size}u
+
+/* What the in-place loader points elsewhere once vitals' code is in the block. Exports are numbered
+ * as k_xmb_ssl, then k_xmb_http list them (0 to XMB_SSL_COUNT + XMB_HTTP_COUNT - 1).
+ * Each call from outside the block into an export, with the instruction there (a bl), which goes to
+ * that export's island; each call into the keep, which goes to the image's copy of it. Unused but by
+ * the in-place loader, hence __attribute__((unused)) */
+typedef struct XmbCall {{
+\tuint32_t site, instruction, export;
+}} XmbCall;
+
+#define XMB_CALL_COUNT {len(export_calls)}u
+
+static const XmbCall k_xmb_calls[XMB_CALL_COUNT] __attribute__((unused)) = {{
+""" + "\n".join(f"\t{{0x{site:08X}u, 0x{word:08X}u, {export}u}}," for site, word, export in export_calls) + f"""
+}};
+
+#define XMB_KEEP_CALL_COUNT {len(keep_calls)}u
+
+static const XmbCall k_xmb_keep_calls[XMB_KEEP_CALL_COUNT] __attribute__((unused)) = {{
+""" + "\n".join(f"\t{{0x{site:08X}u, 0x{word:08X}u, 0u}}," for site, word in keep_calls) + f"""
+}};
+
+/* Each function descriptor of an export in the XMB's data (the export tables' and any other), which
+ * gets vitals' descriptor's code and TOC */
+typedef struct XmbDescriptor {{
+\tuint32_t address, export;
+}} XmbDescriptor;
+
+#define XMB_DESCRIPTOR_COUNT {len(descriptors)}u
+
+static const XmbDescriptor k_xmb_descriptors[XMB_DESCRIPTOR_COUNT] __attribute__((unused)) = {{
+""" + "\n".join(f"\t{{0x{address:08X}u, {export}u}}," for address, export in descriptors) + f"""
+}};
+
+/* Each function descriptor of the keep in the XMB's data: the XMB exports it to the modules it loads
+ * (stdc's bsearch), which call it through this; its code word goes to the image's copy of it */
+#define XMB_KEEP_DESCRIPTOR_COUNT {len(keep_descriptors)}u
+
+static const uint32_t k_xmb_keep_descriptors[XMB_KEEP_DESCRIPTOR_COUNT] __attribute__((unused)) = {{
+""" + "\n".join(f"\t0x{address:08X}u," for address in keep_descriptors) + """
+};
+""")
+    print(f"{path}: SSL-C {CELLSSL_COUNT} functions, libhttp {http_count}; in place: "
+          f"{len(export_calls)} calls, {len(keep_calls)} to the keep, {len(descriptors)} descriptors, "
+          f"{len(keep_descriptors)} of the keep")
 
 
 def main():

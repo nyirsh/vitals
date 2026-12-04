@@ -31,10 +31,9 @@
 /* system/ */
 #define VITALS_LIBSSL VITALS_SYSTEM_DIRECTORY "/libssl.sprx"
 #define VITALS_LIBHTTP VITALS_SYSTEM_DIRECTORY "/libhttp.sprx"
-/* The XMB's own copies, when there: the boot plugin loads these into the XMB instead, so the XMB and
- * games never load one file (vitals-xmb/src/xmb.c) */
-#define VITALS_LIBSSL_XMB VITALS_SYSTEM_DIRECTORY "/libssl-xmb.sprx"
-#define VITALS_LIBHTTP_XMB VITALS_SYSTEM_DIRECTORY "/libhttp-xmb.sprx"
+/* Both as one image for the XMB's own code, written over its libhttp and SSL-C by a boot plugin built
+ * with VITALS_XMB (vitals-xmb/tools/xmb_image.py, vitals-xmb/src/xmb_in_place.c) */
+#define VITALS_XMB_IMAGE VITALS_SYSTEM_DIRECTORY "/xmb_image.bin"
 #define VITALS_DNS_PLUGIN VITALS_SYSTEM_DIRECTORY "/vitals_dns.bin"
 /* Mozilla's certificates that Sony's lack, which the app writes and its certificate update rewrites
  * (shared/include/vitals/store_certs.h) */
@@ -63,6 +62,10 @@
 #define VITALS_XMB_TLS_OFF VITALS_FLAGS_DIRECTORY "/xmb-tls.off"
 /* The XMB's own HTTP stays Sony's (its TLS can still be vitals') */
 #define VITALS_XMB_HTTP_OFF VITALS_FLAGS_DIRECTORY "/xmb-http.off"
+/* Written by the in-place XMB build (vitals-xmb/src/xmb_in_place.c) just before it writes over the
+ * XMB's code, deleted once the XMB's menu is up: found at a start, the last write never got the XMB
+ * to its menu, and it becomes xmb-tls.off */
+#define VITALS_XMB_IN_PLACE_PENDING VITALS_FLAGS_DIRECTORY "/xmb-in-place.pending"
 /* The single XMB switch of earlier builds: the app's install and tools/ps3_comms.py rename it
  * xmb-tls.off */
 #define VITALS_XMB_OLD_OFF VITALS_FLAGS_DIRECTORY "/xmb.off"
@@ -70,6 +73,10 @@
 /* logs/ */
 #define VITALS_LOG_FILE VITALS_LOGS_DIRECTORY "/vitals.log"
 #define VITALS_APP_LOG VITALS_LOGS_DIRECTORY "/vitals-app.log"
+
+/* The system's own marker while it runs: written a few seconds into each boot, deleted at a proper
+ * shutdown (vitals-boot/src/boot.c reads it; vitals-xmb/src/xmb_in_place.c writes it early) */
+#define VITALS_SYSTEM_TURNOFF "/dev_hdd0/tmp/turnoff"
 
 /* The boot plugin, where Cobra's boot_plugins.txt lists it */
 #define VITALS_PLUGIN "/dev_hdd0/plugins/vitals_boot.sprx"
