@@ -90,7 +90,9 @@ add_executable(vitals-app
     ../../shared/src/host_map.c
     ../../shared/src/redirect_list.c
 )
-target_compile_options(vitals-app PRIVATE -Wall -Wextra -Werror -O2 -std=gnu11)
+# No unwind tables, in the app or curl: C never reads them
+target_compile_options(vitals-app PRIVATE -Wall -Wextra -Werror -O2 -std=gnu11 -fno-asynchronous-unwind-tables -fno-unwind-tables)
+target_compile_options(libcurl_static PRIVATE -fno-asynchronous-unwind-tables -fno-unwind-tables)
 # With the app and the redirect list code shared with the PS3's (../../shared); this folder first, for
 # the Vita's own vitals_paths.h and check_result.h, which the shared headers include
 target_include_directories(vitals-app PRIVATE . ../common/include ../vitals-http/include ../../shared/include ../../shared/app

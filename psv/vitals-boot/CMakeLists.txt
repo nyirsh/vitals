@@ -6,7 +6,8 @@ set(CMAKE_CXX_COMPILER "arm-vita-eabi-g++")
 
 project(HENkaku)
 
-set(CMAKE_C_FLAGS "-Wl,-q -Wall -Wextra -Werror -O3 -std=gnu11 -mgeneral-regs-only")
+# No unwind tables: C never reads them
+set(CMAKE_C_FLAGS "-Wl,-q -Wall -Wextra -Werror -O3 -std=gnu11 -mgeneral-regs-only -fno-asynchronous-unwind-tables -fno-unwind-tables")
 set(CMAKE_CXX_FLAGS "${CMAKE_C_FLAGS} -std=c++11 -fno-rtti -fno-exceptions")
 
 # With vitals' common headers (../common), its DNS rules (../vitals-dns, built into this plugin), and
@@ -62,7 +63,8 @@ target_link_libraries(vitals.elf
 )
 
 set_target_properties(vitals.elf
-	PROPERTIES LINK_FLAGS "-nostdlib"
+	# No unwind tables, from prebuilt libraries either (../common/no_unwind.ld)
+	PROPERTIES LINK_FLAGS "-nostdlib -Wl,-T,${CMAKE_CURRENT_SOURCE_DIR}/../common/no_unwind.ld"
 	COMPILE_FLAGS "-D__VITA_KERNEL__"
 )
 

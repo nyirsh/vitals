@@ -44,14 +44,18 @@ target_compile_definitions(vitals_libssl PRIVATE
     VITALS_LOG_NAME="vitals-ssl"
 )
 target_compile_options(vitals_libssl PRIVATE -std=gnu11 -Wall -Wextra -Werror -Wshadow
-    -Wstrict-prototypes -ffunction-sections -fdata-sections -Os)
+    -Wstrict-prototypes -ffunction-sections -fdata-sections -Os
+    # No unwind tables: C never reads them
+    -fno-asynchronous-unwind-tables -fno-unwind-tables)
 set_source_files_properties(${VITALS_COMMON_DIR}/runtime/user_runtime.c PROPERTIES COMPILE_OPTIONS "-fno-builtin")
 
 # No C library, as vitals-http: the runtime's wrappers stand in for the calls this module and Mbed
 # TLS make, and every allocation comes from the pool sceSslInit makes
 target_link_options(vitals_libssl PRIVATE -nostdlib -Wl,--gc-sections
     -Wl,--undefined=module_start -Wl,--undefined=module_stop
-    -Wl,-T,${CMAKE_CURRENT_SOURCE_DIR}/sce_gap.ld -Wl,--undefined=module_sdk_version)
+    -Wl,-T,${CMAKE_CURRENT_SOURCE_DIR}/sce_gap.ld -Wl,--undefined=module_sdk_version
+    # No unwind tables, from prebuilt libraries either (../common/no_unwind.ld)
+    -Wl,-T,${CMAKE_CURRENT_SOURCE_DIR}/../common/no_unwind.ld)
 foreach(function malloc calloc realloc free memchr memcmp memcpy memmove memset strchr strcmp strlen
         strstr printf puts snprintf vsnprintf)
     target_link_options(vitals_libssl PRIVATE "-Wl,--wrap=${function}")

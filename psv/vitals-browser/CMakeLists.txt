@@ -50,9 +50,13 @@ target_compile_features(vitals PRIVATE c_std_11)
 target_compile_definitions(vitals PRIVATE VITALS_DEBUG=${VITALS_DEBUG}
     VITALS_LOG_NAME="vitals-browser")
 target_compile_options(vitals PRIVATE -std=gnu11 -Wall -Wextra -Werror -Wshadow
-    -Wstrict-prototypes -ffunction-sections -fdata-sections -O2)
+    -Wstrict-prototypes -ffunction-sections -fdata-sections -O2
+    # No unwind tables: C never reads them
+    -fno-asynchronous-unwind-tables -fno-unwind-tables)
 target_link_options(vitals PRIVATE -nostdlib -Wl,--gc-sections
-    -Wl,--undefined=module_start -Wl,--undefined=module_stop -Wl,--undefined=vitals_browser_module_data)
+    -Wl,--undefined=module_start -Wl,--undefined=module_stop -Wl,--undefined=vitals_browser_module_data
+    # No unwind tables, from prebuilt libraries either (../common/no_unwind.ld)
+    -Wl,-T,${CMAKE_CURRENT_SOURCE_DIR}/../common/no_unwind.ld)
 target_link_libraries(vitals PRIVATE vitals_core ${VITALS_SSL_STUB} ${VITALS_KERNEL_STUB} gcc
     SceLibc_stub SceNet_stub SceRtc_stub SceLibKernel_stub SceIofilemgr_stub
     SceKernelModulemgr_stub SceKernelThreadMgr_stub SceSysmem_stub taihen_stub)

@@ -56,7 +56,8 @@ endif()
 # With the redirect list's parser, for the boot notification's count (../../shared/src/host_map.c)
 add_executable(vitals_boot ${VITALS_BOOT_SOURCES})
 target_include_directories(vitals_boot PRIVATE ../common ../../shared/include ../vitals-xmb/src)
-target_compile_options(vitals_boot PRIVATE -Os -Wall -Wextra -Werror)
+target_compile_options(vitals_boot PRIVATE -Os -Wall -Wextra -Werror
+	-fno-asynchronous-unwind-tables -fno-unwind-tables)
 target_compile_definitions(vitals_boot PRIVATE ${VITALS_BOOT_DEFINITIONS})
 
 vitals_add_prx(vitals_boot
@@ -69,7 +70,8 @@ vitals_add_prx(vitals_boot
 add_executable(vitals_boot_stay ${VITALS_BOOT_SOURCES})
 target_include_directories(vitals_boot_stay PRIVATE ../common ../../shared/include ../vitals-xmb/src)
 target_compile_definitions(vitals_boot_stay PRIVATE VITALS_BOOT_STAY ${VITALS_BOOT_DEFINITIONS})
-target_compile_options(vitals_boot_stay PRIVATE -Os -Wall -Wextra -Werror)
+target_compile_options(vitals_boot_stay PRIVATE -Os -Wall -Wextra -Werror
+	-fno-asynchronous-unwind-tables -fno-unwind-tables)
 vitals_add_prx(vitals_boot_stay
     NAME vitals_boot
     VERSION 1.0

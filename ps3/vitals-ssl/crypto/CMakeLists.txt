@@ -53,18 +53,21 @@ FetchContent_Declare(vitals_mbedtls
         -DPATCH_MARKER=mbedtls_ssl_vitals_resumed
         -P ${VITALS_SHARED_MBEDTLS}/apply_patch.cmake
 )
+# No unwind tables: they're for C++ exceptions and debuggers, and C code never reads them; a
+# module without them is smaller (libssl: 65 KB less code with its own)
+set(VITALS_NO_UNWIND -fno-asynchronous-unwind-tables -fno-unwind-tables)
 FetchContent_MakeAvailable(vitals_mbedtls)
 # liblv2 has no inet_pton; Mbed TLS has its own parser
 target_compile_definitions(mbedx509 PRIVATE MBEDTLS_TEST_SW_INET_PTON)
 foreach(target mbedtls mbedx509 tfpsacrypto)
     target_include_directories(${target} PUBLIC "${CMAKE_CURRENT_LIST_DIR}")
-    target_compile_options(${target} PRIVATE -ffunction-sections -fdata-sections -Os)
+    target_compile_options(${target} PRIVATE -ffunction-sections -fdata-sections -Os ${VITALS_NO_UNWIND})
 endforeach()
 # The cryptography itself (big numbers, RSA, elliptic curves, ciphers, hashes) and its helpers are
 # TF-PSA-Crypto's own targets, which the loop above doesn't reach: with no build type they had no
 # optimization at all, where the Vita's Release build gives them -O2, as here
 foreach(target builtin everest extras p256-m platform pqcp utilities)
     if(TARGET ${target})
-        target_compile_options(${target} PRIVATE -O2)
+        target_compile_options(${target} PRIVATE -O2 ${VITALS_NO_UNWIND})
     endif()
 endforeach()

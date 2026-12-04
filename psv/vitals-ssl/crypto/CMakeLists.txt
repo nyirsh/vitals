@@ -55,7 +55,15 @@ FetchContent_Declare(vitals_mbedtls
 FetchContent_MakeAvailable(vitals_mbedtls)
 # The Vita headers declare inet_pton without a linked implementation; Mbed TLS has its own parser
 target_compile_definitions(mbedx509 PRIVATE MBEDTLS_TEST_SW_INET_PTON)
+# No unwind tables: they're for C++ exceptions and debuggers, and C code never reads them
+set(VITALS_NO_UNWIND -fno-asynchronous-unwind-tables -fno-unwind-tables)
 foreach(target mbedtls mbedx509 tfpsacrypto)
     target_include_directories(${target} PUBLIC "${CMAKE_CURRENT_LIST_DIR}")
-    target_compile_options(${target} PRIVATE -ffunction-sections -fdata-sections -Os)
+    target_compile_options(${target} PRIVATE -ffunction-sections -fdata-sections -Os ${VITALS_NO_UNWIND})
+endforeach()
+# TF-PSA-Crypto's own targets, which the loop above doesn't reach
+foreach(target builtin everest extras p256-m platform pqcp utilities)
+    if(TARGET ${target})
+        target_compile_options(${target} PRIVATE ${VITALS_NO_UNWIND})
+    endif()
 endforeach()

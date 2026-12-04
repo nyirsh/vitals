@@ -56,7 +56,8 @@ target_compile_definitions(libhttp PRIVATE VITALS_DEBUG=${VITALS_DEBUG} VH_DEFAU
 # The release (../../VERSION) in the module's marker (common/vitals_marker.h)
 include(${CMAKE_CURRENT_SOURCE_DIR}/../../version.cmake)
 target_compile_definitions(libhttp PRIVATE VITALS_VERSION="${VITALS_VERSION}")
-target_compile_options(libhttp PRIVATE -Os -Wall -Wextra -Werror -ffunction-sections -fdata-sections)
+target_compile_options(libhttp PRIVATE -Os -Wall -Wextra -Werror -ffunction-sections -fdata-sections
+	-fno-asynchronous-unwind-tables -fno-unwind-tables)
 target_link_options(libhttp PRIVATE -nodefaultlibs -Wl,--gc-sections
 	"-Wl,-Map=${CMAKE_CURRENT_BINARY_DIR}/libhttp.map")
 target_link_libraries(libhttp PRIVATE vitals_cellssl_stub "${PS3DK}/ppu/lib/liblv2_stub.a" "${PS3DK}/ppu/lib/libnet_stub.a"

@@ -112,9 +112,6 @@ SECTIONS
 	PROVIDE (_etext = .);
 	PROVIDE (etext = .);
 
-	.eh_frame_hdr : { *(.eh_frame_hdr) }
-	.eh_frame       : ONLY_IF_RO { KEEP (*(.eh_frame)) }
-	.gcc_except_table   : ONLY_IF_RO { *(.gcc_except_table .gcc_except_table.*) }
 
 	/* --- import metadata (nidgen stub archives, unchanged) --------------- */
 	.rodata.sceResident : { KEEP (*(.rodata.sceResident)) }
@@ -158,8 +155,6 @@ SECTIONS
 	. = ALIGN(16);
 	.ppu_data           : { *(.ppu_data .ppu_data.*) }
 
-	.eh_frame       : ONLY_IF_RW { KEEP (*(.eh_frame)) }
-	.gcc_except_table   : ONLY_IF_RW { *(.gcc_except_table .gcc_except_table.*) }
 
 	. = ALIGN(8);
 	.preinit_array     : {
@@ -280,5 +275,9 @@ SECTIONS
 	.debug_pubtypes 0 : { *(.debug_pubtypes) }
 	.debug_ranges   0 : { *(.debug_ranges) }
 	.gnu.attributes 0 : { KEEP (*(.gnu.attributes)) }
-	/DISCARD/ : { *(.note.GNU-stack) *(.gnu_debuglink) }
+	/* No unwind tables or C++ exception tables: vitals' modules are C and never unwind a stack. The
+	 * compiler is told not to write them (-fno-unwind-tables); this drops the ones that come with the
+	 * SDK's prebuilt libraries, such as libgcc's 64-bit division */
+	/DISCARD/ : { *(.note.GNU-stack) *(.gnu_debuglink) *(.eh_frame) *(.eh_frame_hdr)
+		*(.gcc_except_table .gcc_except_table.*) }
 }

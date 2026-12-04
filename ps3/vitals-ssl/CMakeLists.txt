@@ -48,7 +48,9 @@ target_include_directories(libssl PRIVATE src src/platform ../common ../../share
 # The release (../../VERSION) in the module's marker (common/vitals_marker.h)
 include(${CMAKE_CURRENT_SOURCE_DIR}/../../version.cmake)
 target_compile_definitions(libssl PRIVATE VITALS_VERSION="${VITALS_VERSION}")
-target_compile_options(libssl PRIVATE -Os -Wall -Wextra -Werror -ffunction-sections -fdata-sections)
+# No unwind tables (C++ exceptions' and debuggers'; C never reads them): 65 KB less code
+target_compile_options(libssl PRIVATE -Os -Wall -Wextra -Werror -ffunction-sections -fdata-sections
+	-fno-asynchronous-unwind-tables -fno-unwind-tables)
 # No libc of its own: what Mbed TLS needs from one is liblv2's (src/platform/libc.c), as Sony's
 # libssl, so anything else it reaches for fails the link
 target_link_options(libssl PRIVATE -nodefaultlibs -Wl,--gc-sections

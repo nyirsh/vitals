@@ -22,7 +22,7 @@ add_subdirectory(../vitals-ssl/crypto "${CMAKE_CURRENT_BINARY_DIR}/mbedtls")
 add_subdirectory(../../shared/curl "${CMAKE_CURRENT_BINARY_DIR}/curl")
 # The PS3's builds have no build type, so curl would have no optimization at all (the Vita's Release
 # build gives it -O3)
-target_compile_options(libcurl_static PRIVATE -O2)
+target_compile_options(libcurl_static PRIVATE -O2 -fno-asynchronous-unwind-tables -fno-unwind-tables)
 
 add_executable(vitals-app
 	# The app itself, the same on the Vita (../../shared/app)
@@ -74,7 +74,8 @@ set_source_files_properties(src/install.c ../vitals-ssl/src/ca_saved.c PROPERTIE
 	"${CMAKE_CURRENT_SOURCE_DIR}/../vitals-ssl/src")
 target_compile_features(vitals-app PRIVATE c_std_11)
 # Optimised: the PPU is in order, and the screens are drawn and scaled to 1080p in software
-target_compile_options(vitals-app PRIVATE -O2 -Wall -Wextra -Werror)
+# No unwind tables: C never reads them
+target_compile_options(vitals-app PRIVATE -O2 -Wall -Wextra -Werror -fno-asynchronous-unwind-tables -fno-unwind-tables)
 target_compile_definitions(vitals-app PRIVATE VITALS_VERSION="${VITALS_VERSION}" VITALS_TITLE_ID="${VITALS_TITLE_ID}"
 	VITALS_LOG_NAME="vitals-app" VITALS_LOG_APP)
 target_link_libraries(vitals-app PRIVATE

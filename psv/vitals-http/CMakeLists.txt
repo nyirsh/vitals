@@ -69,13 +69,17 @@ target_compile_definitions(vitals_libhttp PRIVATE
     VH_DEFAULT_SUFFIX="${VITALS_HTTP_USER_AGENT}"
 )
 target_compile_options(vitals_libhttp PRIVATE -std=gnu11 -Wall -Wextra -Werror -Wshadow
-    -Wstrict-prototypes -ffunction-sections -fdata-sections -Os)
+    -Wstrict-prototypes -ffunction-sections -fdata-sections -Os
+    # No unwind tables: C never reads them
+    -fno-asynchronous-unwind-tables -fno-unwind-tables)
 set_source_files_properties(${VITALS_COMMON_DIR}/runtime/user_runtime.c PROPERTIES COMPILE_OPTIONS "-fno-builtin")
 
 # No C library: the runtime's wrappers stand in for the calls this module and its libraries make
 target_link_options(vitals_libhttp PRIVATE -nostdlib -Wl,--gc-sections
     -Wl,--undefined=module_start -Wl,--undefined=module_stop
-    -Wl,-T,${CMAKE_CURRENT_SOURCE_DIR}/sce_gap.ld -Wl,--undefined=module_sdk_version)
+    -Wl,-T,${CMAKE_CURRENT_SOURCE_DIR}/sce_gap.ld -Wl,--undefined=module_sdk_version
+    # No unwind tables, from prebuilt libraries either (../common/no_unwind.ld)
+    -Wl,-T,${CMAKE_CURRENT_SOURCE_DIR}/../common/no_unwind.ld)
 foreach(function malloc calloc realloc free memchr memcmp memcpy memmove memset strchr strcmp strlen
         strstr printf puts snprintf vsnprintf)
     target_link_options(vitals_libhttp PRIVATE "-Wl,--wrap=${function}")
