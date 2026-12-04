@@ -3,6 +3,7 @@ and the root Makefile's options reach it."""
 from pathlib import Path
 import shutil
 import subprocess
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -25,9 +26,19 @@ class BrowserMakefileTests(unittest.TestCase):
 
     def test_root_options_reach_the_providers(self):
         # The root Makefile runs the component's inside the Docker image, with the option on its command line
-        output = dry_run(ROOT, "vitals-browser", "DEBUG=2")
+        output = dry_run(ROOT, "vitals-browser", "DEBUG=2", "NATIVE=0")
         self.assertIn("docker run", output)
         self.assertIn("make -C vitals-browser DEBUG=2", output)
+
+    def test_root_options_reach_the_providers_natively(self):
+        # With NATIVE=1 (the default when VITASDK names an SDK) it runs here, with the same options
+        # A stand-in SDK: the Makefile only checks its compiler is there
+        with tempfile.TemporaryDirectory() as sdk:
+            (Path(sdk) / "bin").mkdir()
+            (Path(sdk) / "bin" / "arm-vita-eabi-gcc").touch()
+            output = dry_run(ROOT, "vitals-browser", "DEBUG=2", "NATIVE=1", f"VITASDK={sdk}")
+        self.assertNotIn("docker run", output)
+        self.assertIn("sh -c 'make -C vitals-browser DEBUG=2", output)
 
     def test_each_debug_level_builds_apart(self):
         # The app carries every level, so they must not overwrite each other

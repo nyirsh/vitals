@@ -200,17 +200,17 @@ Seriously tho, devnoname120 is a legend and you'll find out that, out of respect
 
 ## Building
 
-The first build downloads the pinned `Mbed TLS` and `curl` releases, so it needs internet access. Everything is built in VitaSDK's Docker image, `vitasdk/vitasdk:latest`, as the PS3's builds are in theirs, so all you need is Docker:
+The first build downloads the pinned `Mbed TLS` and `curl` releases, so it needs internet access. With [VitaSDK](https://vitasdk.org) installed and `VITASDK` set, everything is built with it, natively. Without it, everything is built in VitaSDK's Docker image, `vitasdk/vitasdk:latest`, as the PS3's builds are in theirs, so all you need is Docker:
 
 ```sh
 make
 ```
 
-This produces `build/vitals-app/vitals-app.vpk`. Everything is built under `build/`. Docker pulls the image the first time, `make pull` gets a newer one, and `make IMAGE=...` builds with another tag.
+This produces `build/vitals-app/vitals-app.vpk`. Everything is built under `build/`. `make NATIVE=0` builds in the image even with VitaSDK installed, as CI and releases do, since a local SDK's libraries can be older or newer than the image's. On a Mac the native build is several times faster, as the image's tools are x86-64 and run under Rosetta. A `build/` folder serves one of the two, since CMake's caches keep their side's tools: building with the other stops and says so, and deleting `build/` (or `make BUILD_DIR=...`) switches. Docker pulls the image the first time, `make pull` gets a newer one, and `make IMAGE=...` builds with another tag. Builds use every core; `JOBS=N` limits them.
 
 The app's own TLS, for its downloads and its certificate checks, is the Mbed TLS vitals-ssl builds, as on the PS3; its curl is built with it (`../shared/curl`).
 
-Each component folder has its own Makefile, which runs inside the image; `make plugin`, `ssl`, `http`, `browser` or `app` (with `DEBUG=N`) build one with what it links, by the same names as the PS3's; the root Makefile only calls them. `vitals-app/` builds `vitals-boot/`, `vitals-ssl/`, `vitals-http/` and `vitals-browser/` first, because the vpk bundles them. `vitals-dns/` is built as part of `vitals-boot/`, and `common/` as part of each module that uses it.
+Each component folder has its own Makefile, which runs with VitaSDK or inside the image; `make plugin`, `ssl`, `http`, `browser` or `app` (with `DEBUG=N`) build one with what it links, by the same names as the PS3's; the root Makefile only calls them. `vitals-app/` builds `vitals-boot/`, `vitals-ssl/`, `vitals-http/` and `vitals-browser/` first, because the vpk bundles them. `vitals-dns/` is built as part of `vitals-boot/`, and `common/` as part of each module that uses it.
 
 Available build options:
 

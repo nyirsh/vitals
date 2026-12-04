@@ -1,6 +1,8 @@
 # Builds the browser's TLS provider, vitals.suprx (apps and games use vitals-http, ../vitals-http)
 # Everything is built in build/ at the repository root
 BUILD_DIR := $(abspath ../build)
+# Every core (CMake's Makefiles build one file at a time without it): nproc on Linux, sysctl on macOS
+JOBS ?= $(shell nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)
 VITA_TOOLCHAIN = $(VITASDK)/share/vita.toolchain.cmake
 
 # Debug output on the Vita's debug console: 0 none, 1 summaries and failures, 2 everything
@@ -16,8 +18,8 @@ all:
 		-DVITALS_DEBUG=$(DEBUG) \
 		-DCMAKE_BUILD_TYPE=Release \
 		-DCMAKE_TOOLCHAIN_FILE=$(VITA_TOOLCHAIN)
-	cmake --build $(OUT_DIR)
-	cmake --build $(OUT_DIR) --target vitals.suprx-self
+	cmake --build $(OUT_DIR) --parallel $(JOBS)
+	cmake --build $(OUT_DIR) --parallel $(JOBS) --target vitals.suprx-self
 
 # Host tests of the provider, built for this machine with the real Mbed TLS, then those of the
 # Makefile (no VitaSDK needed but for the backend's loopback tests)
@@ -28,7 +30,7 @@ TEST_DIR = $(BUILD_DIR)/vitals-browser-tests
 test:
 	# -Wno-deprecated: upstream Mbed TLS still declares cmake_minimum_required(VERSION 3.5)
 	cmake -Wno-deprecated -S tests -B $(TEST_DIR) -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_BUILD_TYPE=Debug
-	cmake --build $(TEST_DIR) -j4
+	cmake --build $(TEST_DIR) --parallel $(JOBS)
 	ctest --test-dir $(TEST_DIR) --output-on-failure
 	python3 -m unittest discover -s tests -p 'test_*.py'
 ifneq ($(shell uname -s),Linux)

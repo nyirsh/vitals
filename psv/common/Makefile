@@ -3,6 +3,8 @@
 # (runtime/). Nothing to build on its own: each module builds what it uses
 # Everything is built in build/ at the repository root
 BUILD_DIR := $(abspath ../build)
+# Every core (CMake's Makefiles build one file at a time without it): nproc on Linux, sysctl on macOS
+JOBS ?= $(shell nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)
 
 all:
 
@@ -11,7 +13,7 @@ TEST_DIR = $(BUILD_DIR)/common-tests
 
 test:
 	cmake -S . -B $(TEST_DIR) -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_BUILD_TYPE=Debug
-	cmake --build $(TEST_DIR) -j4
+	cmake --build $(TEST_DIR) --parallel $(JOBS)
 	ctest --test-dir $(TEST_DIR) --output-on-failure
 
 clean:

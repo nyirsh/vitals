@@ -105,6 +105,7 @@ add_custom_target(vitals_ssl_stubs ALL
     COMMAND vita-elf-export user $<TARGET_FILE:vitals_libssl> ${CMAKE_CURRENT_BINARY_DIR}/libssl_api.yml
         libssl_exports.yml
     COMMAND vita-libs-gen libssl_exports.yml stubs
-    COMMAND make -C stubs
+    # Without the parallel build's jobserver, which this make can't reach (GNU make 4 stops on it)
+    COMMAND ${CMAKE_COMMAND} -E env --unset=MAKEFLAGS --unset=MFLAGS make -C stubs
     DEPENDS vitals_libssl
 )

@@ -76,7 +76,8 @@ add_custom_target(vitals.skprx ALL
 add_custom_target(vitals_stubs ALL
 	COMMAND vita-elf-export kernel vitals.elf ${CMAKE_CURRENT_BINARY_DIR}/vitals.yml vitals_exports.yml
 	COMMAND vita-libs-gen vitals_exports.yml stubs
-	COMMAND make -C stubs
+	# Without the parallel build's jobserver, which this make can't reach (GNU make 4 stops on it)
+	COMMAND ${CMAKE_COMMAND} -E env --unset=MAKEFLAGS --unset=MFLAGS make -C stubs
 	DEPENDS vitals.elf
 )
 find_package(Python3 REQUIRED COMPONENTS Interpreter)

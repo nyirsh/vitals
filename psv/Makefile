@@ -29,14 +29,39 @@
 # The Vita is VITA_HOST in the repository's .env (cp ../.env.example ../.env), or make's or the environment's VITA_HOST
 COMPONENTS = common vitals-boot vitals-ssl vitals-browser vitals-http vitals-app
 
-# Built in VitaSDK's Docker image, as the PS3's is in its own (docker pulls it the first time; make
-# pull gets a newer one; IMAGE= for another tag). The host tests and the console tools run here
+# Built with this machine's VitaSDK when VITASDK names one (native, and several times faster on a
+# Mac than the image's amd64 tools under Rosetta), else in VitaSDK's Docker image, as the PS3's is in
+# its own (docker pulls it the first time; make pull gets a newer one; IMAGE= for another tag).
+# NATIVE=0 builds in the image even so, as CI and releases do: a local SDK's libraries may be older
+# or newer than the image's. The host tests and the console tools always run here
 IMAGE ?= vitasdk/vitasdk:latest
 REPOSITORY = $(abspath $(CURDIR)/..)
+NATIVE ?= $(if $(wildcard $(VITASDK)/bin/arm-vita-eabi-gcc),1,0)
+ifeq ($(NATIVE),1)
+ifeq ($(wildcard $(VITASDK)/bin/arm-vita-eabi-gcc),)
+$(error NATIVE=1 needs VITASDK set to a VitaSDK, with bin/arm-vita-eabi-gcc)
+endif
+DOCKER = sh -c
+else
 # The repository at the same path inside, so compile_commands.json stays right for .vscode
 DOCKER = docker run --rm -v "$(REPOSITORY)":"$(REPOSITORY)" -w "$(CURDIR)" $(IMAGE) sh -lc
+endif
+# CMake's caches keep their side's tools (the image's /usr/bin/gmake, say), so a build folder serves one
+# mode only: it records which, and a build in the other stops. A folder from before has no record and
+# only Docker's builds: a Vita build's cache (vitals-*, not the host tests' vitals-*-tests) says so
+BUILD_ROOT = $(or $(BUILD_DIR),$(CURDIR)/build)
+BUILD_MODE = $(if $(filter 1,$(NATIVE)),native,docker)
+MODE_FILE = $(BUILD_ROOT)/.build-mode
+define check_mode
+@mode=$$(cat "$(MODE_FILE)" 2>/dev/null || { ls "$(BUILD_ROOT)"/vitals-*[!s]/CMakeCache.txt >/dev/null 2>&1 && echo docker; }); \
+if [ -n "$$mode" ] && [ "$$mode" != "$(BUILD_MODE)" ]; then \
+	echo "$(BUILD_ROOT) holds $$mode builds, and this one is $(BUILD_MODE): delete its CMake folders (vitals-*, but for the *-tests), or build with NATIVE=$(if $(filter 1,$(NATIVE)),0,1)"; exit 1; \
+fi; mkdir -p "$(BUILD_ROOT)" && echo $(BUILD_MODE) > "$(MODE_FILE)"
+endef
+# Every core, counted where the build runs (nproc in the image and on Linux, sysctl on macOS)
+CORES = $(or $(JOBS),$$(nproc 2>/dev/null || sysctl -n hw.ncpu))
 # The options that reach the components, as the container has no make above it to inherit them from
-OPTIONS = $(if $(DEBUG),DEBUG=$(DEBUG)) $(if $(TLS_HEAP_KIB),TLS_HEAP_KIB=$(TLS_HEAP_KIB)) $(if $(USER_AGENT),"USER_AGENT=$(USER_AGENT)") $(if $(BUILD_DIR),BUILD_DIR=$(BUILD_DIR))
+OPTIONS = $(if $(DEBUG),DEBUG=$(DEBUG)) $(if $(TLS_HEAP_KIB),TLS_HEAP_KIB=$(TLS_HEAP_KIB)) $(if $(USER_AGENT),"USER_AGENT=$(USER_AGENT)") $(if $(BUILD_DIR),BUILD_DIR=$(BUILD_DIR)) $(if $(JOBS),JOBS=$(JOBS))
 
 ifeq ($(filter 0 1 2,$(or $(DEBUG),0)),)
 $(error DEBUG must be 0, 1 or 2)
@@ -49,6 +74,7 @@ $(foreach v,VITA_HOST VITA_PORT,$(if $($(v)),$(eval export $(v))))
 all: vitals-app
 
 $(COMPONENTS):
+	$(check_mode)
 	$(DOCKER) 'make -C $@ $(OPTIONS)'
 
 # Runs every component's host tests, on this machine; it stops at the first failure and needs no VitaSDK
@@ -61,29 +87,37 @@ update-certs:
 
 # One module, by the PS3's names. At any level they link the release builds' stubs, built first
 stubs-plugin:
+	$(check_mode)
 	$(DOCKER) 'make -C vitals-boot $(OPTIONS) DEBUG=0'
 stubs-ssl: stubs-plugin
+	$(check_mode)
 	$(DOCKER) 'make -C vitals-ssl $(OPTIONS) DEBUG=0'
 
 plugin:
+	$(check_mode)
 	$(DOCKER) 'make -C vitals-boot $(OPTIONS)'
 ssl: stubs-plugin
+	$(check_mode)
 	$(DOCKER) 'make -C vitals-ssl $(OPTIONS)'
 http: stubs-ssl
+	$(check_mode)
 	$(DOCKER) 'make -C vitals-http $(OPTIONS)'
 browser: stubs-ssl
+	$(check_mode)
 	$(DOCKER) 'make -C vitals-browser $(OPTIONS)'
 app: vitals-app
 
 # The burst (tests/http-burst): many HTTPS requests at once, in Vita3K or on the Vita with
 # tools/http_burst.sh; build/http-burst/vitals-burst.vpk
 http-burst:
-	$(DOCKER) 'cmake -S tests/http-burst -B build/http-burst -DCMAKE_TOOLCHAIN_FILE=$$VITASDK/share/vita.toolchain.cmake -DCMAKE_BUILD_TYPE=Release && cmake --build build/http-burst'
+	$(check_mode)
+	$(DOCKER) 'cmake -S tests/http-burst -B build/http-burst -DCMAKE_TOOLCHAIN_FILE=$$VITASDK/share/vita.toolchain.cmake -DCMAKE_BUILD_TYPE=Release && cmake --build build/http-burst --parallel $(CORES)'
 
 # The crypto timing (tests/crypto-timing): what a handshake's key exchange and signature checks cost on
 # the Vita; build/crypto-timing/vitals-timing.vpk, whose lines go to ux0:data/vitals-timing.txt
 crypto-timing:
-	$(DOCKER) 'cmake -S tests/crypto-timing -B build/crypto-timing -DCMAKE_TOOLCHAIN_FILE=$$VITASDK/share/vita.toolchain.cmake -DCMAKE_BUILD_TYPE=Release && cmake --build build/crypto-timing'
+	$(check_mode)
+	$(DOCKER) 'cmake -S tests/crypto-timing -B build/crypto-timing -DCMAKE_TOOLCHAIN_FILE=$$VITASDK/share/vita.toolchain.cmake -DCMAKE_BUILD_TYPE=Release && cmake --build build/crypto-timing --parallel $(CORES)'
 
 # Drawn by the PS3's preview, which has the Vita's size too
 preview:
