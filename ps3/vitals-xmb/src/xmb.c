@@ -4,14 +4,13 @@
  * libc's bsearch, which lives among them), so vitals' libssl and libhttp are written over them, as one
  * image (xmb_in_place.c says how):
  *
- * 1. Checks, writing nothing: xmb-tls.off and xmb-http.off aren't there, xmb-in-place.pending isn't
- *    either (else the last write never got the XMB to its menu, and it becomes xmb-tls.off), and the
- *    last boot ended properly.
+ * 1. Checks, writing nothing: xmb-tls.off and xmb-http.off aren't there, and the last boot ended
+ *    properly (the system's turnoff marker, which the write puts in place itself first, so a boot it
+ *    takes down leaves the XMB alone on the next).
  * 2. On a thread of its own (the system's module loader waits while the boot plugin's module_start
  *    runs, and written from there the XMB never brought its menu up): the XMB hasn't started its SSL
  *    or libhttp, so no object of Sony's ever reaches vitals'; then the image, written
  *    (vitals_xmb_in_place).
- * 3. Once the XMB's menu is up, xmb-in-place.pending goes.
  *
  * It's all in memory: a boot without it is the XMB as Sony made it. Built with VITALS_XMB_DRY_RUN,
  * it does everything but the writing */
@@ -36,10 +35,8 @@
  * found it; anything else once its libhttp has started */
 #define XMB_HTTP_GET_PROXY_NID 0x2A87603Au
 #define HTTP_NOT_INITIALIZED ((int)0x80710002)
-#define PAF_VIEW_FIND 0xF21655F3u
 #define LV2_GET_PID 1
 #define LV2_THREAD_EXIT 41
-#define LV2_TIMER_USLEEP 141
 #define LV2_FS_OPEN 801
 /* lv2's debug write of a process's memory: pid, address, size, source (VshFpsCounter's first way) */
 #define LV2_DBG_WRITE_PROCESS_MEMORY 905
@@ -50,10 +47,6 @@
 /* What PS3MAPI is given at a time, as VshFpsCounter writes the XMB's code (webMAN MOD's own writes
  * are 256 bytes at most): 2736 bytes in one call answered 0 and wrote nothing */
 #define WRITE_PIECE 16u
-/* How often the thread looks for the XMB's menu after the write, and for how long (then the marker
- * stays, and the next start leaves the XMB its own code) */
-#define MENU_STEP_US 500000u
-#define MENU_STEPS 240u
 
 static int file_exists(const char *path)
 {
@@ -197,29 +190,10 @@ static int in_place(void)
 #endif
 }
 
-/* Once the XMB's menu is up (paf's View_Find finds its plugin, explore_plugin, as boot.c's
- * notification looks for its icon), xmb-in-place.pending goes: the write got the XMB there */
-static void menu_awaited(void)
-{
-	for (uint32_t step = 0; step < MENU_STEPS; ++step) {
-		uint32_t find = xmb_export("paf", PAF_VIEW_FIND);
-		if (find != 0 && ((uint32_t(*)(const char *))(uintptr_t)find)("explore_plugin") != 0) {
-			vitals_xmb_pending_cleared();
-			VITALS_LOG("xmb: in place: the XMB's menu is up; xmb-in-place.pending cleared");
-			return;
-		}
-		lv2syscall1(LV2_TIMER_USLEEP, MENU_STEP_US);
-	}
-	VITALS_LOG("xmb: in place: no XMB menu 2 minutes after the write: xmb-in-place.pending stays, "
-	           "the next start leaves the XMB its own code");
-}
-
 static void __attribute__((noreturn)) xmb_thread(void *arg)
 {
 	(void)arg;
 	g_state = g_http_state = in_place();
-	if (g_state == XMB_ON)
-		menu_awaited();
 	lv2syscall1(LV2_THREAD_EXIT, 0);
 	__builtin_unreachable();
 }
@@ -229,8 +203,6 @@ extern int32_t sysThreadCreate(uint32_t *thread, void (*entry)(void *), void *ar
 
 int vitals_xmb_start(int cut_short)
 {
-	/* The last write over the XMB's code never got it to its menu: that marker is xmb-tls.off now */
-	(void)vitals_xmb_pending_found();
 	/* xmb.off, an earlier build's, counts as xmb-tls.off until an install renames it */
 	if (file_exists(VITALS_XMB_TLS_OFF) || file_exists(VITALS_XMB_OLD_OFF)) {
 		VITALS_LOG("xmb: xmb-tls.off is there: the XMB keeps its own SSL and libhttp");

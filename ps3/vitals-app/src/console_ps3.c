@@ -53,8 +53,8 @@ static const ConsoleSwitchState dns_states[] = {
  * fresh key exchange, as browsers; Fast also without one, and TLS 1.2's (resumption.fast); Off, none
  * (resumption.off) */
 /* The XMB's own TLS and HTTP (the browser, PSN, the Store), written over its code at each boot
- * (vitals-xmb/src/xmb.c): both or neither, so one switch, xmb-tls.off. The boot plugin writes it too
- * when a write never got the XMB to its menu; TLS off leaves the XMB its own as well. Not in RPCS3,
+ * (vitals-xmb/src/xmb.c): both or neither, so one switch, xmb-tls.off. TLS off leaves the XMB its
+ * own as well. Not in RPCS3,
  * whose XMB the boot plugin never runs in */
 static const ConsoleSwitchState xmb_states[] = {
     {"On", "vitals TLS and HTTP for the XMB", CONSOLE_TONE_USUAL, 0},

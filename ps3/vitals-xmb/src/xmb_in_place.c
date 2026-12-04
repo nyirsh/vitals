@@ -11,9 +11,7 @@
  *    trim_stubs.py --imports-of), the exports and starts read and checked.
  * 3. Before writing: a copy of the block (to put back), the XMB checked again (its block, and SSL and
  *    HTTP not started), and the system's turnoff marker written, so a boot this takes down leaves
- *    the XMB alone on the next; and vitals' own, xmb-in-place.pending, which a restart of the XMB
- *    alone finds too, deleted once the XMB's menu is up (xmb.c): found at a start, it becomes
- *    xmb-tls.off (vitals_xmb_pending_found).
+ *    the XMB alone on the next.
  * 4. The code streamed over the block: each piece with its fixups, and the XMB's binary search (the
  *    one function of the block the rest of the XMB calls directly) copied from the XMB into its
  *    place; each piece read back.
@@ -44,8 +42,6 @@
 #define LV2_FS_OPEN 801
 #define LV2_FS_READ 802
 #define LV2_FS_CLOSE 804
-#define LV2_FS_RENAME 812
-#define LV2_FS_UNLINK 814
 #define LV2_O_WRONLY 0x1
 #define LV2_O_CREAT 0x40
 #define LV2_MEMORY_ALLOCATE 348
@@ -427,42 +423,6 @@ static int marked(const char *path)
 	return 1;
 }
 
-static int there(const char *path)
-{
-	int fd = -1;
-	lv2syscall6(LV2_FS_OPEN, (uint64_t)(uintptr_t)path, 0, (uint64_t)(uintptr_t)&fd, 0, 0, 0);
-	if (p1 != 0)
-		return 0;
-	{
-		lv2syscall1(LV2_FS_CLOSE, fd);
-	}
-	return 1;
-}
-
-void vitals_xmb_pending_cleared(void)
-{
-	lv2syscall1(LV2_FS_UNLINK, (uint64_t)(uintptr_t)VITALS_XMB_IN_PLACE_PENDING);
-}
-
-int vitals_xmb_pending_found(void)
-{
-	if (!there(VITALS_XMB_IN_PLACE_PENDING))
-		return 0;
-	VITALS_LOG("xmb: in place: the last write over the XMB's code never got the XMB to its menu "
-	           "(xmb-in-place.pending is there): xmb-tls.off from now on");
-	if (there(VITALS_XMB_TLS_OFF)) {
-		vitals_xmb_pending_cleared();
-		return 1;
-	}
-	lv2syscall2(LV2_FS_RENAME, (uint64_t)(uintptr_t)VITALS_XMB_IN_PLACE_PENDING, (uint64_t)(uintptr_t)VITALS_XMB_TLS_OFF);
-	if (p1 != 0) {
-		/* The flag written anew, so it holds even if the rename didn't */
-		(void)marked(VITALS_XMB_TLS_OFF);
-		vitals_xmb_pending_cleared();
-	}
-	return 1;
-}
-
 static uint32_t branch_link(uint32_t site, uint32_t target)
 {
 	return 0x48000001u | ((target - site) & 0x03FFFFFCu);
@@ -692,7 +652,7 @@ int vitals_xmb_in_place(int dry)
 		return XMB_FAILED;
 	}
 	uint8_t *io = (uint8_t *)(uintptr_t)scratch;
-	int state = XMB_FAILED, written = 0, keep_data = 0, pending = 0;
+	int state = XMB_FAILED, written = 0, keep_data = 0;
 	uint32_t data_address = 0, backup = 0;
 	Reader reader = {-1, 0};
 	ImageHeader header;
@@ -764,13 +724,6 @@ int vitals_xmb_in_place(int dry)
 			VITALS_LOG("xmb: in place: the turnoff marker couldn't be written; nothing written");
 			goto done;
 		}
-		/* vitals' own marker, which a restart of the XMB alone (the turnoff marker misses it) finds too:
-		 * deleted once the XMB's menu is up (xmb.c), or here if the XMB is put back */
-		if (!marked(VITALS_XMB_IN_PLACE_PENDING)) {
-			VITALS_LOG("xmb: in place: xmb-in-place.pending couldn't be written; nothing written");
-			goto done;
-		}
-		pending = 1;
 		VITALS_LOG("xmb: in place: writing vitals' code over the XMB's SSL-C and libhttp");
 		written = 1;
 	}
@@ -844,9 +797,6 @@ done:
 	/* Failed with the block written over: Sony's code back (nothing reaches vitals' code then) */
 	if (written)
 		block_restored(backup);
-	/* Not written, or put back: the XMB is as it was, nothing for the next start to stay off for */
-	if (pending && state != XMB_ON)
-		vitals_xmb_pending_cleared();
 	release(backup);
 	if (state != XMB_ON && !keep_data)
 		release(data_address);

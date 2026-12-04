@@ -62,10 +62,6 @@
 #define VITALS_XMB_TLS_OFF VITALS_FLAGS_DIRECTORY "/xmb-tls.off"
 /* The XMB's own HTTP stays Sony's (its TLS can still be vitals') */
 #define VITALS_XMB_HTTP_OFF VITALS_FLAGS_DIRECTORY "/xmb-http.off"
-/* Written by the in-place XMB build (vitals-xmb/src/xmb_in_place.c) just before it writes over the
- * XMB's code, deleted once the XMB's menu is up: found at a start, the last write never got the XMB
- * to its menu, and it becomes xmb-tls.off */
-#define VITALS_XMB_IN_PLACE_PENDING VITALS_FLAGS_DIRECTORY "/xmb-in-place.pending"
 /* The single XMB switch of earlier builds: the app's install and tools/ps3_comms.py rename it
  * xmb-tls.off */
 #define VITALS_XMB_OLD_OFF VITALS_FLAGS_DIRECTORY "/xmb.off"

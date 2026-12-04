@@ -16,8 +16,8 @@
  * The XMB's own TLS and HTTP (the browser, PSN, the Store, trophies) are SSL-C and libhttp built into
  * vsh.elf, which the redirection doesn't reach, and stay Sony's. Built with VITALS_XMB (make plugin
  * XMB=1, the app's), xmb.c writes vitals' libssl and libhttp over them, in memory, on 4.92's and 4.93's
- * XMB only, and not on a boot after one that didn't end properly or a write that never got the XMB
- * to its menu; xmb-tls.off and xmb-http.off turn it off.
+ * XMB only, and not on a boot after one that didn't end properly; xmb-tls.off and xmb-http.off
+ * turn it off.
  *
  * Each component has a switch in /dev_hdd0/vitals/flags (common/vitals_paths.h): while tls.off is
  * there, Sony's libssl stays for games (vitals' libhttp works on either); http.off, Sony's libhttp; dns.off, no DNS rules; redirects.off, no host redirects (vitals'
@@ -670,7 +670,7 @@ int module_start(size_t args, void *argp)
 	}
 	int notifying = start_notify();
 #ifdef VITALS_XMB
-	/* The XMB's thread runs this module's code (the write, then the wait for the XMB's menu): it stays */
+	/* The XMB's thread runs this module's code (the write): it stays */
 	if (g_xmb == XMB_PENDING)
 		return SYS_PRX_RESIDENT;
 #endif

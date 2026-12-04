@@ -93,9 +93,6 @@ EARLIER_MARKERS = (SYSTEM + "/libhttp.active", SYSTEM + "/libssl.active")
 SWITCHES = [FLAGS + "/" + name for name in ("tls.off", "http.off", "dns.off", "redirects.off", "xmb-tls.off", "xmb-http.off",
                                             "resumption.fast", "resumption.off")]
 DNS_OFF = FLAGS + "/dns.off"
-# The boot plugin's mark of a write over the XMB's code that hasn't got it to its menu yet
-# (vitals-xmb/src/xmb_in_place.c): its next start makes it xmb-tls.off; uninstalling deletes it
-XMB_PENDING = FLAGS + "/xmb-in-place.pending"
 LOG = LOGS + "/vitals.log"
 APP_LOG = LOGS + "/vitals-app.log"
 ASSETS = os.path.join(ROOT, "vitals-app", "assets")
@@ -403,10 +400,10 @@ def uninstall(ftp):
     remove_line(ftp, BOOT_PLUGINS, PLUGIN)
     remove_line(ftp, BOOT_PLUGINS_KERNEL, DNS_PLUGIN)
     move_earlier_layout(ftp)
-    # system/ and logs/ go, and the debug level's marker and xmb-in-place.pending; the user's lists, the other flags and reports/
+    # system/ and logs/ go, and the debug level's marker; the user's lists, the other flags and reports/
     # stay, as on the Vita
     for path in (PLUGIN, LIBSSL, LIBHTTP, XMB_IMAGE, DNS_PLUGIN, BUNDLE, BUNDLE_EARLIER, INSTALLED, *EARLIER_MARKERS,
-                 FLAGS + "/debug.1", FLAGS + "/debug.2", XMB_PENDING,
+                 FLAGS + "/debug.1", FLAGS + "/debug.2",
                  SYSTEM + "/boot_plugins.txt.bak", SYSTEM + "/boot_plugins_kernel.txt.bak", LOG, APP_LOG):
         if delete(ftp, path):
             print(f"{path}: deleted")
@@ -446,7 +443,7 @@ def status(ftp):
         for line in lines:
             print(f"  {line}")
     for path in [PLUGIN, LIBSSL, LIBHTTP, XMB_IMAGE, DNS_PLUGIN, BUNDLE, INSTALLED, REDIRECTS, DNS, USER_AGENT, CUSTOM_CERTS,
-                 *SWITCHES, XMB_PENDING, LOG, APP_LOG]:
+                 *SWITCHES, LOG, APP_LOG]:
         try:
             size = ftp.size(path)
         except ftplib.error_perm:

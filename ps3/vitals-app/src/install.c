@@ -384,10 +384,9 @@ int vitals_uninstall_run(VitalsNote note)
 	(void)vitals_debug_write(0);
 	/* An earlier version's files first, into their folders (dns.off and the reports stay) */
 	move_earlier_layout(note);
-	/* system/ and logs/ go, and xmb-in-place.pending (the boot plugin's mark of a write over the
-	 * XMB's code that hasn't got it to its menu yet, not a switch of the user's); the user's lists,
-	 * flags/ and reports/ stay, as on the Vita, and so does the folder when anything's left in it */
-	static const char *const files[] = {VITALS_PLUGIN,      VITALS_LIBSSL,  VITALS_LIBHTTP,     VITALS_XMB_IMAGE, VITALS_XMB_IN_PLACE_PENDING,
+	/* system/ and logs/ go; the user's lists, flags/ and reports/ stay, as on the Vita, and so does
+	 * the folder when anything's left in it */
+	static const char *const files[] = {VITALS_PLUGIN,      VITALS_LIBSSL,  VITALS_LIBHTTP,     VITALS_XMB_IMAGE,
 	                                    VITALS_DNS_PLUGIN,  VITALS_BUNDLE,  VITALS_CA_SAVED, VITALS_BUNDLE_EARLIER, VITALS_INSTALLED,
 	                                    VITALS_SYSTEM_DIRECTORY "/boot_plugins.txt.bak",
 	                                    VITALS_SYSTEM_DIRECTORY "/boot_plugins_kernel.txt.bak", VITALS_LOG_FILE,
