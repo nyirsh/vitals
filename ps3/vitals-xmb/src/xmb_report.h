@@ -10,7 +10,7 @@ static void add_xmb_reason(Text *text)
 		add(text, " (XMB: the console wasn't turned off properly)");
 		break;
 	case XMB_OTHER:
-		add(text, " (XMB: not 4.93's)");
+		add(text, " (XMB: not 4.92's or 4.93's)");
 		break;
 	case XMB_TOO_LATE:
 		add(text, " (XMB: it started its own first)");
@@ -38,7 +38,9 @@ static void add_tls(Text *text)
 		g_xmb = vitals_xmb_state();
 	int games = g_ssl == ON, xmb = g_xmb == XMB_ON;
 	add(text, "\nTLS: ");
-	if (games && xmb) {
+	/* On an XMB vitals wasn't made for (not 4.92's or 4.93's) only games' can be on: On, as without the
+	 * XMB build */
+	if (games && (xmb || g_xmb == XMB_OTHER)) {
 		add(text, "On");
 		return;
 	}
@@ -64,14 +66,14 @@ static void add_http(Text *text)
 	int xmb_state = vitals_xmb_http_state();
 	int games = g_http == ON, xmb = xmb_state == XMB_ON;
 	add(text, "\nHTTP: ");
-	if (games && xmb) {
+	if (games && (xmb || xmb_state == XMB_OTHER)) {
 		add(text, "On");
 		return;
 	}
 	concern(CAUTION);
 	const char *why = xmb_state == XMB_FAILED     ? " (XMB failed, see vitals.log)"
 	                  : xmb_state == XMB_TOO_LATE ? " (XMB: it started its own first)"
-	                  : xmb_state == XMB_OTHER    ? " (XMB: not 4.93's)"
+	                  : xmb_state == XMB_OTHER    ? " (XMB: not 4.92's or 4.93's)"
 	                  : xmb_state == XMB_PENDING  ? " (XMB: still loading)"
 	                  : xmb_state == XMB_DRY_RUN  ? " (XMB: dry run, see vitals.log)"
 	                  : xmb_state == XMB_LEFT_OUT ? " (XMB: the console wasn't turned off properly)"

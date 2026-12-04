@@ -227,29 +227,39 @@ static const XmbFunction *xmb_function(uint32_t i)
 	return i < XMB_SSL_COUNT ? &k_xmb_ssl[i] : &k_xmb_http[i - XMB_SSL_COUNT];
 }
 
+/* The block's checksum is one of an XMB xmb_493.h is for (4.93's or 4.92's, which differ only inside
+ * the block, which the image goes over whole) */
+static int known_block(uint32_t hash)
+{
+	for (uint32_t i = 0; i < XMB_BLOCK_FNV1A_COUNT; ++i)
+		if (hash == k_xmb_block_fnv1a[i])
+			return 1;
+	return 0;
+}
+
 /* 1. The XMB as xmb_493.h has it, at every place this would write or redirect */
 static int xmb_ready(void)
 {
 	uint32_t hash = 0x811C9DC5u;
 	for (uint32_t address = XMB_BLOCK_START; address < XMB_BLOCK_END; ++address)
 		hash = (hash ^ *(volatile const uint8_t *)(uintptr_t)address) * 0x01000193u;
-	if (hash != XMB_BLOCK_FNV1A) {
-		VITALS_LOG("xmb: in place: not 4.93's XMB, the block's checksum is" " %08X", (unsigned)(hash));
+	if (!known_block(hash)) {
+		VITALS_LOG("xmb: in place: not 4.92's or 4.93's XMB, the block's checksum is" " %08X", (unsigned)(hash));
 		return 0;
 	}
 	for (uint32_t i = 0; i < XMB_CALL_COUNT; ++i)
 		if (word_at(k_xmb_calls[i].site) != k_xmb_calls[i].instruction) {
-			VITALS_LOG("xmb: in place: not 4.93's XMB, a call isn't there, at" " %08X", (unsigned)(k_xmb_calls[i].site));
+			VITALS_LOG("xmb: in place: not 4.92's or 4.93's XMB, a call isn't there, at" " %08X", (unsigned)(k_xmb_calls[i].site));
 			return 0;
 		}
 	for (uint32_t i = 0; i < XMB_KEEP_CALL_COUNT; ++i)
 		if (word_at(k_xmb_keep_calls[i].site) != k_xmb_keep_calls[i].instruction) {
-			VITALS_LOG("xmb: in place: not 4.93's XMB, a call isn't there, at" " %08X", (unsigned)(k_xmb_keep_calls[i].site));
+			VITALS_LOG("xmb: in place: not 4.92's or 4.93's XMB, a call isn't there, at" " %08X", (unsigned)(k_xmb_keep_calls[i].site));
 			return 0;
 		}
 	for (uint32_t i = 0; i < XMB_KEEP_DESCRIPTOR_COUNT; ++i)
 		if (word_at(k_xmb_keep_descriptors[i]) != XMB_KEEP) {
-			VITALS_LOG("xmb: in place: not 4.93's XMB, bsearch's descriptor isn't there, at" " %08X", (unsigned)(k_xmb_keep_descriptors[i]));
+			VITALS_LOG("xmb: in place: not 4.92's or 4.93's XMB, bsearch's descriptor isn't there, at" " %08X", (unsigned)(k_xmb_keep_descriptors[i]));
 			return 0;
 		}
 	uint32_t toc = word_at(k_xmb_ssl[0].descriptor + 4);
@@ -257,11 +267,11 @@ static int xmb_ready(void)
 		const XmbDescriptor *d = &k_xmb_descriptors[i];
 		if (d->export >= EXPORT_COUNT || word_at(d->address) != xmb_function(d->export)->code ||
 		    word_at(d->address + 4) != toc) {
-			VITALS_LOG("xmb: in place: not 4.93's XMB, a descriptor isn't there, at" " %08X", (unsigned)(d->address));
+			VITALS_LOG("xmb: in place: not 4.92's or 4.93's XMB, a descriptor isn't there, at" " %08X", (unsigned)(d->address));
 			return 0;
 		}
 	}
-	VITALS_VERBOSE("xmb: in place: the block, its calls and descriptors are 4.93's; the XMB's TOC" " %08X", (unsigned)(toc));
+	VITALS_VERBOSE("xmb: in place: the block, its calls and descriptors are 4.92's or 4.93's; the XMB's TOC" " %08X", (unsigned)(toc));
 	return 1;
 }
 
@@ -741,7 +751,7 @@ int vitals_xmb_in_place(int dry)
 		}
 		for (uint32_t i = 0; i < block_size; ++i)
 			((uint8_t *)(uintptr_t)backup)[i] = *(volatile const uint8_t *)(uintptr_t)(XMB_BLOCK_START + i);
-		if (fnv1a(0x811C9DC5u, (const uint8_t *)(uintptr_t)backup, block_size) != XMB_BLOCK_FNV1A) {
+		if (!known_block(fnv1a(0x811C9DC5u, (const uint8_t *)(uintptr_t)backup, block_size))) {
 			VITALS_LOG("xmb: in place: the XMB's code changed while the image loaded; nothing written");
 			goto done;
 		}
@@ -804,7 +814,7 @@ int vitals_xmb_in_place(int dry)
 #if defined(VITALS_XMB_DRY_RUN) && VITALS_DEBUG >= 1
 		pointer_scan(scratch, PAGE, data_address, (header.data_size + PAGE - 1) / PAGE * PAGE);
 #endif
-		VITALS_LOG("xmb: dry run: in place: 4.93's XMB, the image loaded with its 315 exports; nothing written");
+		VITALS_LOG("xmb: dry run: in place: 4.92's or 4.93's XMB, the image loaded with its 315 exports; nothing written");
 		state = XMB_DRY_RUN;
 		goto done;
 	}

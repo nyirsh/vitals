@@ -15,7 +15,7 @@
  *
  * The XMB's own TLS and HTTP (the browser, PSN, the Store, trophies) are SSL-C and libhttp built into
  * vsh.elf, which the redirection doesn't reach, and stay Sony's. Built with VITALS_XMB (make plugin
- * XMB=1, not packaged yet), xmb.c writes vitals' libssl and libhttp over them, in memory, on 4.93's
+ * XMB=1, the app's), xmb.c writes vitals' libssl and libhttp over them, in memory, on 4.92's and 4.93's
  * XMB only, and not on a boot after one that didn't end properly or a write that never got the XMB
  * to its menu; xmb-tls.off and xmb-http.off turn it off.
  *

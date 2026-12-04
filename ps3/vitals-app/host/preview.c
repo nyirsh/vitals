@@ -128,6 +128,7 @@ int main(int argc, char **argv)
 	    {"TLS", "vitals TLS enabled", "On", 1, 1, 0, APP_TONE_USUAL, NULL, 0},
 	    {"HTTP", "Sony HTTP enabled", "Off", 1, 0, 1, APP_TONE_RED, NULL, 0},
 	    {"DNS rules", "vitals DNS rules disabled", "Off", 0, 0, 1, APP_TONE_RED, NULL, 0},
+	    {"XMB", "vitals TLS and HTTP for the XMB", "On", 1, 1, 0, APP_TONE_USUAL, NULL, 0},
 	    {"Resumption", "TLS 1.3 sessions resumed with a fresh key exchange", "Safe", 1, 1, 0, APP_TONE_USUAL, NULL, 0},
 	    {"Debug output", "For debugging only: logs the calls and any failures", "Basic debug", 1, 0, 0, APP_TONE_ORANGE, NULL, 0},
 	    {"Logs", "Debug output goes to vitals.log and vitals-app.log in /dev_hdd0/vitals/logs", "File", 1, 1, 1, APP_TONE_USUAL, NULL, 0},
@@ -138,14 +139,14 @@ int main(int argc, char **argv)
 	    {APP_GLYPH_BACK, APP_GLYPH_NONE, "Back"},
 	};
 
-	AppOptions screen = {{1, 0, "2.0", "Basic debug", "4.93 CEX, Cobra 8.5", NULL, 0}, options, 6, 0, switching, 3};
+	AppOptions screen = {{1, 0, "2.0", "Basic debug", "4.93 CEX, Cobra 8.5", NULL, 0}, options, 7, 0, switching, 3};
 	app_draw_options(canvas, &screen);
 	save(out, "options");
-	screen.selected = 4;
+	screen.selected = 5;
 	app_draw_options(canvas, &screen);
 	save(out, "options-debug");
 	/* Debug output off: no Logs line, the cards the same size */
-	screen.count = 5;
+	screen.count = 6;
 	screen.status.debug_output = NULL;
 	app_draw_options(canvas, &screen);
 	save(out, "options-no-debug");
@@ -154,10 +155,11 @@ int main(int argc, char **argv)
 	                                       "Copied libssl-debug2.sprx to /dev_hdd0/vitals/system/libssl.sprx",
 	                                       "Copied libhttp-debug2.sprx to /dev_hdd0/vitals/system/libhttp.sprx",
 	                                       "Copied vitals_boot-debug2.sprx to /dev_hdd0/plugins/vitals_boot.sprx",
+	                                       "Copied xmb_image-debug2.bin to /dev_hdd0/vitals/system/xmb_image.bin",
 	                                       "Copied vitals_dns-debug2.bin to /dev_hdd0/vitals/system/vitals_dns.bin",
 	                                       "The log will be /dev_hdd0/vitals/logs/vitals.log"};
 	static const AppHint rebooting = {APP_GLYPH_NONE, APP_GLYPH_NONE, "The console reboots by itself."};
-	AppTask apply = {{1, 0, "2.0", "Full debug", "4.93 CEX, Cobra 8.5", NULL, 0}, "Applying options", applying, 7, CHECK_PASS, "Done. Rebooting in 3 seconds...",
+	AppTask apply = {{1, 0, "2.0", "Full debug", "4.93 CEX, Cobra 8.5", NULL, 0}, "Applying options", applying, 8, CHECK_PASS, "Done. Rebooting in 3 seconds...",
 	                 &rebooting, 1};
 	app_draw_task(canvas, &apply);
 	save(out, "options-applying");

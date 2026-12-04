@@ -33,8 +33,7 @@ const ConsoleWords *console_words(void)
 }
 
 /* Each one's .off in /dev_hdd0/vitals/flags, which the boot plugin and vitals' libhttp read at the
- * next boot (common/vitals_paths.h), and resumption.fast and .off, which libssl reads at cellSslInit. The
- * XMB's own TLS and HTTP stay Sony's: no switch here (vitals-boot/src/boot.c) */
+ * next boot (common/vitals_paths.h), and resumption.fast and .off, which libssl reads at cellSslInit */
 static const ConsoleSwitchState tls_states[] = {
     {"On", "vitals TLS enabled", CONSOLE_TONE_USUAL, 0},
     {"Off", "Sony TLS enabled", CONSOLE_TONE_RED, 1},
@@ -53,15 +52,26 @@ static const ConsoleSwitchState dns_states[] = {
 /* How TLS sessions are resumed (shared/include/vitals/session_cache.h): Safe, TLS 1.3's with a
  * fresh key exchange, as browsers; Fast also without one, and TLS 1.2's (resumption.fast); Off, none
  * (resumption.off) */
+/* The XMB's own TLS and HTTP (the browser, PSN, the Store), written over its code at each boot
+ * (vitals-xmb/src/xmb.c): both or neither, so one switch, xmb-tls.off. The boot plugin writes it too
+ * when a write never got the XMB to its menu; TLS off leaves the XMB its own as well. Not in RPCS3,
+ * whose XMB the boot plugin never runs in */
+static const ConsoleSwitchState xmb_states[] = {
+    {"On", "vitals TLS and HTTP for the XMB", CONSOLE_TONE_USUAL, 0},
+    {"Off", "Sony TLS and HTTP for the XMB", CONSOLE_TONE_RED, 1},
+};
 static const ConsoleSwitchState resumption_states[] = {
     {"Safe", "TLS 1.3 sessions resumed with a fresh key exchange", CONSOLE_TONE_USUAL, 0},
     {"Fast", "Also TLS 1.2 sessions, and TLS 1.3 without a key exchange", CONSOLE_TONE_ORANGE, 2},
     {"Off", "No session resumed: every handshake a full one", CONSOLE_TONE_RED, 1},
 };
+/* The XMB's place in switches[] */
+#define XMB_SWITCH 3u
 static const ConsoleSwitch switches[] = {
     {"TLS", {VITALS_TLS_OFF, NULL, NULL}, tls_states, 2},
     {"HTTP", {VITALS_HTTP_OFF, VITALS_REDIRECTS_OFF, NULL}, http_states, 3},
     {"DNS rules", {VITALS_DNS_OFF, NULL, NULL}, dns_states, 2},
+    {"XMB", {VITALS_XMB_TLS_OFF, NULL, NULL}, xmb_states, 2},
     {"Resumption", {VITALS_RESUMPTION_OFF, VITALS_RESUMPTION_FAST, NULL}, resumption_states, 3},
 };
 
@@ -76,14 +86,20 @@ const ConsoleSwitch *console_log_switch(void)
 	return &log_switch;
 }
 
+/* In RPCS3 the XMB's switch isn't there: the ones after it move up */
+static int xmb_switch_hidden(void)
+{
+	return console_info()->rpcs3;
+}
+
 unsigned console_switch_count(void)
 {
-	return sizeof(switches) / sizeof(switches[0]);
+	return sizeof(switches) / sizeof(switches[0]) - (xmb_switch_hidden() ? 1u : 0u);
 }
 
 const ConsoleSwitch *console_switch(unsigned index)
 {
-	return &switches[index];
+	return &switches[xmb_switch_hidden() && index >= XMB_SWITCH ? index + 1 : index];
 }
 
 int console_flag_exists(const char *path)

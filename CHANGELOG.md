@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.4
+
+- (PS3) The XMB is now also using vitals modules
+- (PS3) The app has a new options switch, XMB: turns vitals' TLS and HTTP for the XMB itself on or off
+
 ## 2.3
 
 - (Vita) HTTP and HTTPS requests run on a thread with enough stack when the game's own thread is short of it, instead of crashing

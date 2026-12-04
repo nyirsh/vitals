@@ -2,8 +2,8 @@
 """Puts vitals on a PS3 over FTP (webMAN MOD's server), and takes it off again:
 
     tools/ps3_comms.py install [--signed] [--debug N]
-                                          the modules (libssl, libhttp, the boot plugin, the DNS
-                                          kernel plugin), Mozilla's CA bundle, the example
+                                          the modules (libssl, libhttp, the boot plugin's XMB build
+                                          and its XMB image, the DNS kernel plugin), Mozilla's CA bundle, the example
                                           redirects.txt and dns.txt, the boot_plugins.txt line,
                                           a fresh log
     tools/ps3_comms.py log                  fetches /dev_hdd0/vitals/logs/vitals.log (into ../fetched/ps3/)
@@ -74,6 +74,8 @@ EARLIER_CUSTOM_MARKER = b"# vitals: custom certificates"
 LIBSSL = SYSTEM + "/libssl.sprx"
 LIBHTTP = SYSTEM + "/libhttp.sprx"
 DNS_PLUGIN = SYSTEM + "/vitals_dns.bin"
+# libssl and libhttp as one image for the XMB's own code, which the boot plugin's XMB build writes over it
+XMB_IMAGE = SYSTEM + "/xmb_image.bin"
 # Mozilla's certificates that Sony's lack (common/vitals_paths.h); earlier versions' whole bundle
 BUNDLE = SYSTEM + "/mozilla-certs.pem"
 BUNDLE_EARLIER = SYSTEM + "/cacert.pem"
@@ -86,10 +88,14 @@ INSTALLED = SYSTEM + "/installed.txt"
 # What the boot plugin wrote on earlier releases, which uninstalling still deletes
 EARLIER_MARKERS = (SYSTEM + "/libhttp.active", SYSTEM + "/libssl.active")
 # Each component's switch: while it's there, that component is off from the next boot
-# (xmb-tls.off and xmb-http.off count only for a boot plugin built with XMB=1, which isn't packaged);
+# (xmb-tls.off is the Options' XMB; xmb-http.off, which has none, keeps the XMB's own too);
 # and resumption.fast and resumption.off, the Options' Resumption, which libssl reads at cellSslInit
-SWITCHES = [FLAGS + "/" + name for name in ("tls.off", "http.off", "dns.off", "redirects.off", "resumption.fast", "resumption.off")]
+SWITCHES = [FLAGS + "/" + name for name in ("tls.off", "http.off", "dns.off", "redirects.off", "xmb-tls.off", "xmb-http.off",
+                                            "resumption.fast", "resumption.off")]
 DNS_OFF = FLAGS + "/dns.off"
+# The boot plugin's mark of a write over the XMB's code that hasn't got it to its menu yet
+# (vitals-xmb/src/xmb_in_place.c): its next start makes it xmb-tls.off; uninstalling deletes it
+XMB_PENDING = FLAGS + "/xmb-in-place.pending"
 LOG = LOGS + "/vitals.log"
 APP_LOG = LOGS + "/vitals-app.log"
 ASSETS = os.path.join(ROOT, "vitals-app", "assets")
@@ -321,7 +327,8 @@ def install(ftp, signed, debug):
     suffix = ".sprx" if signed else ".fake.sprx"
     sources = {LIBSSL: os.path.join(BUILD, f"vitals-ssl-debug{debug}" if debug else "vitals-ssl", "libssl" + suffix),
                LIBHTTP: os.path.join(BUILD, f"vitals-http-debug{debug}" if debug else "vitals-http", "libhttp" + suffix),
-               PLUGIN: os.path.join(BUILD, f"vitals-boot-debug{debug}" if debug else "vitals-boot", "vitals_boot" + suffix),
+               PLUGIN: os.path.join(BUILD, f"vitals-boot-debug{debug}-xmb" if debug else "vitals-boot-xmb", "vitals_boot" + suffix),
+               XMB_IMAGE: os.path.join(BUILD, f"xmb_image-debug{debug}.bin" if debug else "xmb_image.bin"),
                DNS_PLUGIN: os.path.join(BUILD, f"vitals-dns-debug{debug}" if debug else "vitals-dns", "vitals_dns.bin"),
                REDIRECTS: os.path.join(ASSETS, "redirects.txt"),
                DNS: os.path.join(ASSETS, "dns.txt")}
@@ -396,10 +403,10 @@ def uninstall(ftp):
     remove_line(ftp, BOOT_PLUGINS, PLUGIN)
     remove_line(ftp, BOOT_PLUGINS_KERNEL, DNS_PLUGIN)
     move_earlier_layout(ftp)
-    # system/ and logs/ go, and the debug level's marker; the user's lists, the other flags and reports/
+    # system/ and logs/ go, and the debug level's marker and xmb-in-place.pending; the user's lists, the other flags and reports/
     # stay, as on the Vita
-    for path in (PLUGIN, LIBSSL, LIBHTTP, DNS_PLUGIN, BUNDLE, BUNDLE_EARLIER, INSTALLED, *EARLIER_MARKERS,
-                 FLAGS + "/debug.1", FLAGS + "/debug.2",
+    for path in (PLUGIN, LIBSSL, LIBHTTP, XMB_IMAGE, DNS_PLUGIN, BUNDLE, BUNDLE_EARLIER, INSTALLED, *EARLIER_MARKERS,
+                 FLAGS + "/debug.1", FLAGS + "/debug.2", XMB_PENDING,
                  SYSTEM + "/boot_plugins.txt.bak", SYSTEM + "/boot_plugins_kernel.txt.bak", LOG, APP_LOG):
         if delete(ftp, path):
             print(f"{path}: deleted")
@@ -438,8 +445,8 @@ def status(ftp):
         print(f"{listed}:")
         for line in lines:
             print(f"  {line}")
-    for path in [PLUGIN, LIBSSL, LIBHTTP, DNS_PLUGIN, BUNDLE, INSTALLED, REDIRECTS, DNS, USER_AGENT, CUSTOM_CERTS,
-                 *SWITCHES, LOG, APP_LOG]:
+    for path in [PLUGIN, LIBSSL, LIBHTTP, XMB_IMAGE, DNS_PLUGIN, BUNDLE, INSTALLED, REDIRECTS, DNS, USER_AGENT, CUSTOM_CERTS,
+                 *SWITCHES, XMB_PENDING, LOG, APP_LOG]:
         try:
             size = ftp.size(path)
         except ftplib.error_perm:

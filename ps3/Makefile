@@ -15,13 +15,14 @@
 #                           2 also addresses, codes and times); XMB=1 builds in vitals' TLS for the
 #                           XMB itself: vitals' libssl and libhttp written over the XMB's own SSL-C
 #                           and libhttp from system/xmb_image.bin (make xmb-image, made first; -xmb),
-#                           XMB=dry all but the writing (-xmb-dry-run); neither packaged yet
+#                           XMB=dry all but the writing (-xmb-dry-run); the app carries the XMB=1
+#                           builds
 #   make dns-plugin [DEBUG=N]   vitals' DNS kernel plugin, build/vitals-dns/vitals_dns.bin (the raw
 #                           image Cobra loads, checked to be the same wherever it's linked), or
 #                           -debugN's (1 what it did, 2 also where it is)
 #   make http-probe         the libhttp probe (build/http-probe); tools/http_probe.sh runs it in RPCS3
 #   make app [SIGNED=1]     the vitals app, build/vitals-app/vitals-app.pkg: the three debug levels'
-#                           builds of libssl, libhttp, the boot plugin and the DNS kernel plugin, Mozilla's CA bundle, the example
+#                           builds of libssl, libhttp, the boot plugin (XMB=1) and its XMB image and the DNS kernel plugin, Mozilla's CA bundle, the example
 #                           redirects.txt and dns.txt and the changelog inside
 #   make update-certs       refreshes both apps' Mozilla CA bundle (shared/assets/) from curl, checked
 #                           against curl's SHA-256; review and commit the result
@@ -33,7 +34,7 @@
 #                           (vitals-app/tests)
 #   make xmb-image [DEBUG=N]   libssl and libhttp as one image for the XMB's own code (build/xmb_image.bin)
 #   make rpcs3 APP=<app.elf> [DEBUG=N] [SECONDS=60]   runs the app in RPCS3 with that libssl in Sony's place
-#   make install [DEBUG=N] [SIGNED=1]   puts that libssl and libhttp, the boot plugin, the DNS
+#   make install [DEBUG=N] [SIGNED=1]   puts that libssl and libhttp, the boot plugin (XMB=1) and its XMB image, the DNS
 #                           kernel plugin, Mozilla's CA bundle and the example lists on the console
 #                           (tools/ps3_comms.py); not SIGNED=1 on a console: the PlayStation Store
 #                           app hangs on a black screen loading the real-signed libssl and libhttp
@@ -136,8 +137,8 @@ plugin: $(if $(filter 1 dry,$(XMB)),xmb-image)
 		"-DVITALS_XMB_MODULES=$(if $(filter 1 dry,$(XMB)),/src/ps3/$(SSL_DIR)/libssl.prx;/src/ps3/$(HTTP_DIR)/libhttp.prx)" \
 		&& cmake --build $(BOOT_DIR)'
 
-# The app carries every debug level's libssl, libhttp, boot plugin and DNS plugin, so all twelve are
-# built first
+# The app carries every debug level's libssl, libhttp, boot plugin (the XMB build, with the XMB image
+# made from that level's libssl and libhttp) and DNS plugin, so all fifteen are built first
 app:
 	$(MAKE) ssl DEBUG=0
 	$(MAKE) ssl DEBUG=1
@@ -145,9 +146,9 @@ app:
 	$(MAKE) http DEBUG=0
 	$(MAKE) http DEBUG=1
 	$(MAKE) http DEBUG=2
-	$(MAKE) plugin DEBUG=0
-	$(MAKE) plugin DEBUG=1
-	$(MAKE) plugin DEBUG=2
+	$(MAKE) plugin DEBUG=0 XMB=1
+	$(MAKE) plugin DEBUG=1 XMB=1
+	$(MAKE) plugin DEBUG=2 XMB=1
 	$(MAKE) dns-plugin DEBUG=0
 	$(MAKE) dns-plugin DEBUG=1
 	$(MAKE) dns-plugin DEBUG=2
@@ -161,9 +162,12 @@ app:
 	cp build/vitals-http/libhttp$(SPRX) $(APP_STAGING)/USRDIR/libhttp.sprx
 	cp build/vitals-http-debug1/libhttp$(SPRX) $(APP_STAGING)/USRDIR/libhttp-debug1.sprx
 	cp build/vitals-http-debug2/libhttp$(SPRX) $(APP_STAGING)/USRDIR/libhttp-debug2.sprx
-	cp build/vitals-boot/vitals_boot$(SPRX) $(APP_STAGING)/USRDIR/vitals_boot.sprx
-	cp build/vitals-boot-debug1/vitals_boot$(SPRX) $(APP_STAGING)/USRDIR/vitals_boot-debug1.sprx
-	cp build/vitals-boot-debug2/vitals_boot$(SPRX) $(APP_STAGING)/USRDIR/vitals_boot-debug2.sprx
+	cp build/vitals-boot-xmb/vitals_boot$(SPRX) $(APP_STAGING)/USRDIR/vitals_boot.sprx
+	cp build/vitals-boot-debug1-xmb/vitals_boot$(SPRX) $(APP_STAGING)/USRDIR/vitals_boot-debug1.sprx
+	cp build/vitals-boot-debug2-xmb/vitals_boot$(SPRX) $(APP_STAGING)/USRDIR/vitals_boot-debug2.sprx
+	cp build/xmb_image.bin $(APP_STAGING)/USRDIR/xmb_image.bin
+	cp build/xmb_image-debug1.bin $(APP_STAGING)/USRDIR/xmb_image-debug1.bin
+	cp build/xmb_image-debug2.bin $(APP_STAGING)/USRDIR/xmb_image-debug2.bin
 	cp build/vitals-dns/vitals_dns.bin $(APP_STAGING)/USRDIR/vitals_dns.bin
 	cp build/vitals-dns-debug1/vitals_dns.bin $(APP_STAGING)/USRDIR/vitals_dns-debug1.bin
 	cp build/vitals-dns-debug2/vitals_dns.bin $(APP_STAGING)/USRDIR/vitals_dns-debug2.bin
@@ -207,7 +211,9 @@ test: build/ps3dk-include/cell/http.h
 rpcs3: ssl
 	tools/rpcs3_run.sh $(SSL_MODULE) "$(APP)" $(SECONDS)
 
-install: ssl http plugin dns-plugin
+# The boot plugin as the app installs it, the XMB build (with its image)
+install: ssl http dns-plugin
+	$(MAKE) plugin XMB=1
 	python3 tools/ps3_comms.py install $(INSTALL_FLAGS)
 
 # Both apps' Mozilla bundle, from curl (shared/tools/update_certs.py)

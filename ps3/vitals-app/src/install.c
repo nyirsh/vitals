@@ -35,6 +35,10 @@ static const char *const libhttp_builds[VITALS_DEBUG_LEVEL_COUNT] = {"libhttp.sp
                                                                     "libhttp-debug2.sprx"};
 static const char *const boot_builds[VITALS_DEBUG_LEVEL_COUNT] = {"vitals_boot.sprx", "vitals_boot-debug1.sprx",
                                                                   "vitals_boot-debug2.sprx"};
+/* The boot plugin's image of that level's libssl and libhttp for the XMB's own code
+ * (vitals-xmb/tools/xmb_image.py): it must be made from the same builds as the plugin */
+static const char *const xmb_image_builds[VITALS_DEBUG_LEVEL_COUNT] = {"xmb_image.bin", "xmb_image-debug1.bin",
+                                                                       "xmb_image-debug2.bin"};
 static const char *const dns_builds[VITALS_DEBUG_LEVEL_COUNT] = {"vitals_dns.bin", "vitals_dns-debug1.bin",
                                                                  "vitals_dns-debug2.bin"};
 static const char *const level_names[VITALS_DEBUG_LEVEL_COUNT] = {"off", "Basic debug", "Full debug"};
@@ -222,12 +226,14 @@ static int write_installed(int debug_level)
 	return vitals_installed_write() < 0 || vitals_debug_write(debug_level) < 0 ? -1 : 0;
 }
 
-/* The debug level's builds of the four modules, as the Vita's has one per level of each */
+/* The debug level's builds of the four modules, as the Vita's has one per level of each, and the boot
+ * plugin's XMB image */
 static int copy_builds(int debug_level, VitalsNote note)
 {
 	if (copy_file(libssl_builds[debug_level], VITALS_LIBSSL, note) < 0 ||
 	    copy_file(libhttp_builds[debug_level], VITALS_LIBHTTP, note) < 0 ||
 	    copy_file(boot_builds[debug_level], VITALS_PLUGIN, note) < 0 ||
+	    copy_file(xmb_image_builds[debug_level], VITALS_XMB_IMAGE, note) < 0 ||
 	    copy_file(dns_builds[debug_level], VITALS_DNS_PLUGIN, note) < 0)
 		return -1;
 	return 0;
@@ -378,9 +384,10 @@ int vitals_uninstall_run(VitalsNote note)
 	(void)vitals_debug_write(0);
 	/* An earlier version's files first, into their folders (dns.off and the reports stay) */
 	move_earlier_layout(note);
-	/* system/ and logs/ go; the user's lists, flags/ and reports/ stay, as on the Vita, and so does
-	 * the folder when anything's left in it */
-	static const char *const files[] = {VITALS_PLUGIN,      VITALS_LIBSSL,  VITALS_LIBHTTP,
+	/* system/ and logs/ go, and xmb-in-place.pending (the boot plugin's mark of a write over the
+	 * XMB's code that hasn't got it to its menu yet, not a switch of the user's); the user's lists,
+	 * flags/ and reports/ stay, as on the Vita, and so does the folder when anything's left in it */
+	static const char *const files[] = {VITALS_PLUGIN,      VITALS_LIBSSL,  VITALS_LIBHTTP,     VITALS_XMB_IMAGE, VITALS_XMB_IN_PLACE_PENDING,
 	                                    VITALS_DNS_PLUGIN,  VITALS_BUNDLE,  VITALS_CA_SAVED, VITALS_BUNDLE_EARLIER, VITALS_INSTALLED,
 	                                    VITALS_SYSTEM_DIRECTORY "/boot_plugins.txt.bak",
 	                                    VITALS_SYSTEM_DIRECTORY "/boot_plugins_kernel.txt.bak", VITALS_LOG_FILE,
