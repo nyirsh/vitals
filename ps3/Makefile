@@ -197,6 +197,7 @@ test: build/ps3dk-include/cell/http.h
 	ctest --test-dir build/vitals-app-tests --output-on-failure
 	python3 -m unittest discover -s vitals-app/tests -p 'test_*.py'
 	python3 -m unittest discover -s ../shared/tests -p 'test_*.py'
+	python3 -m unittest discover -s tools/tests -p 'test_*.py'
 
 
 rpcs3: ssl

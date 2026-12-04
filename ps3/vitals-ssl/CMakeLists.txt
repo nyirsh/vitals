@@ -21,7 +21,7 @@ option(VITALS_SSL_UNVERIFIED "Connect without checking the server's certificate 
 
 # The library (src/core.c), connections (src/connection.c), on the platform layer (src/platform/);
 # the functions not written yet say they were called (src/spike.c)
-add_executable(libssl
+add_library(libssl_code OBJECT
 	src/core.c
 	src/ca_store.c
 	src/ca_saved.c
@@ -39,26 +39,31 @@ add_executable(libssl
 	src/platform/libc.c
 	src/platform/platform_ps3.c
 	src/platform/pool.c)
-target_compile_definitions(libssl PRIVATE VITALS_DEBUG=${VITALS_DEBUG})
+target_compile_definitions(libssl_code PRIVATE VITALS_DEBUG=${VITALS_DEBUG})
 if(VITALS_SSL_UNVERIFIED)
-	target_compile_definitions(libssl PRIVATE VITALS_SSL_UNVERIFIED=1)
+	target_compile_definitions(libssl_code PRIVATE VITALS_SSL_UNVERIFIED=1)
 	message(WARNING "VITALS_SSL_UNVERIFIED: servers' certificates aren't checked")
 endif()
-target_include_directories(libssl PRIVATE src src/platform ../common ../../shared/include ../vitals-xmb/src)
+target_include_directories(libssl_code PRIVATE src src/platform ../common ../../shared/include ../vitals-xmb/src)
 # The release (../../VERSION) in the module's marker (common/vitals_marker.h)
 include(${CMAKE_CURRENT_SOURCE_DIR}/../../version.cmake)
-target_compile_definitions(libssl PRIVATE VITALS_VERSION="${VITALS_VERSION}")
+target_compile_definitions(libssl_code PRIVATE VITALS_VERSION="${VITALS_VERSION}")
 # No unwind tables (C++ exceptions' and debuggers'; C never reads them): 65 KB less code
-target_compile_options(libssl PRIVATE -Os -Wall -Wextra -Werror -ffunction-sections -fdata-sections
+target_compile_options(libssl_code PRIVATE -Os -Wall -Wextra -Werror -ffunction-sections -fdata-sections
 	-fno-asynchronous-unwind-tables -fno-unwind-tables)
+# Mbed TLS's headers and its options file (a PUBLIC definition), for the code
+target_link_libraries(libssl_code PRIVATE mbedtls mbedx509 tfpsacrypto)
+# The module: that code, linked with the import stubs it calls
+add_executable(libssl $<TARGET_OBJECTS:libssl_code>)
 # No libc of its own: what Mbed TLS needs from one is liblv2's (src/platform/libc.c), as Sony's
 # libssl, so anything else it reaches for fails the link
 target_link_options(libssl PRIVATE -nodefaultlibs -Wl,--gc-sections
 	# Where each function lands, for reading a crash's address (build/vitals-ssl/libssl.map)
 	"-Wl,-Map=${CMAKE_CURRENT_BINARY_DIR}/libssl.map")
-target_link_libraries(libssl PRIVATE mbedtls mbedx509 tfpsacrypto
-	"${PS3DK}/ppu/lib/liblv2_stub.a" "${PS3DK}/ppu/lib/libnet_stub.a"
-	"${PS3DK}/ppu/lib/libfs_stub.a" gcc)
+target_link_libraries(libssl PRIVATE mbedtls mbedx509 tfpsacrypto gcc)
+# liblv2, libnet and libfs, with only the functions libssl calls (cmake/vitals.cmake)
+vitals_trimmed_stubs(libssl OBJECTS libssl_code ARCHIVES mbedtls mbedx509 tfpsacrypto
+	STUBS ${VITALS_STUB_LV2} ${VITALS_STUB_NET} ${VITALS_STUB_FS})
 
 # The module info as Sony's: cellSsl_Library 1.1, attributes 0x0006. The XMB's copy
 # (VITALS_SSL_XMB_COPY, system/libssl-xmb.sprx) has a name of its own, no attributes and no cellSsl
@@ -66,7 +71,7 @@ target_link_libraries(libssl PRIVATE mbedtls mbedx509 tfpsacrypto
 # (vitals-xmb/src/vitals_xmb.h), so nothing in the XMB can link to it
 option(VITALS_SSL_XMB_COPY "libssl for the XMB: no cellSsl library, a module name of its own" OFF)
 if(VITALS_SSL_XMB_COPY)
-	target_compile_definitions(libssl PRIVATE VITALS_SSL_XMB_COPY=1)
+	target_compile_definitions(libssl_code PRIVATE VITALS_SSL_XMB_COPY=1)
 	set(VITALS_SSL_MODULE_NAME vitals_ssl_xmb)
 	set(VITALS_SSL_MODULE_ATTRIBUTES 0x0000)
 else()

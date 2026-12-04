@@ -54,11 +54,15 @@ endif()
 # The boot plugin Cobra loads into the XMB: redirects Sony's libssl to vitals' (src/boot.c), and
 # gives the XMB vitals' TLS (../vitals-xmb/src/xmb.c, xmb_bridge.S)
 # With the redirect list's parser, for the boot notification's count (../../shared/src/host_map.c)
-add_executable(vitals_boot ${VITALS_BOOT_SOURCES})
-target_include_directories(vitals_boot PRIVATE ../common ../../shared/include ../vitals-xmb/src)
-target_compile_options(vitals_boot PRIVATE -Os -Wall -Wextra -Werror
+# Compiled apart from its link, so its import stubs can be trimmed to what it calls (vitals_trimmed_stubs,
+# cmake/vitals.cmake): it sits in the XMB the whole time
+add_library(vitals_boot_code OBJECT ${VITALS_BOOT_SOURCES})
+target_include_directories(vitals_boot_code PRIVATE ../common ../../shared/include ../vitals-xmb/src)
+target_compile_options(vitals_boot_code PRIVATE -Os -Wall -Wextra -Werror
 	-fno-asynchronous-unwind-tables -fno-unwind-tables)
-target_compile_definitions(vitals_boot PRIVATE ${VITALS_BOOT_DEFINITIONS})
+target_compile_definitions(vitals_boot_code PRIVATE ${VITALS_BOOT_DEFINITIONS})
+add_executable(vitals_boot $<TARGET_OBJECTS:vitals_boot_code>)
+vitals_trimmed_stubs(vitals_boot OBJECTS vitals_boot_code STUBS ${VITALS_STUB_LV2})
 
 vitals_add_prx(vitals_boot
     NAME vitals_boot
@@ -67,11 +71,13 @@ vitals_add_prx(vitals_boot
     SIGN)
 
 # The same plugin staying loaded once started, for checking that the loader takes it (see boot.c)
-add_executable(vitals_boot_stay ${VITALS_BOOT_SOURCES})
-target_include_directories(vitals_boot_stay PRIVATE ../common ../../shared/include ../vitals-xmb/src)
-target_compile_definitions(vitals_boot_stay PRIVATE VITALS_BOOT_STAY ${VITALS_BOOT_DEFINITIONS})
-target_compile_options(vitals_boot_stay PRIVATE -Os -Wall -Wextra -Werror
+add_library(vitals_boot_stay_code OBJECT ${VITALS_BOOT_SOURCES})
+target_include_directories(vitals_boot_stay_code PRIVATE ../common ../../shared/include ../vitals-xmb/src)
+target_compile_definitions(vitals_boot_stay_code PRIVATE VITALS_BOOT_STAY ${VITALS_BOOT_DEFINITIONS})
+target_compile_options(vitals_boot_stay_code PRIVATE -Os -Wall -Wextra -Werror
 	-fno-asynchronous-unwind-tables -fno-unwind-tables)
+add_executable(vitals_boot_stay $<TARGET_OBJECTS:vitals_boot_stay_code>)
+vitals_trimmed_stubs(vitals_boot_stay OBJECTS vitals_boot_stay_code STUBS ${VITALS_STUB_LV2})
 vitals_add_prx(vitals_boot_stay
     NAME vitals_boot
     VERSION 1.0

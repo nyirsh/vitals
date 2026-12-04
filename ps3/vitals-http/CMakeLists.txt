@@ -21,15 +21,11 @@ if(VITALS_HTTP_USER_AGENT_LENGTH EQUAL 0 OR VITALS_HTTP_USER_AGENT_LENGTH GREATE
 	message(FATAL_ERROR "VITALS_HTTP_USER_AGENT must be 1..127 printable ASCII characters, without \" \\ # $ ; ` '")
 endif()
 
-# libssl as Sony's libhttp imports it, by NID (cellssl_imports.yml, tools/gen_ssl_imports.py): with
-# vitals installed, vitals' libssl answers
-ps3_prx_stub_library(vitals_cellssl_stub EXPORTS cellssl_imports.yml)
-
 # libhttp rewritten (README, plan step 5): init and end (src/core.c), clients (src/client.c),
 # transactions (src/transaction.c), https through libssl (src/tls.c), header lists (src/headers.c), on the platform
 # layer (src/platform/); the functions not written yet still say they were called (src/spike.c).
 # Sony's two libraries are exported as Sony lays them out (src/exports.S)
-add_executable(libhttp
+add_library(libhttp_code OBJECT
 	src/core.c
 	src/client.c
 	src/headers.c
@@ -51,17 +47,24 @@ add_executable(libhttp
 	src/libc.c
 	src/platform/platform_ps3.c
 	src/exports.S)
-target_include_directories(libhttp PRIVATE src ../common ../../shared/include ../vitals-xmb/src)
-target_compile_definitions(libhttp PRIVATE VITALS_DEBUG=${VITALS_DEBUG} VH_DEFAULT_SUFFIX="${VITALS_HTTP_USER_AGENT}")
+target_include_directories(libhttp_code PRIVATE src ../common ../../shared/include ../vitals-xmb/src)
+target_compile_definitions(libhttp_code PRIVATE VITALS_DEBUG=${VITALS_DEBUG} VH_DEFAULT_SUFFIX="${VITALS_HTTP_USER_AGENT}")
 # The release (../../VERSION) in the module's marker (common/vitals_marker.h)
 include(${CMAKE_CURRENT_SOURCE_DIR}/../../version.cmake)
-target_compile_definitions(libhttp PRIVATE VITALS_VERSION="${VITALS_VERSION}")
-target_compile_options(libhttp PRIVATE -Os -Wall -Wextra -Werror -ffunction-sections -fdata-sections
+target_compile_definitions(libhttp_code PRIVATE VITALS_VERSION="${VITALS_VERSION}")
+target_compile_options(libhttp_code PRIVATE -Os -Wall -Wextra -Werror -ffunction-sections -fdata-sections
 	-fno-asynchronous-unwind-tables -fno-unwind-tables)
+# The module: that code, linked with the import stubs it calls
+add_executable(libhttp $<TARGET_OBJECTS:libhttp_code>)
 target_link_options(libhttp PRIVATE -nodefaultlibs -Wl,--gc-sections
 	"-Wl,-Map=${CMAKE_CURRENT_BINARY_DIR}/libhttp.map")
-target_link_libraries(libhttp PRIVATE vitals_cellssl_stub "${PS3DK}/ppu/lib/liblv2_stub.a" "${PS3DK}/ppu/lib/libnet_stub.a"
-	"${PS3DK}/ppu/lib/libfs_stub.a" gcc)
+target_link_libraries(libhttp PRIVATE gcc)
+# libssl as Sony's libhttp imports it, by NID (cellssl_imports.yml, tools/gen_ssl_imports.py: with
+# vitals installed, vitals' libssl answers), and liblv2, libnet and libfs: each with only the
+# functions libhttp calls (cmake/vitals.cmake)
+vitals_trimmed_stubs(libhttp OBJECTS libhttp_code
+	STUBS "vitals_cellssl=${CMAKE_CURRENT_SOURCE_DIR}/cellssl_imports.yml"
+	${VITALS_STUB_LV2} ${VITALS_STUB_NET} ${VITALS_STUB_FS})
 
 # The module info as Sony's: cellHttp_Library 1.1, attributes 0x0006
 vitals_add_prx(libhttp
