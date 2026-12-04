@@ -5,8 +5,8 @@
  * image (xmb_in_place.c says how):
  *
  * 1. Checks, writing nothing: xmb-tls.off and xmb-http.off aren't there, and the last boot ended
- *    properly (the system's turnoff marker, which the write puts in place itself first, so a boot it
- *    takes down leaves the XMB alone on the next).
+ *    properly (the system's turnoff marker, which the system writes a few seconds after the write,
+ *    so a boot the write takes down leaves the XMB alone on the next).
  * 2. On a thread of its own (the system's module loader waits while the boot plugin's module_start
  *    runs, and written from there the XMB never brought its menu up): the XMB hasn't started its SSL
  *    or libhttp, so no object of Sony's ever reaches vitals'; then the image, written

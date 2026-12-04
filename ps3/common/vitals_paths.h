@@ -71,7 +71,7 @@
 #define VITALS_APP_LOG VITALS_LOGS_DIRECTORY "/vitals-app.log"
 
 /* The system's own marker while it runs: written a few seconds into each boot, deleted at a proper
- * shutdown (vitals-boot/src/boot.c reads it; vitals-xmb/src/xmb_in_place.c writes it early) */
+ * shutdown (vitals-boot/src/boot.c reads it; vitals-xmb/src/xmb_in_place.c never waits for it nor writes it) */
 #define VITALS_SYSTEM_TURNOFF "/dev_hdd0/tmp/turnoff"
 
 /* The boot plugin, where Cobra's boot_plugins.txt lists it */

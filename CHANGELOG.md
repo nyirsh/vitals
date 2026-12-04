@@ -4,6 +4,8 @@
 
 - (PS3) The XMB is now also using vitals modules
 - (PS3) The app has a new options switch, XMB: turns vitals' TLS and HTTP for the XMB itself on or off
+- (PS3) If a boot doesn't end properly, the next one leaves the XMB on Sony's TLS and HTTP
+- (Vita, PS3) vitals' SSL library is smaller and takes less memory, with no slower connections
 
 ## 2.3
 

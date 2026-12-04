@@ -9,17 +9,17 @@
  *    its own, the data's fixups applied (its address), its imports given the descriptors the system's
  *    loader gave this plugin's own imports of the same functions (the in-place build imports them all,
  *    trim_stubs.py --imports-of), the exports and starts read and checked.
- * 3. Before writing: a copy of the block (to put back), the XMB checked again (its block, and SSL and
- *    HTTP not started), and the system's turnoff marker written, so a boot this takes down leaves
- *    the XMB alone on the next.
- * 4. The code streamed over the block: each piece with its fixups, and the XMB's binary search (the
- *    one function of the block the rest of the XMB calls directly) copied from the XMB into its
- *    place; each piece read back.
+ * 3. Before writing, right away (the system's turnoff marker neither awaited nor written: see
+ *    there): a copy of the block (to put back);
+ *    the XMB checked again (its block, and SSL and HTTP not started).
+ * 4. The XMB's binary search (the one function of the block the rest of the XMB calls directly, all
+ *    through its boot) copied from the XMB into the place the image has for it, and its callers
+ *    pointed there (keep_moved); then the code streamed over the block: each piece with its fixups,
+ *    the binary search's copy in its place again; each piece read back.
  * 5. libssl's and libhttp's module_start called, then the XMB's callers pointed at vitals': each
- *    export's descriptor given vitals' code and TOC, each call a bl to its island, the search's
- *    caller a bl to its copy, and the search's own descriptor (the XMB exports it, stdc's bsearch,
- *    to the modules it loads) its copy's code. Anything failing before the callers are all pointed puts the XMB back
- *    as it was; vitals' data pages stay the XMB's once a module has started.
+ *    export's descriptor given vitals' code and TOC, each call a bl to its island. Anything failing
+ *    before the callers are all pointed puts the XMB back as it was, the binary search first;
+ *    vitals' data pages stay the XMB's once a module has started.
  *
  * A dry run (VITALS_XMB_DRY_RUN) does 1, 2 and 4, writes nothing, logs the data's address and the
  * checksums of the code and data it would write (the data's before its imports, which are this
@@ -42,8 +42,6 @@
 #define LV2_FS_OPEN 801
 #define LV2_FS_READ 802
 #define LV2_FS_CLOSE 804
-#define LV2_O_WRONLY 0x1
-#define LV2_O_CREAT 0x40
 #define LV2_MEMORY_ALLOCATE 348
 #define LV2_MEMORY_FREE 349
 #define LV2_MEMORY_SIZE 352
@@ -407,14 +405,17 @@ static int start_row(const uint8_t *row, void *context)
 	return 1;
 }
 
-/* The turnoff marker the system writes a few seconds into each boot and deletes at a proper shutdown,
- * written now if it isn't there yet: a boot the writing takes down is one that "didn't end properly"
- * to the next, which leaves the XMB alone (vitals-boot/src/boot.c), however early it went down */
-static int marked(const char *path)
+/* The system's turnoff marker: written a few seconds after the write (about 11 s into the boot,
+ * against about 4.5 s for the write) and deleted at a proper shutdown, so a boot the write takes down
+ * still leaves the XMB alone on the next (vitals-boot/src/boot.c). Neither awaited nor written here:
+ * awaited, the XMB has started its own SSL and HTTP by then; written before the system's own check of
+ * it, the system took each boot for one that didn't end properly, boot after boot. Only looked at for
+ * the log */
+#if VITALS_DEBUG >= 1
+static int there(const char *path)
 {
 	int fd = -1;
-	lv2syscall6(LV2_FS_OPEN, (uint64_t)(uintptr_t)path, LV2_O_WRONLY | LV2_O_CREAT, (uint64_t)(uintptr_t)&fd, 0666, 0,
-	            0);
+	lv2syscall6(LV2_FS_OPEN, (uint64_t)(uintptr_t)path, 0, (uint64_t)(uintptr_t)&fd, 0, 0, 0);
 	if (p1 != 0)
 		return 0;
 	{
@@ -422,6 +423,7 @@ static int marked(const char *path)
 	}
 	return 1;
 }
+#endif
 
 static uint32_t branch_link(uint32_t site, uint32_t target)
 {
@@ -442,17 +444,12 @@ static int write_checked(uint32_t address, const void *data, uint32_t size)
 	return vitals_xmb_write_code(address, data, size) == 0 && reads_back(address, data, size);
 }
 
-/* The calls and descriptors put back as xmb_493.h has them, whatever was written of them */
+/* The exports' calls and descriptors put back as xmb_493.h has them, whatever was written of them
+ * (the binary search's are keep_undone's) */
 static void redirects_undone(void)
 {
 	for (uint32_t i = 0; i < XMB_CALL_COUNT; ++i)
 		(void)vitals_xmb_write_code(k_xmb_calls[i].site, &k_xmb_calls[i].instruction, 4);
-	for (uint32_t i = 0; i < XMB_KEEP_CALL_COUNT; ++i)
-		(void)vitals_xmb_write_code(k_xmb_keep_calls[i].site, &k_xmb_keep_calls[i].instruction, 4);
-	for (uint32_t i = 0; i < XMB_KEEP_DESCRIPTOR_COUNT; ++i) {
-		uint32_t keep = XMB_KEEP;
-		(void)vitals_xmb_write_code(k_xmb_keep_descriptors[i], &keep, 4);
-	}
 	uint32_t toc = word_at(k_xmb_ssl[0].descriptor + 4);
 	for (uint32_t i = 0; i < XMB_DESCRIPTOR_COUNT; ++i) {
 		uint32_t words[2] = {xmb_function(k_xmb_descriptors[i].export)->code, toc};
@@ -471,10 +468,52 @@ static void block_restored(uint32_t backup)
 		VITALS_LOG("xmb: in place: the XMB's own code put back");
 }
 
+/* 4a. The XMB's binary search, before anything goes over it: the XMB runs it all through its boot,
+ * SSL or not, so its copy goes in first (where the image has room for it, in the block) and its callers
+ * are pointed there, the direct call a bl and the descriptor the XMB exports it with (stdc's bsearch,
+ * to the modules it loads; its TOC stays the XMB's). Only then is the block written over: pointed
+ * there at the end, as before, its callers ran into vitals' code while the block was written, the
+ * modules started and the exports redirected, and a boot whose XMB used it then went down */
+static int keep_moved(const ImageHeader *header, const uint8_t *keep)
+{
+	if (!write_checked(header->keep, keep, XMB_KEEP_SIZE)) {
+		VITALS_LOG("xmb: in place: the binary search's copy didn't take, at" " %08X", (unsigned)(header->keep));
+		return 0;
+	}
+	for (uint32_t i = 0; i < XMB_KEEP_CALL_COUNT; ++i) {
+		const XmbCall *c = &k_xmb_keep_calls[i];
+		uint32_t word = branch_link(c->site, header->keep);
+		if (!write_checked(c->site, &word, 4)) {
+			VITALS_LOG("xmb: in place: a call didn't take, at" " %08X", (unsigned)(c->site));
+			return 0;
+		}
+	}
+	for (uint32_t i = 0; i < XMB_KEEP_DESCRIPTOR_COUNT; ++i) {
+		uint32_t moved = header->keep;
+		if (!write_checked(k_xmb_keep_descriptors[i], &moved, 4)) {
+			VITALS_LOG("xmb: in place: bsearch's descriptor didn't take, at" " %08X", (unsigned)(k_xmb_keep_descriptors[i]));
+			return 0;
+		}
+	}
+	return 1;
+}
+
+/* The binary search back where the XMB had it, before the block is: its own code first, then its
+ * callers (its copy still there meanwhile) */
+static void keep_undone(const uint8_t *keep)
+{
+	(void)vitals_xmb_write_code(XMB_KEEP, keep, XMB_KEEP_SIZE);
+	for (uint32_t i = 0; i < XMB_KEEP_CALL_COUNT; ++i)
+		(void)vitals_xmb_write_code(k_xmb_keep_calls[i].site, &k_xmb_keep_calls[i].instruction, 4);
+	for (uint32_t i = 0; i < XMB_KEEP_DESCRIPTOR_COUNT; ++i) {
+		uint32_t own = XMB_KEEP;
+		(void)vitals_xmb_write_code(k_xmb_keep_descriptors[i], &own, 4);
+	}
+}
+
 /* 5. The XMB's callers to vitals': each export's descriptor gets vitals' function's (its code and
- * TOC), each call a bl to its island (which goes through the bridge, for the TOC), the binary search's
- * caller a bl to its copy */
-static int redirected(const Load *load, const ImageHeader *header)
+ * TOC), each call a bl to its island (which goes through the bridge, for the TOC) */
+static int redirected(const Load *load)
 {
 	for (uint32_t i = 0; i < XMB_DESCRIPTOR_COUNT; ++i) {
 		const XmbDescriptor *d = &k_xmb_descriptors[i];
@@ -490,24 +529,6 @@ static int redirected(const Load *load, const ImageHeader *header)
 		uint32_t word = branch_link(c->site, load->exports[c->export].island);
 		if (!write_checked(c->site, &word, 4)) {
 			VITALS_LOG("xmb: in place: a call didn't take, at" " %08X", (unsigned)(c->site));
-			return 0;
-		}
-	}
-	for (uint32_t i = 0; i < XMB_KEEP_CALL_COUNT; ++i) {
-		const XmbCall *c = &k_xmb_keep_calls[i];
-		uint32_t word = branch_link(c->site, header->keep);
-		if (!write_checked(c->site, &word, 4)) {
-			VITALS_LOG("xmb: in place: a call didn't take, at" " %08X", (unsigned)(c->site));
-			return 0;
-		}
-	}
-	/* The keep is the XMB's bsearch, which it exports (stdc) to the modules it loads: they call it
-	 * through its descriptor, whose code word goes to the copy too (the TOC stays the XMB's). Missed,
-	 * the XMB's UI plugins, loaded after this, called into vitals' code and the menu never came up */
-	for (uint32_t i = 0; i < XMB_KEEP_DESCRIPTOR_COUNT; ++i) {
-		uint32_t keep = header->keep;
-		if (!write_checked(k_xmb_keep_descriptors[i], &keep, 4)) {
-			VITALS_LOG("xmb: in place: bsearch's descriptor didn't take, at" " %08X", (unsigned)(k_xmb_keep_descriptors[i]));
 			return 0;
 		}
 	}
@@ -652,7 +673,7 @@ int vitals_xmb_in_place(int dry)
 		return XMB_FAILED;
 	}
 	uint8_t *io = (uint8_t *)(uintptr_t)scratch;
-	int state = XMB_FAILED, written = 0, keep_data = 0;
+	int state = XMB_FAILED, written = 0, keep_data = 0, keep_away = 0;
 	uint32_t data_address = 0, backup = 0;
 	Reader reader = {-1, 0};
 	ImageHeader header;
@@ -701,8 +722,11 @@ int vitals_xmb_in_place(int dry)
 	for (uint32_t i = 0; i < XMB_KEEP_SIZE; ++i)
 		keep[i] = *(volatile const uint8_t *)(uintptr_t)(XMB_KEEP + i);
 	if (!dry) {
-		/* 4. A copy of the block to put back if anything fails, the XMB checked once more (it may have
-		 * started SSL or HTTP while the image loaded), and the turnoff marker in place */
+#if VITALS_DEBUG >= 1
+		VITALS_LOG("xmb: in place: the system's turnoff marker there yet: %d", there(VITALS_SYSTEM_TURNOFF));
+#endif
+		/* 4. A copy of the block to put back if anything fails, and the XMB checked once more (it may
+		 * have started SSL or HTTP while the image loaded) */
 		uint32_t block_size = XMB_BLOCK_END - XMB_BLOCK_START;
 		backup = allocate((block_size + PAGE - 1) / PAGE * PAGE);
 		if (backup == 0) {
@@ -720,12 +744,12 @@ int vitals_xmb_in_place(int dry)
 			state = XMB_TOO_LATE;
 			goto done;
 		}
-		if (!marked(VITALS_SYSTEM_TURNOFF)) {
-			VITALS_LOG("xmb: in place: the turnoff marker couldn't be written; nothing written");
-			goto done;
-		}
-		VITALS_LOG("xmb: in place: writing vitals' code over the XMB's SSL-C and libhttp");
+		/* written first: from the copy's write on, a failure puts the block back */
 		written = 1;
+		keep_away = 1;
+		if (!keep_moved(&header, keep))
+			goto done;
+		VITALS_LOG("xmb: in place: writing vitals' code over the XMB's SSL-C and libhttp");
 	}
 	uint32_t keep_at = header.keep - header.block_start, next = 0, code_hash = 0x811C9DC5u;
 	for (uint32_t offset = 0; offset < header.code_size; offset += IO_SIZE) {
@@ -783,7 +807,7 @@ int vitals_xmb_in_place(int dry)
 	}
 	/* From here vitals' data is the XMB's, whatever happens */
 	keep_data = 1;
-	if (!redirected(&load, &header)) {
+	if (!redirected(&load)) {
 		redirects_undone();
 		goto done;
 	}
@@ -794,9 +818,13 @@ int vitals_xmb_in_place(int dry)
 
 done:
 	reader_close(&reader);
-	/* Failed with the block written over: Sony's code back (nothing reaches vitals' code then) */
-	if (written)
+	/* Failed with the block written over: Sony's code back (nothing reaches vitals' code then), the
+	 * binary search first */
+	if (written) {
+		if (keep_away)
+			keep_undone(keep);
 		block_restored(backup);
+	}
 	release(backup);
 	if (state != XMB_ON && !keep_data)
 		release(data_address);

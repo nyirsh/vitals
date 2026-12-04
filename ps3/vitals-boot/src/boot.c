@@ -66,8 +66,9 @@
 #define VITALS_LV2_FS_OPEN 801
 #define VITALS_FS_READ_ONLY 0
 
-#if VITALS_DEBUG >= 1
-/* The log's sink here (vitals_log_sink.h): no C library, and vitals_log for the line */
+#if VITALS_DEBUG >= 1 || defined(VITALS_XMB_LOGS)
+/* The log's sink here (vitals_log_sink.h): no C library, and vitals_log for the line (VITALS_XMB_LOGS:
+ * for the XMB code's own level, vitals-boot/CMakeLists.txt's VITALS_XMB_DEBUG) */
 void vitals_log_plain(const char *format, ...)
 {
 	char line[200];
