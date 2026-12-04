@@ -216,6 +216,7 @@ Available build options:
 
 | Option         | Default                  | Effect                                                                                                                                                                                       |
 | -------------- | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `EDITION`      | `LITE`                   | `LITE` leaves out of `vitals-ssl` and the app's Mbed TLS the crypto no console client needs (ARIA, Camellia, CCM, RIPEMD-160, SHA-3, finite-field Diffie-Hellman, rare curves and more: [shared/mbedtls/psa_lite_config.h](../shared/mbedtls/psa_lite_config.h)), 196 KB loaded in place of 245; `FULL` builds Mbed TLS's full set |
 | `TLS_HEAP_KIB` | `64`                     | memory (KiB) `vitals-http` keeps for TLS state, in a process's first https use                                                                                                                |
 | `USER_AGENT`   | `libhttp/3.74 (PS Vita)` | what `vitals-http` puts after each app's own User-Agent, unless `useragent.txt` gives another; up to 127 printable ASCII characters, without quotes, backslashes, backticks, `#`, `$` or `;` |
 

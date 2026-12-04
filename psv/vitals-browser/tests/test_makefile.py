@@ -30,6 +30,14 @@ class BrowserMakefileTests(unittest.TestCase):
         self.assertIn("docker run", output)
         self.assertIn("make -C vitals-browser DEBUG=2", output)
 
+    def test_edition_reaches_the_crypto_builds(self):
+        # LITE by default, FULL when asked, through the root Makefile too; anything else stops make
+        self.assertIn("-DVITALS_EDITION=LITE", dry_run(ROOT / "vitals-ssl"))
+        self.assertIn("-DVITALS_EDITION=FULL", dry_run(ROOT / "vitals-ssl", "EDITION=FULL"))
+        self.assertIn("EDITION=FULL", dry_run(ROOT, "vitals-ssl", "EDITION=FULL", "NATIVE=0"))
+        with self.assertRaises(subprocess.CalledProcessError):
+            dry_run(ROOT, "vitals-ssl", "EDITION=SMALL", "NATIVE=0")
+
     def test_root_options_reach_the_providers_natively(self):
         # With NATIVE=1 (the default when VITASDK names an SDK) it runs here, with the same options
         # A stand-in SDK: the Makefile only checks its compiler is there

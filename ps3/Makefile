@@ -48,10 +48,15 @@
 #   make upload-app [SIGNED=1]   builds the app and puts it in the console's /dev_hdd0/packages/
 #   make pull               pulls the newest published image (nyirsh/vitals-ps3-sdk:latest)
 #   make editor             VS Code's navigation and errors with the image's headers (after make)
+# EDITION=FULL (any of these) builds Mbed TLS's full crypto set; LITE, the default, leaves out what no
+# console client needs
 # The console is PS3_HOST in the repository's .env (cp ../.env.example ../.env), or make's or the environment's PS3_HOST
 
 DEBUG ?= 0
 SIGNED ?= 0
+# LITE (the default) leaves the crypto no console client needs out of libssl and the app's Mbed TLS
+# (../shared/mbedtls/psa_lite_config.h); FULL builds Mbed TLS's full set
+EDITION ?= LITE
 USER_AGENT ?= libhttp/4.9.3-000 (CellOS)
 SECONDS ?= 60
 # The build image, as published (also ghcr.io/nyirsh/vitals-ps3-sdk); IMAGE= for another tag
@@ -65,6 +70,9 @@ endif
 
 ifeq ($(filter 0 1 2,$(DEBUG)),)
 $(error DEBUG must be 0, 1 or 2)
+endif
+ifeq ($(filter LITE FULL,$(EDITION)),)
+$(error EDITION must be LITE or FULL)
 endif
 
 # The console: on make's command line (make reboot PS3_HOST=...), else tools/ps3_comms.py reads ../.env
@@ -90,7 +98,7 @@ INSTALL_FLAGS =$(if $(filter 1,$(SIGNED)),--signed) $(if $(filter-out 0,$(DEBUG)
 all: app
 
 ssl:
-	$(DOCKER) '$(ENV) && cmake -Wno-deprecated -G Ninja -S vitals-ssl -B $(SSL_DIR) -DCMAKE_TOOLCHAIN_FILE=$(TOOLCHAIN) -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+	$(DOCKER) '$(ENV) && cmake -Wno-deprecated -G Ninja -S vitals-ssl -B $(SSL_DIR) -DVITALS_EDITION=$(EDITION) -DCMAKE_TOOLCHAIN_FILE=$(TOOLCHAIN) -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
 		-DVITALS_DEBUG=$(DEBUG) -DVITALS_SSL_XMB_COPY=$(if $(filter 1,$(XMB_COPY)),ON,OFF) && cmake --build $(SSL_DIR)'
 
 # libhttp rewritten (README, plan step 5), with DEBUG's log as libssl's (build/vitals-http-debugN);
@@ -118,7 +126,7 @@ http-burst:
 # the PS3; its lines go to /dev_hdd0/vitals-timing.txt
 crypto-timing:
 	$(DOCKER) '$(ENV) && cmake -Wno-deprecated -G Ninja -S tests/crypto-timing -B build/crypto-timing \
-		-DCMAKE_TOOLCHAIN_FILE=$(TOOLCHAIN) && cmake --build build/crypto-timing'
+		-DVITALS_EDITION=$(EDITION) -DCMAKE_TOOLCHAIN_FILE=$(TOOLCHAIN) && cmake --build build/crypto-timing'
 
 # The boot plugin, with DEBUG's log (build/vitals-boot-debugN)
 plugin:
@@ -169,7 +177,7 @@ app:
 	cp ../THIRD_PARTY_NOTICES.md $(APP_STAGING)/USRDIR/THIRD_PARTY_NOTICES.md
 	cp ../licenses/*.txt $(APP_STAGING)/USRDIR/licenses/
 	cp vitals-app/pkg/PIC0.PNG vitals-app/pkg/PIC1.PNG vitals-app/pkg/PIC2.PNG $(APP_STAGING)/
-	$(DOCKER) '$(ENV) && cmake -Wno-deprecated -G Ninja -S vitals-app -B build/vitals-app -DCMAKE_TOOLCHAIN_FILE=$(TOOLCHAIN) -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+	$(DOCKER) '$(ENV) && cmake -Wno-deprecated -G Ninja -S vitals-app -B build/vitals-app -DVITALS_EDITION=$(EDITION) -DCMAKE_TOOLCHAIN_FILE=$(TOOLCHAIN) -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
 		-DSTAGING=/src/ps3/$(APP_STAGING) && cmake --build build/vitals-app'
 
 # The screens as BMPs and PNGs (sips), with CoreText's Helvetica Neue for the PS3's font
@@ -185,10 +193,10 @@ preview:
 	for f in build/preview/*.bmp; do sips -s format png "$$f" --out "$${f%.bmp}.png" >/dev/null; done
 
 test: build/ps3dk-include/cell/http.h
-	cmake -Wno-deprecated -S tests/host -B build/tests-host -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+	cmake -Wno-deprecated -S tests/host -B build/tests-host -DVITALS_EDITION=$(EDITION) -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
 	cmake --build build/tests-host -j8
 	ctest --test-dir build/tests-host --output-on-failure
-	cmake -Wno-deprecated -S vitals-app/tests -B build/vitals-app-tests -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+	cmake -Wno-deprecated -S vitals-app/tests -B build/vitals-app-tests -DVITALS_EDITION=$(EDITION) -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
 	cmake --build build/vitals-app-tests -j8
 	ctest --test-dir build/vitals-app-tests --output-on-failure
 	python3 -m unittest discover -s vitals-app/tests -p 'test_*.py'

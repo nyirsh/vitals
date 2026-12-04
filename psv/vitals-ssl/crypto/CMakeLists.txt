@@ -13,7 +13,10 @@ set(MBEDTLS_USER_CONFIG_FILE "${VITALS_SHARED_MBEDTLS}/mbedtls_user_config.h" CA
 if(NOT VITALS_PSA_USER_CONFIG)
     set(VITALS_PSA_USER_CONFIG "${CMAKE_CURRENT_LIST_DIR}/psa_user_config.h")
 endif()
-set(TF_PSA_CRYPTO_USER_CONFIG_FILE "${VITALS_PSA_USER_CONFIG}" CACHE FILEPATH "" FORCE)
+# With the edition's (VITALS_EDITION: LITE leaves out what no console client needs)
+include("${VITALS_SHARED_MBEDTLS}/edition.cmake")
+vitals_psa_config(VITALS_PSA_CONFIG_FILE "${VITALS_PSA_USER_CONFIG}")
+set(TF_PSA_CRYPTO_USER_CONFIG_FILE "${VITALS_PSA_CONFIG_FILE}" CACHE FILEPATH "" FORCE)
 
 include(FetchContent)
 include_directories(BEFORE "${CMAKE_CURRENT_LIST_DIR}")

@@ -170,6 +170,18 @@ A build can carry another default in place of `libhttp/4.9.3-000 (CellOS)`, as t
 `USER_AGENT`: `make http USER_AGENT='libhttp/4.9.3-000 (CellOS) MyFork/1.0'` (1 to 127 printable
 ASCII characters, without `" \ # $ ; `` ` `` '`); `useragent.txt` still takes its place.
 
+## Editions
+
+`EDITION=LITE`, the default, leaves out of libssl and the app's Mbed TLS the crypto no console
+client needs: the ARIA and Camellia ciphers, CCM, CMAC, CFB and OFB, RIPEMD-160 and SHA-3,
+finite-field Diffie-Hellman, password-based key exchange, the Brainpool, secp256k1 and Curve448
+curves, and what only a server or key writer does
+([shared/mbedtls/psa_lite_config.h](../shared/mbedtls/psa_lite_config.h), with why each is safe to
+leave out). libssl then takes 448 KB of a game's or the XMB's memory in place of 576. `EDITION=FULL`
+builds Mbed TLS's full set, as before (`make EDITION=FULL`, or with any of the targets below).
+A server can't ask for what's left out, as the client lists what it supports; only a private CA in
+`custom-certs.pem` that signs with one of those curves or hashes would be refused.
+
 ## Kept connections
 
 As Sony's, vitals' libhttp keeps a client's connections open for its next requests while keep-alive
