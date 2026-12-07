@@ -851,6 +851,77 @@ static int follow(VhTransaction *t, const char *location)
 	return rc;
 }
 
+/* The rest of a response's body, read and dropped. Here and in the two below, out of
+ * read_response, so that its frame stays small: a 401's answer calls the game's callback on top
+ * of it (auth.c) */
+static __attribute__((noinline)) int drain_body(VhTransaction *t)
+{
+	unsigned char drain[512];
+	size_t got = 0;
+	int rc = 0;
+	while (!t->body_done && (rc = read_body(t, drain, sizeof(drain), &got)) == 0 && got != 0)
+		;
+	return rc;
+}
+
+/* A redirect to location followed: the game's callback asked, the request sent again */
+static __attribute__((noinline)) int take_redirect(VhTransaction *t, const char *location)
+{
+	int rc;
+	char target[1024];
+	snprintf(target, sizeof(target), "%s", location);
+	notify(t, CELL_HTTP_TRANSACTION_STATE_SETTING_REDIRECTION);
+	VhClient *client = t->client;
+	if (client->callbacks[VH_CALLBACK_REDIRECT] != NULL) {
+		CellHttpUri from, to;
+		char scheme[16], host[256], path[1024];
+		memset(&from, 0, sizeof(from));
+		from.scheme = t->scheme, from.hostname = t->host, from.username = t->username;
+		from.password = t->password, from.path = t->path, from.port = t->port;
+		if ((rc = resolve(t, target, &to, scheme, host, path)) != 0)
+			return rc;
+		CellHttpStatusLine line;
+		memset(&line, 0, sizeof(line));
+		line.protocol = "HTTP";
+		line.majorVersion = t->major;
+		line.minorVersion = t->minor;
+		line.statusCode = t->status;
+		line.reasonPhrase = t->reason != NULL ? t->reason : "";
+		CellHttpRedirectCallback callback = (CellHttpRedirectCallback)client->callbacks[VH_CALLBACK_REDIRECT];
+		int answer = callback((CellHttpTransId)t, &line, &from, &to, client->callback_arguments[VH_CALLBACK_REDIRECT]);
+		if (answer != 0) {
+			VITALS_VERBOSE("transaction %p: the game's redirect callback said %d", (void *)t, answer);
+			return VH_ERROR_REDIRECT_REFUSED;
+		}
+	}
+	/* The rest of this response, then the connection back, before asking again */
+	notify(t, CELL_HTTP_TRANSACTION_STATE_GETTING_CONNECTION);
+	notify(t, CELL_HTTP_TRANSACTION_STATE_READING_REPLY);
+	if ((rc = drain_body(t)) != 0)
+		return rc;
+	release_connection(t, 1);
+	if (t->status == 303 || ((t->status == 301 || t->status == 302) && vh_equal_nocase(t->method, "POST"))) {
+		char *get = vh_strdup("GET");
+		if (get == NULL)
+			return VH_ERROR_NO_MEMORY;
+		vh_free(t->method);
+		t->method = get;
+		vh_headers_delete(&t->request, "Content-Length");
+		t->content_length = -1;
+	}
+#if VITALS_DEBUG >= 1
+	{
+		char path[96];
+		VITALS_VERBOSE("transaction %p: redirect %d to %s", (void *)t, (int)t->status, vh_log_path(target, path, sizeof(path)));
+	}
+#endif
+	if ((rc = follow(t, target)) != 0)
+		return rc;
+	return open_and_send_head(t);
+}
+
+static int gunzip_body(VhTransaction *t);
+
 /* The response's head, once the request is sent, following redirects */
 static int read_response(VhTransaction *t)
 {
@@ -872,15 +943,10 @@ static int read_response(VhTransaction *t)
 			const char *challenge = response_header(t, "WWW-Authenticate");
 			if (t->status != 401 || challenge == NULL || !t->client->auto_authentication)
 				break;
-			char copy[1024];
-			snprintf(copy, sizeof(copy), "%s", challenge);
-			if ((rc = vh_auth_answer(t, copy)) != 0)
-				return rc;
-			unsigned char drain[512];
-			size_t got = 0;
-			while (!t->body_done && (rc = read_body(t, drain, sizeof(drain), &got)) == 0 && got != 0)
-				;
-			if (rc != 0)
+			VH_LOG_STACK("transaction %p: a 401, answering", (void *)t);
+			rc = vh_auth_answer(t, challenge);
+			VH_LOG_STACK("transaction %p: the 401's answer made, 0x%08X", (void *)t, (unsigned)rc);
+			if (rc != 0 || (rc = drain_body(t)) != 0)
 				return rc;
 			release_connection(t, 1);
 			if ((rc = open_and_send_head(t)) != 0)
@@ -890,58 +956,7 @@ static int read_response(VhTransaction *t)
 		}
 		if (redirects == MAX_REDIRECTS)
 			return VH_ERROR_TOO_MANY_REDIRECTS;
-		char target[1024];
-		snprintf(target, sizeof(target), "%s", location);
-		notify(t, CELL_HTTP_TRANSACTION_STATE_SETTING_REDIRECTION);
-		VhClient *client = t->client;
-		if (client->callbacks[VH_CALLBACK_REDIRECT] != NULL) {
-			CellHttpUri from, to;
-			char scheme[16], host[256], path[1024];
-			memset(&from, 0, sizeof(from));
-			from.scheme = t->scheme, from.hostname = t->host, from.username = t->username;
-			from.password = t->password, from.path = t->path, from.port = t->port;
-			if ((rc = resolve(t, target, &to, scheme, host, path)) != 0)
-				return rc;
-			CellHttpStatusLine line;
-			memset(&line, 0, sizeof(line));
-			line.protocol = "HTTP";
-			line.majorVersion = t->major;
-			line.minorVersion = t->minor;
-			line.statusCode = t->status;
-			line.reasonPhrase = t->reason != NULL ? t->reason : "";
-			CellHttpRedirectCallback callback = (CellHttpRedirectCallback)client->callbacks[VH_CALLBACK_REDIRECT];
-			int answer = callback((CellHttpTransId)t, &line, &from, &to, client->callback_arguments[VH_CALLBACK_REDIRECT]);
-			if (answer != 0) {
-				VITALS_VERBOSE("transaction %p: the game's redirect callback said %d", (void *)t, answer);
-				return VH_ERROR_REDIRECT_REFUSED;
-			}
-		}
-		/* The rest of this response, then the connection back, before asking again */
-		notify(t, CELL_HTTP_TRANSACTION_STATE_GETTING_CONNECTION);
-		notify(t, CELL_HTTP_TRANSACTION_STATE_READING_REPLY);
-		unsigned char drain[512];
-		size_t got = 0;
-		while (!t->body_done && (rc = read_body(t, drain, sizeof(drain), &got)) == 0 && got != 0)
-			;
-		if (rc != 0)
-			return rc;
-		release_connection(t, 1);
-		if (t->status == 303 || ((t->status == 301 || t->status == 302) && vh_equal_nocase(t->method, "POST"))) {
-			char *get = vh_strdup("GET");
-			if (get == NULL)
-				return VH_ERROR_NO_MEMORY;
-			vh_free(t->method);
-			t->method = get;
-			vh_headers_delete(&t->request, "Content-Length");
-			t->content_length = -1;
-		}
-#if VITALS_DEBUG >= 1
-		{
-			char path[96];
-			VITALS_VERBOSE("transaction %p: redirect %d to %s", (void *)t, (int)t->status, vh_log_path(target, path, sizeof(path)));
-		}
-#endif
-		if ((rc = follow(t, target)) != 0 || (rc = open_and_send_head(t)) != 0)
+		if ((rc = take_redirect(t, location)) != 0)
 			return rc;
 		notify(t, CELL_HTTP_TRANSACTION_STATE_WAITING_FOR_REPLY);
 	}
@@ -949,47 +964,8 @@ static int read_response(VhTransaction *t)
 	/* gzip on (unnamed.c's flag): a gzip body read whole and given decoded, without its
 	 * Content-Length, as Sony's (its Content-Encoding stays) */
 	const char *encoding = response_header(t, "Content-Encoding");
-	if (t->client->gzip && encoding != NULL && contains_nocase(encoding, "gzip") && !t->body_done) {
-		unsigned char *raw = NULL, chunk[1024];
-		size_t length = 0, capacity = 0, got = 0;
-		int rc = 0;
-		while (!t->body_done && (rc = read_body(t, chunk, sizeof(chunk), &got)) == 0 && got != 0) {
-			if (length + got > capacity) {
-				size_t grown_size = capacity != 0 ? capacity * 2 : 8192;
-				while (grown_size < length + got)
-					grown_size *= 2;
-				unsigned char *grown = vh_alloc(grown_size);
-				if (grown == NULL) {
-					vh_free(raw);
-					return VH_ERROR_NO_MEMORY;
-				}
-				if (length > 0)
-					memcpy(grown, raw, length);
-				vh_free(raw);
-				raw = grown;
-				capacity = grown_size;
-			}
-			memcpy(raw + length, chunk, got);
-			length += got;
-		}
-		if (rc != 0) {
-			vh_free(raw);
-			return rc;
-		}
-		unsigned char *decoded = NULL;
-		size_t decoded_size = 0;
-		int bad = vh_gunzip(raw, length, &decoded, &decoded_size);
-		vh_free(raw);
-		if (bad)
-			return VH_ERROR_INVALID_DATA;
-		(void)vh_headers_delete(&t->response, "Content-Length");
-		vh_free(t->cached_body);
-		t->cached_body = decoded;
-		t->cached_length = decoded_size;
-		t->cached_at = 0;
-		t->body_done = decoded_size == 0;
-		return 0;
-	}
+	if (t->client->gzip && encoding != NULL && contains_nocase(encoding, "gzip") && !t->body_done)
+		return gunzip_body(t);
 	/* The cache (cache.c): a 304 to its If-Modified-Since is what it kept; a 200 may be kept */
 	if (t->cache_revalidating && t->status == 304) {
 		release_connection(t, KEEP_OR_LEAVE);
@@ -1001,6 +977,50 @@ static int read_response(VhTransaction *t)
 		vh_cache_store(t);
 		release_connection(t, KEEP_OR_LEAVE);
 	}
+	return 0;
+}
+
+/* A gzip body read whole, and kept decoded to be given instead */
+static __attribute__((noinline)) int gunzip_body(VhTransaction *t)
+{
+	unsigned char *raw = NULL, chunk[1024];
+	size_t length = 0, capacity = 0, got = 0;
+	int rc = 0;
+	while (!t->body_done && (rc = read_body(t, chunk, sizeof(chunk), &got)) == 0 && got != 0) {
+		if (length + got > capacity) {
+			size_t grown_size = capacity != 0 ? capacity * 2 : 8192;
+			while (grown_size < length + got)
+				grown_size *= 2;
+			unsigned char *grown = vh_alloc(grown_size);
+			if (grown == NULL) {
+				vh_free(raw);
+				return VH_ERROR_NO_MEMORY;
+			}
+			if (length > 0)
+				memcpy(grown, raw, length);
+			vh_free(raw);
+			raw = grown;
+			capacity = grown_size;
+		}
+		memcpy(raw + length, chunk, got);
+		length += got;
+	}
+	if (rc != 0) {
+		vh_free(raw);
+		return rc;
+	}
+	unsigned char *decoded = NULL;
+	size_t decoded_size = 0;
+	int bad = vh_gunzip(raw, length, &decoded, &decoded_size);
+	vh_free(raw);
+	if (bad)
+		return VH_ERROR_INVALID_DATA;
+	(void)vh_headers_delete(&t->response, "Content-Length");
+	vh_free(t->cached_body);
+	t->cached_body = decoded;
+	t->cached_length = decoded_size;
+	t->cached_at = 0;
+	t->body_done = decoded_size == 0;
 	return 0;
 }
 

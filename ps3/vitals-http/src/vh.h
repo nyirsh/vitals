@@ -309,6 +309,19 @@ int vh_platform_pool_create(void *block, size_t size);
 void vh_platform_pool_delete(void);
 void *vh_platform_alloc(size_t size);
 void vh_platform_free(void *memory);
+#if VITALS_DEBUG >= 1
+void vh_platform_stack(uint32_t *size, uint32_t *left);
+/* For the log: the stack left where it's called, with what */
+#define VH_LOG_STACK(what, ...)                                                                          \
+	do {                                                                                                \
+		uint32_t vh_stack_size_, vh_stack_left_;                                                        \
+		vh_platform_stack(&vh_stack_size_, &vh_stack_left_);                                            \
+		VITALS_LOG(what ": %u of %u bytes of stack left", __VA_ARGS__, (unsigned)vh_stack_left_,       \
+		           (unsigned)vh_stack_size_);                                                           \
+	} while (0)
+#else
+#define VH_LOG_STACK(what, ...) do { } while (0)
+#endif
 /* The heap's free size, and its mallinfo (10 words) */
 uint32_t vh_platform_pool_free_size(void);
 void vh_platform_pool_mallinfo(uint32_t info[10]);

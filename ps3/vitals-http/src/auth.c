@@ -22,6 +22,19 @@
 #define MAX_CALLBACK_ANSWERS 6
 #define CREDENTIAL_SIZE 256
 
+/* A 401's answer's buffers, taken from the heap: the game's thread may have little stack left
+ * when a 401 comes back, and the game's callback is called on top of what's used here (the
+ * XMB's PS3Community-agent crashed with them on its 12 KB stack) */
+typedef struct {
+	char challenge[1024];
+	char realm[256], username[CREDENTIAL_SIZE], password[CREDENTIAL_SIZE];
+	char header[1024];
+	char credentials[CREDENTIAL_SIZE * 2 + 1];
+	/* Digest's */
+	char nonce[256], opaque[256], algorithm[32], qops[64], seed[64];
+	char joined[1100];
+} AuthBuffers;
+
 /* The cache's entry count, which the API keeps though nothing is cached */
 static uint32_t g_entry_max = 4;
 
@@ -95,15 +108,14 @@ static int challenge_parameter(const char *value, const char *name, char *out, s
 	return 0;
 }
 
-/* MD5 of the parts joined, as lowercase hex */
-static void md5_hex(const char *const parts[], size_t count, char out[33])
+/* MD5 of the parts joined (in joined), as lowercase hex */
+static void md5_hex(char joined[1100], const char *const parts[], size_t count, char out[33])
 {
-	char joined[1100];
 	size_t used = 0;
 	for (size_t i = 0; i < count; ++i) {
 		size_t length = strlen(parts[i]);
-		if (used + length > sizeof(joined))
-			length = sizeof(joined) - used;
+		if (used + length > 1100)
+			length = 1100 - used;
 		memcpy(joined + used, parts[i], length);
 		used += length;
 	}
@@ -117,48 +129,51 @@ static void md5_hex(const char *const parts[], size_t count, char out[33])
 	out[32] = '\0';
 }
 
-/* The Digest answer (RFC 2617) into out: 0, or -1 for a challenge it can't answer */
-static int digest_header(const VhTransaction *t, const char *challenge, const char *username, const char *password,
-                         char *out, size_t capacity)
+/* The Digest answer (RFC 2617) into b->header, for b->username and b->password: 0, or -1 for a
+ * challenge it can't answer */
+static int digest_header(const VhTransaction *t, const char *challenge, AuthBuffers *b)
 {
-	char realm[256], nonce[256], opaque[256], algorithm[32], qops[64];
+	char *realm = b->realm, *nonce = b->nonce, *algorithm = b->algorithm, *joined = b->joined;
+	const char *username = b->username, *password = b->password;
+	char *out = b->header;
+	size_t capacity = sizeof(b->header);
 	char ha1[33], ha2[33], response[33], cnonce[33];
 	static unsigned counter;
-	challenge_parameter(challenge, "realm", realm, sizeof(realm));
-	if (!challenge_parameter(challenge, "nonce", nonce, sizeof(nonce)))
+	challenge_parameter(challenge, "realm", realm, sizeof(b->realm));
+	if (!challenge_parameter(challenge, "nonce", nonce, sizeof(b->nonce)))
 		return -1;
-	int has_opaque = challenge_parameter(challenge, "opaque", opaque, sizeof(opaque));
-	int has_algorithm = challenge_parameter(challenge, "algorithm", algorithm, sizeof(algorithm));
+	int has_opaque = challenge_parameter(challenge, "opaque", b->opaque, sizeof(b->opaque));
+	int has_algorithm = challenge_parameter(challenge, "algorithm", algorithm, sizeof(b->algorithm));
 	int session = has_algorithm && vh_equal_nocase(algorithm, "MD5-sess");
 	if (has_algorithm && !session && !vh_equal_nocase(algorithm, "MD5"))
 		return -1;
 	const char *qop = NULL;
-	if (challenge_parameter(challenge, "qop", qops, sizeof(qops))) {
-		if (!has_token(qops, "auth"))
+	if (challenge_parameter(challenge, "qop", b->qops, sizeof(b->qops))) {
+		if (!has_token(b->qops, "auth"))
 			return -1;
 		qop = "auth";
 	}
 	/* The client nonce: not a secret, only different each time */
-	char seed[64];
-	snprintf(seed, sizeof(seed), "%ld:%p:%u", (long)vh_platform_now(), (const void *)t, ++counter);
+	char *seed = b->seed;
+	snprintf(seed, sizeof(b->seed), "%ld:%p:%u", (long)vh_platform_now(), (const void *)t, ++counter);
 	const char *seed_parts[] = {seed};
-	md5_hex(seed_parts, 1, cnonce);
+	md5_hex(joined, seed_parts, 1, cnonce);
 	cnonce[16] = '\0';
 	const char *ha1_parts[] = {username, ":", realm, ":", password};
-	md5_hex(ha1_parts, 5, ha1);
+	md5_hex(joined, ha1_parts, 5, ha1);
 	if (session) {
 		const char *session_parts[] = {ha1, ":", nonce, ":", cnonce};
-		md5_hex(session_parts, 5, ha1);
+		md5_hex(joined, session_parts, 5, ha1);
 	}
 	const char *uri = t->path[0] != '\0' ? t->path : "/";
 	const char *ha2_parts[] = {t->method, ":", uri};
-	md5_hex(ha2_parts, 3, ha2);
+	md5_hex(joined, ha2_parts, 3, ha2);
 	if (qop != NULL) {
 		const char *parts[] = {ha1, ":", nonce, ":", "00000001", ":", cnonce, ":", qop, ":", ha2};
-		md5_hex(parts, 11, response);
+		md5_hex(joined, parts, 11, response);
 	} else {
 		const char *parts[] = {ha1, ":", nonce, ":", ha2};
-		md5_hex(parts, 5, response);
+		md5_hex(joined, parts, 5, response);
 	}
 	int written = snprintf(out, capacity, "Digest username=\"%s\", realm=\"%s\", nonce=\"%s\", uri=\"%s\", response=\"%s\"",
 	                       username, realm, nonce, uri, response);
@@ -174,22 +189,37 @@ static int digest_header(const VhTransaction *t, const char *challenge, const ch
 
 /* ---- answering a 401 ---- */
 
+static int answer(VhTransaction *t, AuthBuffers *b);
+
 int vh_auth_answer(VhTransaction *t, const char *challenge)
 {
+	AuthBuffers *b = vh_alloc(sizeof(*b));
+	if (b == NULL)
+		return VH_ERROR_NO_MEMORY;
+	snprintf(b->challenge, sizeof(b->challenge), "%s", challenge);
+	int rc = answer(t, b);
+	/* The credentials not left behind in freed memory */
+	memset(b, 0, sizeof(*b));
+	vh_free(b);
+	return rc;
+}
+
+static int answer(VhTransaction *t, AuthBuffers *b)
+{
 	VhClient *client = t->client;
+	const char *challenge = b->challenge;
 	int digest = vh_equal_nocase_prefix(challenge, "Digest") && (challenge[6] == '\0' || challenge[6] == ' ');
 	int basic = vh_equal_nocase_prefix(challenge, "Basic") && (challenge[5] == '\0' || challenge[5] == ' ');
 	if (!digest && !basic)
 		return ERROR_CANNOT_AUTHENTICATE;
 	const char *parameters = challenge + (digest ? 6 : 5);
-	char realm[256];
-	challenge_parameter(parameters, "realm", realm, sizeof(realm));
-	char username[CREDENTIAL_SIZE], password[CREDENTIAL_SIZE];
+	char *realm = b->realm, *username = b->username, *password = b->password;
+	challenge_parameter(parameters, "realm", realm, sizeof(b->realm));
 	if (!t->auth_tried_uri && t->username != NULL && t->username[0] != '\0') {
 		/* The URI's credentials, once */
 		t->auth_tried_uri = 1;
-		snprintf(username, sizeof(username), "%s", t->username);
-		snprintf(password, sizeof(password), "%s", t->password != NULL ? t->password : "");
+		snprintf(username, CREDENTIAL_SIZE, "%s", t->username);
+		snprintf(password, CREDENTIAL_SIZE, "%s", t->password != NULL ? t->password : "");
 		VITALS_VERBOSE("transaction %p: %s for \"%s\" with the URI's credentials", (void *)t, digest ? "Digest" : "Basic", realm);
 		vh_notify_state(t, CELL_HTTP_TRANSACTION_STATE_SETTING_AUTHENTICATION);
 	} else {
@@ -201,35 +231,38 @@ int vh_auth_answer(VhTransaction *t, const char *challenge)
 			return ERROR_TOO_MANY_AUTHS;
 		++t->auth_answers;
 		vh_notify_state(t, CELL_HTTP_TRANSACTION_STATE_SETTING_AUTHENTICATION);
-		snprintf(username, sizeof(username), "%s", t->auth_username);
-		snprintf(password, sizeof(password), "%s", t->auth_password);
+		snprintf(username, CREDENTIAL_SIZE, "%s", t->auth_username);
+		snprintf(password, CREDENTIAL_SIZE, "%s", t->auth_password);
 		bool save = false;
 		CellHttpUri uri;
 		memset(&uri, 0, sizeof(uri));
 		uri.scheme = t->scheme, uri.hostname = t->host, uri.username = t->username;
 		uri.password = t->password, uri.path = t->path, uri.port = t->port;
 		CellHttpAuthenticationCallback callback = (CellHttpAuthenticationCallback)client->callbacks[VH_CALLBACK_AUTHENTICATION];
-		int answer = callback((CellHttpTransId)t, realm, &uri, username, password, &save,
-		                      client->callback_arguments[VH_CALLBACK_AUTHENTICATION]);
-		username[sizeof(username) - 1] = password[sizeof(password) - 1] = '\0';
+		VH_LOG_STACK("transaction %p: %s for \"%s\", calling the game's callback %p", (void *)t, digest ? "Digest" : "Basic",
+		             realm, (void *)callback);
+		int said = callback((CellHttpTransId)t, realm, &uri, username, password, &save,
+		                    client->callback_arguments[VH_CALLBACK_AUTHENTICATION]);
+		username[CREDENTIAL_SIZE - 1] = password[CREDENTIAL_SIZE - 1] = '\0';
+		VH_LOG_STACK("transaction %p: the game's callback returned %d", (void *)t, said);
 		VITALS_VERBOSE("transaction %p: %s for \"%s\", the game's callback said %d", (void *)t, digest ? "Digest" : "Basic", realm,
-		       answer);
-		if (answer < 0)
+		       said);
+		if (said < 0)
 			return ERROR_CANNOT_AUTHENTICATE;
 	}
 	snprintf(t->auth_username, sizeof(t->auth_username), "%s", username);
 	snprintf(t->auth_password, sizeof(t->auth_password), "%s", password);
-	char header[1024];
+	char *header = b->header;
+	VH_LOG_STACK("transaction %p: making the %s answer", (void *)t, digest ? "Digest" : "Basic");
 	if (digest) {
-		if (digest_header(t, parameters, username, password, header, sizeof(header)) < 0) {
+		if (digest_header(t, parameters, b) < 0) {
 			VITALS_LOG("transaction %p: a Digest challenge vitals can't answer", (void *)t);
 			return ERROR_CANNOT_AUTHENTICATE;
 		}
 	} else {
-		char credentials[CREDENTIAL_SIZE * 2 + 1];
-		int length = snprintf(credentials, sizeof(credentials), "%s:%s", username, password);
+		int length = snprintf(b->credentials, sizeof(b->credentials), "%s:%s", username, password);
 		memcpy(header, "Basic ", 6);
-		int encoded = cellHttpUtilBase64Encoder(header + 6, credentials, (size_t)length);
+		int encoded = cellHttpUtilBase64Encoder(header + 6, b->credentials, (size_t)length);
 		header[6 + (encoded > 0 ? encoded : 0)] = '\0';
 	}
 	return vh_headers_set(&t->request, "Authorization", header);

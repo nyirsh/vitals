@@ -16,6 +16,7 @@
 #include <sys/select.h>
 #include <sys/socket.h>
 #include <sys/synchronization.h>
+#include <sys/thread.h>
 
 int __ps3dk_raw_socket(int domain, int type, int protocol);
 int __ps3dk_raw_connect(int fd, const struct sockaddr *address, socklen_t length);
@@ -354,3 +355,18 @@ void vh_platform_close(int fd)
 {
 	(void)__ps3dk_raw_socketclose(fd);
 }
+
+#if VITALS_DEBUG >= 1
+/* For the log: the calling thread's stack size and what's left of it below r1 (lv2's syscall, no import) */
+void vh_platform_stack(uint32_t *size, uint32_t *left)
+{
+	sys_ppu_thread_stack_t info;
+	uint64_t r1;
+	__asm__ volatile("mr %0, 1" : "=r"(r1));
+	*size = *left = 0;
+	if (sysThreadGetStackInformation(&info) != 0)
+		return;
+	*size = (uint32_t)info.pst_size;
+	*left = (uint32_t)r1 > (uint32_t)info.pst_addr ? (uint32_t)r1 - (uint32_t)info.pst_addr : 0;
+}
+#endif

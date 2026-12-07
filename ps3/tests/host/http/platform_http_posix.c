@@ -359,3 +359,11 @@ int vh_platform_wait_readable(const int *fds, unsigned count, int64_t timeout)
 			return (int)i;
 	return -1;
 }
+
+#if VITALS_DEBUG >= 1
+/* For the log: nothing to measure on the host */
+void vh_platform_stack(uint32_t *size, uint32_t *left)
+{
+	*size = *left = 0;
+}
+#endif
