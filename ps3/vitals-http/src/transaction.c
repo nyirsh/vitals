@@ -509,10 +509,15 @@ static int open_and_send_head(VhTransaction *t)
 			t->ssl = NULL;
 			return sent;
 		}
-		VITALS_VERBOSE("transaction %p: the kept socket %d is gone, connecting again", (void *)t, fd);
 		vh_connection_closed(client, t, fd, ssl);
 		set_fd(t, -1);
 		t->ssl = NULL;
+		/* Gone because the game cancelled the transaction (cellHttpTransactionAbortConnection,
+		 * from another thread): that's the request's end, as with Sony's, not a reason to connect
+		 * again */
+		if (t->aborted)
+			return VH_ERROR_TRANS_ABORTED;
+		VITALS_VERBOSE("transaction %p: the kept socket %d is gone, connecting again", (void *)t, fd);
 	}
 	const char *to = t->via_proxy ? client->proxy.host : t->host;
 	unsigned to_port = t->via_proxy ? client->proxy.port : t->port;
@@ -533,7 +538,8 @@ static int open_and_send_head(VhTransaction *t)
 		return fd;
 	}
 	VITALS_VERBOSE("transaction %p connects to %s:%u: socket %d", (void *)t, t->host, t->port, fd);
-	int rc = t->https && t->via_proxy ? tunnel(t) : 0;
+	/* Cancelled while it connected, before there was a socket to close */
+	int rc = t->aborted ? VH_ERROR_TRANS_ABORTED : t->https && t->via_proxy ? tunnel(t) : 0;
 	if (rc == 0 && t->https)
 		rc = vh_tls_open(t);
 	int opened = rc == 0;
@@ -554,9 +560,23 @@ static int open_and_send_head(VhTransaction *t)
 
 static int ensure_response(VhTransaction *t);
 
+static int send_on(VhTransaction *t, const void *data, size_t size, size_t *sent);
+
+/* A failure while the game cancelled the transaction from another thread (its socket closed
+ * under the request) is the cancel's: 0x80710024, as Sony's, not the network's error */
+static int aborted_or(const VhTransaction *t, int rc)
+{
+	return rc != 0 && t->aborted ? VH_ERROR_TRANS_ABORTED : rc;
+}
+
 static int send_request(CellHttpTransId id, const void *data, size_t size, size_t *sent)
 {
 	WITH_TRANSACTION(id, t);
+	return aborted_or(t, send_on(t, data, size, sent));
+}
+
+static int send_on(VhTransaction *t, const void *data, size_t size, size_t *sent)
+{
 	if (sent != NULL)
 		*sent = 0;
 	if (t->aborted)
@@ -1027,7 +1047,7 @@ static __attribute__((noinline)) int gunzip_body(VhTransaction *t)
 /* Any getter may be what reads the response: its failure at level 1, whichever asked */
 static int ensure_response(VhTransaction *t)
 {
-	int rc = read_response(t);
+	int rc = aborted_or(t, read_response(t));
 	if (rc != 0)
 		VITALS_LOG("transaction %p: no response, 0x%08x", (void *)t, (unsigned)rc);
 	return rc;
@@ -1141,6 +1161,10 @@ static int recv_response(CellHttpTransId id, void *data, size_t size, size_t *re
 		return VH_ERROR_NO_BUFFER;
 	size_t got = 0;
 	rc = read_body(t, data, size, &got);
+	/* Cancelled while reading: nothing more read (a body that ends with the connection would
+	 * look whole) is the cancel's */
+	if (t->aborted && got == 0)
+		rc = VH_ERROR_TRANS_ABORTED;
 	if (received != NULL)
 		*received = got;
 	return rc;
