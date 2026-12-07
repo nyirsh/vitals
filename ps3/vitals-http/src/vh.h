@@ -170,6 +170,12 @@ typedef struct VhTransaction {
 	 * and whether it's complete (then the response can be read) */
 	int chunked, request_complete;
 	uint64_t body_sent;
+	/* The whole body, in the game's own buffer, while the cellHttpSendRequest that gave it all at
+	 * once runs: what's sent again after a 401 or on a new connection (NULL otherwise) */
+	const void *body_whole;
+	size_t body_whole_size;
+	/* The head went out on a kept connection; any of the response read since */
+	int reused, answered;
 	/* cellHttpTransactionReleaseConnection gave its socket to the game */
 	int released;
 	/* Authentication (auth.c): the URI's credentials tried, the game's callback's answers so far,

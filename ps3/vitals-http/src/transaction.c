@@ -485,6 +485,7 @@ static int open_and_send_head(VhTransaction *t)
 {
 	VhClient *client = t->client;
 	notify(t, CELL_HTTP_TRANSACTION_STATE_GETTING_CONNECTION);
+	t->answered = 0;
 	void *ssl = NULL;
 	vh_lock(); /* read by the pools' count, as fd */
 	t->via_proxy = proxied(t);
@@ -497,6 +498,7 @@ static int open_and_send_head(VhTransaction *t)
 		set_fd(t, fd);
 		t->ssl = ssl;
 		vh_tls_resume(t);
+		t->reused = 1;
 		int sent = send_head(t);
 		if (sent == 0)
 			return 0;
@@ -519,6 +521,7 @@ static int open_and_send_head(VhTransaction *t)
 			return VH_ERROR_TRANS_ABORTED;
 		VITALS_VERBOSE("transaction %p: the kept socket %d is gone, connecting again", (void *)t, fd);
 	}
+	t->reused = 0;
 	const char *to = t->via_proxy ? client->proxy.host : t->host;
 	unsigned to_port = t->via_proxy ? client->proxy.port : t->port;
 	/* A redirected host gets 30 seconds at least to answer, as on the Vita */
@@ -558,6 +561,41 @@ static int open_and_send_head(VhTransaction *t)
 	return rc;
 }
 
+/* How many kept connections a request goes through before a new one: each one tried is closed */
+#define MAX_RESENDS 4
+
+/* Whether the request can go out again whole: no body, or all of it in the game's buffer still */
+static int can_resend(const VhTransaction *t)
+{
+	return !t->chunked && (t->body_sent == 0 || (t->body_whole != NULL && t->body_whole_size == t->body_sent));
+}
+
+/* The request again, head and body, on a kept connection or a new one */
+static int resend(VhTransaction *t)
+{
+	int rc = open_and_send_head(t);
+	if (rc == 0 && t->body_sent != 0)
+		rc = send_all(t, t->body_whole, t->body_whole_size);
+	return rc;
+}
+
+/* rc, read_head's failure, is a kept connection the server had closed: it ended (or was reset)
+ * before the response's first byte, the request can be sent again, and the game didn't cancel it.
+ * A timeout isn't: the server may still be at the first one */
+static int unanswered_on_kept(const VhTransaction *t, int rc)
+{
+	int closed = rc == VH_ERROR_INVALID_DATA || rc == VH_NET_ERROR(VH_NET_RECV, 54 /* ECONNRESET */);
+	return closed && t->reused && !t->answered && !t->aborted && can_resend(t);
+}
+
+/* rc, the body's send's failure, is a kept connection the server had closed: the head went (its
+ * close reached vitals only then) but the body couldn't, and the game didn't cancel it */
+static int unsent_on_kept(const VhTransaction *t, int rc)
+{
+	unsigned kind = (unsigned)rc & 0xffffff00u;
+	return (kind == VH_NET_SEND || kind == VH_NET_TLS_SEND) && t->reused && !t->answered && !t->aborted;
+}
+
 static int ensure_response(VhTransaction *t);
 
 static int send_on(VhTransaction *t, const void *data, size_t size, size_t *sent);
@@ -572,7 +610,10 @@ static int aborted_or(const VhTransaction *t, int rc)
 static int send_request(CellHttpTransId id, const void *data, size_t size, size_t *sent)
 {
 	WITH_TRANSACTION(id, t);
-	return aborted_or(t, send_on(t, data, size, sent));
+	int rc = aborted_or(t, send_on(t, data, size, sent));
+	/* The game's buffer is its own again */
+	t->body_whole = NULL;
+	return rc;
 }
 
 static int send_on(VhTransaction *t, const void *data, size_t size, size_t *sent)
@@ -598,11 +639,27 @@ static int send_on(VhTransaction *t, const void *data, size_t size, size_t *sent
 				rc = send_all(t, data, size);
 			if (rc == 0)
 				rc = send_all(t, "\r\n", 2);
-		} else
+		} else {
 			rc = send_all(t, data, size);
+			/* A kept connection the server closed while it was idle, found only as the body went:
+			 * the whole request again on another one, when this call has all of the body */
+			for (int tries = 0; rc != 0 && t->body_sent == 0 && unsent_on_kept(t, rc) && tries < MAX_RESENDS; ++tries) {
+				VITALS_LOG("transaction %p: the kept socket %d closed as the body went (0x%08x), sending again",
+				           (void *)t, t->fd, (unsigned)rc);
+				release_connection(t, 0);
+				t->body_sent = size;
+				t->body_whole = data;
+				t->body_whole_size = size;
+				rc = resend(t);
+				t->body_sent = 0;
+			}
+		}
 		if (rc != 0)
 			return rc;
 		t->body_sent += size;
+		/* The whole body in this one call: it can be sent again while the call runs */
+		t->body_whole = !t->chunked && t->body_sent == size ? data : NULL;
+		t->body_whole_size = size;
 		if (sent != NULL)
 			*sent = size;
 	} else if (t->chunked && !t->request_complete) {
@@ -645,8 +702,10 @@ static int fill(VhTransaction *t)
 	size_t room = sizeof(t->buffer) - t->have;
 	int got = t->ssl != NULL ? vh_tls_recv(t->ssl, at, room) : vh_platform_recv(t->fd, at, room);
 	VITALS_VERBOSE("transaction %p read %d of %u", (void *)t, got, (unsigned)room);
-	if (got > 0)
+	if (got > 0) {
 		t->have += (unsigned)got;
+		t->answered = 1;
+	}
 	return got;
 }
 
@@ -953,6 +1012,17 @@ static int read_response(VhTransaction *t)
 		return VH_ERROR_REQUEST_INCOMPLETE;
 	for (int redirects = 0;; ++redirects) {
 		int rc = read_head(t);
+		/* A kept connection the server closed while it was idle, found only now: the request
+		 * read nothing back, so it's asked again on another connection, as browsers do */
+		for (int tries = 0; rc != 0 && unanswered_on_kept(t, rc) && tries < MAX_RESENDS; ++tries) {
+			VITALS_LOG("transaction %p: the kept socket %d closed unanswered (0x%08x), asking again", (void *)t,
+			           t->fd, (unsigned)rc);
+			release_connection(t, 0);
+			if ((rc = resend(t)) == 0) {
+				notify(t, CELL_HTTP_TRANSACTION_STATE_WAITING_FOR_REPLY);
+				rc = read_head(t);
+			}
+		}
 		if (rc != 0)
 			return rc;
 		body_kind(t);
@@ -963,13 +1033,20 @@ static int read_response(VhTransaction *t)
 			const char *challenge = response_header(t, "WWW-Authenticate");
 			if (t->status != 401 || challenge == NULL || !t->client->auto_authentication)
 				break;
+			/* Asked again only with its whole body: else the 401 is the game's, as without
+			 * automatic authentication, rather than a request the server waits on for the rest */
+			if (!can_resend(t)) {
+				VITALS_LOG("transaction %p: a 401, its body (%llu bytes) no longer here to send again: given to "
+				           "the game", (void *)t, (unsigned long long)t->body_sent);
+				break;
+			}
 			VH_LOG_STACK("transaction %p: a 401, answering", (void *)t);
 			rc = vh_auth_answer(t, challenge);
 			VH_LOG_STACK("transaction %p: the 401's answer made, 0x%08X", (void *)t, (unsigned)rc);
 			if (rc != 0 || (rc = drain_body(t)) != 0)
 				return rc;
 			release_connection(t, 1);
-			if ((rc = open_and_send_head(t)) != 0)
+			if ((rc = resend(t)) != 0)
 				return rc;
 			notify(t, CELL_HTTP_TRANSACTION_STATE_WAITING_FOR_REPLY);
 			continue;

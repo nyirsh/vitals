@@ -190,6 +190,19 @@ if(EXISTS ${VITALS_PS3DK_INCLUDE}/cell/http.h)
 	add_test(NAME vitals_http_abort COMMAND $<TARGET_FILE:vitals_http_abort_tests>)
 	set_tests_properties(vitals_http_abort PROPERTIES TIMEOUT 60 ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
 
+	# A request sent again (http/test_resend.c): on a kept connection the server had closed, and
+	# after a 401, its body included, with a server of its own on this machine
+	add_executable(vitals_http_resend_tests ${VITALS_HOST_LIBHTTP} http/test_resend.c)
+	set_source_files_properties(http/test_resend.c
+		PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/http/include;${VITALS_PS3DK_INCLUDE}")
+	target_compile_definitions(vitals_http_resend_tests PRIVATE VITALS_DEBUG=2)
+	target_compile_options(vitals_http_resend_tests PRIVATE -std=gnu11 -g -Wall -Wextra -Werror
+		-fsanitize=address,undefined -fno-omit-frame-pointer)
+	target_link_options(vitals_http_resend_tests PRIVATE -fsanitize=address,undefined)
+	target_link_libraries(vitals_http_resend_tests PRIVATE mbedtls mbedx509 tfpsacrypto Threads::Threads)
+	add_test(NAME vitals_http_resend COMMAND $<TARGET_FILE:vitals_http_resend_tests>)
+	set_tests_properties(vitals_http_resend PROPERTIES TIMEOUT 60 ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+
 	# Many HTTPS requests at once (http/test_burst.c) on the same libhttp and libssl, each handshake
 	# through Mozilla's bundle, with ThreadSanitizer in place of AddressSanitizer: a race between
 	# the threads fails the test even when the run happens to pass (run_burst_test.py). Only with a
