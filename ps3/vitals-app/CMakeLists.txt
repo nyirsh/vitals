@@ -13,6 +13,27 @@ set(VITALS_TITLE_ID "VTLS00001")
 set(VITALS_CONTENT_ID "UP0001-${VITALS_TITLE_ID}_00-VITALSTLSTOOLKIT")
 set(STAGING "${CMAKE_CURRENT_BINARY_DIR}/pkg_files" CACHE PATH "The .pkg's other files, as the Makefile stages them")
 
+# Each staged USRDIR file's SHA-256 (../../shared/app/file_digests.h), as app_file_digests.h: the
+# installer checks the files the package's install left before it copies them (src/install.c).
+# Made again when a staged file changes
+file(GLOB_RECURSE VITALS_STAGED_FILES CONFIGURE_DEPENDS RELATIVE "${STAGING}/USRDIR" "${STAGING}/USRDIR/*")
+if(NOT VITALS_STAGED_FILES)
+	message(FATAL_ERROR "Nothing staged in ${STAGING}/USRDIR: build the app with the Makefile's app target")
+endif()
+list(SORT VITALS_STAGED_FILES)
+set(VITALS_FILE_DIGESTS "")
+foreach(name IN LISTS VITALS_STAGED_FILES)
+	file(SHA256 "${STAGING}/USRDIR/${name}" digest)
+	string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1, " bytes "${digest}")
+	string(APPEND VITALS_FILE_DIGESTS "\t{\"${name}\", {${bytes}}},\n")
+	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${STAGING}/USRDIR/${name}")
+endforeach()
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/app_file_digests.h" @ONLY CONTENT
+"/* Made by vitals-app/CMakeLists.txt from the package's staged USRDIR files: each one's SHA-256 */
+static const VitalsFileDigest app_file_digests[] = {
+@VITALS_FILE_DIGESTS@};
+")
+
 # The app's downloads go through curl on Mbed TLS (../../shared/curl, the Vita's too), the same Mbed TLS as vitals' libssl,
 # built with the app's crypto options (crypto/psa_user_config.h)
 include(${CMAKE_CURRENT_SOURCE_DIR}/../dependencies.cmake)
@@ -41,6 +62,7 @@ add_executable(vitals-app
 	../../shared/app/download.c
 	../../shared/app/ca_update.c
 	../../shared/app/installed.c
+	../../shared/app/file_digests.c
 	# The PS3's part of it (console.h, platform.h, check.h)
 	src/main.c
 	src/console_ps3.c
@@ -69,7 +91,7 @@ add_executable(vitals-app
 # With the app and the redirect list code shared with the Vita (../../shared)
 # vitals-ssl/src for ca_saved.h alone: its other headers are libssl's
 target_include_directories(vitals-app PRIVATE src ../common ../../shared/include ../../shared/app
-	../vitals-ssl/src/platform)
+	../vitals-ssl/src/platform "${CMAKE_CURRENT_BINARY_DIR}")
 set_source_files_properties(src/install.c ../vitals-ssl/src/ca_saved.c PROPERTIES INCLUDE_DIRECTORIES
 	"${CMAKE_CURRENT_SOURCE_DIR}/../vitals-ssl/src")
 target_compile_features(vitals-app PRIVATE c_std_11)

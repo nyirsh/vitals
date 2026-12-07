@@ -166,7 +166,7 @@ static int map_libhttp(void)
 /* Cobra's lv2 peek (syscall 6): the 8 bytes at a kernel address, as webMAN MOD reads them */
 #define COBRA_PEEK 6
 #define VITALS_LV2_THREAD_EXIT 41
-#define VITALS_LV2_TIMER_SLEEP 142
+#define VITALS_LV2_TIMER_USLEEP 141
 /* Where the DNS plugin's image says its State is (vitals-dns/kernel/entry.S), and in the State the
  * marker, the rules loaded and plugin_main's status (plugin.c) */
 #define DNS_STATE_OFFSET_AT 0x50u
@@ -225,12 +225,6 @@ static uint64_t peek(uint64_t address)
 	return p1;
 }
 
-#if VITALS_DEBUG < 1
-static void sleep_seconds(uint32_t seconds)
-{
-	lv2syscall1(VITALS_LV2_TIMER_SLEEP, seconds);
-}
-#endif
 
 static void __attribute__((noreturn)) thread_exit(void)
 {
@@ -322,9 +316,13 @@ static int load_dns(void)
 
 #define NOTIFY_LIBRARY "vshtask"
 #define NOTIFY_NID 0xA02D46E7u
-/* Seconds after start: shown 10 seconds in, the XMB showed nothing (SoundShaper waits 10 before
- * anything, webMAN MOD longer) */
+/* Seconds after start at most. The XMB can't show anything for some seconds after the plugin starts
+ * (shown 10 seconds in, nothing appeared), so the popup waits until the XMB's plugins its icons come
+ * from are loaded (xmb_ready), then NOTIFY_SETTLE_PASSES more */
 #define NOTIFY_DELAY 30u
+#define NOTIFY_PASS_MICROSECONDS 250000u
+#define NOTIFY_PASSES_PER_SECOND (1000000u / NOTIFY_PASS_MICROSECONDS)
+#define NOTIFY_SETTLE_PASSES (2u * NOTIFY_PASSES_PER_SECOND)
 #define NOTIFY_MAX 200u
 
 static int same_text(const char *a, const char *b)
@@ -514,6 +512,17 @@ static int notify_with_icon(int level, const char *message)
 	return 0;
 }
 
+/* Whether the XMB can show the popup: the notification's function there, and the plugins its icons
+ * come from (k_icons) loaded, as webMAN MOD waits for explore_plugin before showing its own */
+static int xmb_ready(void)
+{
+	uint32_t find = vsh_export("paf", PAF_VIEW_FIND);
+	if (find == 0 || vsh_export("vshcommon", VSHCOMMON_NOTIFY_WITH_TEXTURE) == 0)
+		return 0;
+	uint32_t (*view_find)(const char *) = (uint32_t(*)(const char *))(uintptr_t)find;
+	return view_find("explore_plugin") != 0 && view_find("system_plugin") != 0;
+}
+
 /* The popup's title: "vitals", this build's version, and its debug level by the app's names for them
  * (vitals-app/src/main.c's debug_names: Off, Basic debug, Full debug), as "vitals 2.0 - Basic debug" */
 static void add_title(Text *title)
@@ -571,8 +580,6 @@ static void add_http(Text *text)
 /* Each DNS query in the log (dns_query_log.h), from this thread: four passes a second, and only while
  * the DNS plugin's hooks are in */
 #include "dns_query_log.h"
-#define VITALS_LV2_TIMER_USLEEP 141
-#define DNS_LOG_PASS_MICROSECONDS 250000u
 static uint64_t g_dns_state, g_dns_seen;
 
 static void dns_log_line(const char *line)
@@ -591,7 +598,7 @@ static void dns_log_begin(void)
 
 static void dns_log_wait(void)
 {
-	lv2syscall1(VITALS_LV2_TIMER_USLEEP, DNS_LOG_PASS_MICROSECONDS);
+	lv2syscall1(VITALS_LV2_TIMER_USLEEP, NOTIFY_PASS_MICROSECONDS);
 	if (g_dns_state != 0)
 		g_dns_seen = vitals_dns_log_step(g_dns_state, g_dns_seen, peek, dns_log_line, VITALS_DEBUG >= 2);
 }
@@ -602,11 +609,23 @@ static void notify_thread(void *arg)
 	(void)arg;
 #if VITALS_DEBUG >= 1
 	dns_log_begin();
-	for (unsigned i = 0; i < NOTIFY_DELAY * 4; ++i)
+#endif
+	/* Until the XMB is ready and has settled, or NOTIFY_DELAY seconds */
+	unsigned last = NOTIFY_DELAY * NOTIFY_PASSES_PER_SECOND;
+	int ready = 0;
+	for (unsigned pass = 0; pass < last; ++pass) {
+		if (!ready && xmb_ready()) {
+			ready = 1;
+			VITALS_LOG("xmb: ready for the popup");
+			if (pass + NOTIFY_SETTLE_PASSES < last)
+				last = pass + NOTIFY_SETTLE_PASSES;
+		}
+#if VITALS_DEBUG >= 1
 		dns_log_wait();
 #else
-	sleep_seconds(NOTIFY_DELAY);
+		lv2syscall1(VITALS_LV2_TIMER_USLEEP, NOTIFY_PASS_MICROSECONDS);
 #endif
+	}
 	Text text = {{0}, 0};
 	/* The name, then an empty line before the report */
 	add_title(&text);

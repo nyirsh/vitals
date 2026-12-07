@@ -14,6 +14,10 @@
 #include "download.h"
 #include "console.h"
 #include "ca_saved.h"
+#include "file_digests.h"
+
+/* After file_digests.h: the build's list of the package's files (CMakeLists.txt) */
+#include "app_file_digests.h"
 
 #include <psa/crypto.h>
 
@@ -132,17 +136,39 @@ static int write_file(const char *path, const void *data, size_t length)
 	return rc;
 }
 
-/* One of the app's files to its place on the console */
-static int copy_file(const char *name, const char *to, VitalsNote note)
+/* One of the app's files, at most limit bytes, when it's the file the build put in the package; else
+ * NULL, with a note: a package whose install came out wrong leaves it different */
+static char *read_checked(const char *name, size_t limit, size_t *length, VitalsNote note)
 {
 	char from[320];
 	snprintf(from, sizeof(from), "%s/%s", source, name);
-	size_t length;
-	char *data = read_file(from, 16u * 1024u * 1024u, &length);
+	char *data = read_file(from, limit, length);
 	if (data == NULL) {
 		notef(note, "Can't read %s", from);
-		return -1;
+		return NULL;
 	}
+	int rc = vitals_file_digest_check(app_file_digests, sizeof(app_file_digests) / sizeof(app_file_digests[0]), name,
+	                                  data, *length);
+	if (rc == VITALS_DIGEST_MATCH)
+		return data;
+	VITALS_LOG("install: %s: %u bytes, digest check %d", from, (unsigned)*length, rc);
+	if (rc == VITALS_DIGEST_DIFFERENT)
+		notef(note, "%s is damaged: install the package again from the Package Manager", from);
+	else if (rc == VITALS_DIGEST_UNLISTED)
+		notef(note, "%s isn't one of this release's files", from);
+	else
+		notef(note, "Can't check %s", from);
+	free(data);
+	return NULL;
+}
+
+/* One of the app's files to its place on the console, when it's the build's */
+static int copy_file(const char *name, const char *to, VitalsNote note)
+{
+	size_t length;
+	char *data = read_checked(name, 16u * 1024u * 1024u, &length, note);
+	if (data == NULL)
+		return -1;
 	int rc = write_file(to, data, length);
 	free(data);
 	if (rc != CELL_FS_SUCCEEDED)
@@ -237,6 +263,26 @@ static int copy_builds(int debug_level, VitalsNote note)
 	    copy_file(dns_builds[debug_level], VITALS_DNS_PLUGIN, note) < 0)
 		return -1;
 	return 0;
+}
+
+/* Every file of the app an install of that level copies, checked before anything is changed: 0, or -1
+ * with a note for each damaged one */
+static int check_release(int debug_level, VitalsNote note)
+{
+	const char *const names[] = {libssl_builds[debug_level],     libhttp_builds[debug_level], boot_builds[debug_level],
+	                             xmb_image_builds[debug_level], dns_builds[debug_level],     VITALS_APP_CA_BUNDLE,
+	                             "redirects.txt",               "dns.txt"};
+	int rc = 0;
+	for (unsigned i = 0; i < sizeof(names) / sizeof(names[0]); ++i) {
+		size_t length;
+		char *data = read_checked(names[i], 16u * 1024u * 1024u, &length, note);
+		if (data == NULL)
+			rc = -1;
+		free(data);
+	}
+	if (rc < 0)
+		note("Nothing was changed");
+	return rc;
 }
 
 /* vitals' folders (common/vitals_paths.h) */
@@ -335,6 +381,8 @@ int vitals_install_run(int debug_level, VitalsNote note)
 {
 	if (debug_level < 0 || debug_level >= VITALS_DEBUG_LEVEL_COUNT)
 		debug_level = 0;
+	if (check_release(debug_level, note) < 0)
+		return -1;
 	make_directories();
 	move_earlier_layout(note);
 	notef(note, "Debug output: %s", level_names[debug_level]);
@@ -349,9 +397,7 @@ int vitals_install_run(int debug_level, VitalsNote note)
 		note("Kept Mozilla's certificates already in " VITALS_BUNDLE);
 		bundle = read_file(VITALS_BUNDLE, VITALS_CA_BUNDLE_LIMIT, &bundle_length);
 	} else {
-		char from[320];
-		snprintf(from, sizeof(from), "%s/" VITALS_APP_CA_BUNDLE, source);
-		bundle = read_file(from, VITALS_CA_BUNDLE_LIMIT, &bundle_length);
+		bundle = read_checked(VITALS_APP_CA_BUNDLE, VITALS_CA_BUNDLE_LIMIT, &bundle_length, note);
 	}
 	if (bundle == NULL) {
 		notef(note, "Can't read Mozilla's certificates (%s)", kept ? VITALS_BUNDLE : VITALS_APP_CA_BUNDLE);
@@ -405,6 +451,8 @@ int vitals_uninstall_run(VitalsNote note)
 int vitals_install_set_debug_level(int debug_level, VitalsNote note)
 {
 	if (debug_level < 0 || debug_level >= VITALS_DEBUG_LEVEL_COUNT)
+		return -1;
+	if (check_release(debug_level, note) < 0)
 		return -1;
 	notef(note, "Debug output: %s", level_names[debug_level]);
 	make_directories();
