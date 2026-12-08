@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.5
+
+- (Vita) The upload part of the Wi-Fi connection test in Settings works again
+
 ## 2.4
 
 - (PS3) The XMB is now also using vitals modules
