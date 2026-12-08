@@ -667,9 +667,6 @@ void vh_request_free(VhRequest *request)
     request->sent_cookie = NULL;
     vh_free(request->async_data);
     request->async_data = NULL;
-    vh_free(request->upload);
-    request->upload = NULL;
-    request->upload_size = 0;
 }
 
 /* An error of the request's network calls, as the app sees it */
@@ -1044,9 +1041,12 @@ static int choose_proxy(VhObject *object, const VhObject *template_, char *host,
 }
 
 /* Sends the request and reads the response's headers, on a socket its template kept for this server
- * when there is one; 0 or an error */
+ * when there is one; 0 or an error. With first_piece, body is only the first piece of the body: the
+ * head and it go out on a new socket (a kept one the server closed meanwhile would lose the
+ * request, which can't go again without the pieces before), and the response waits for the last
+ * piece (send_piece) */
 static int exchange(VhObject *object, VhObject *connection, const VhObject *template_, const unsigned char *body,
-                    size_t body_size, int has_body)
+                    size_t body_size, int has_body, int first_piece)
 {
     VhRequest *request = &object->as.request;
     VhConnection *c = &connection->as.connection;
@@ -1131,7 +1131,7 @@ static int exchange(VhObject *object, VhObject *connection, const VhObject *temp
         VitalsIdleList *list = idle_list(connection);
         VitalsIdleServer server = idle_server(request);
         void *kept = NULL;
-        if (attempt == 0 && list != NULL && vitals_idle_take(list, &server, &kept, NULL)) {
+        if (attempt == 0 && !first_piece && list != NULL && vitals_idle_take(list, &server, &kept, NULL)) {
             request->transport = kept;
             reused = 1;
         } else
@@ -1156,6 +1156,10 @@ static int exchange(VhObject *object, VhObject *connection, const VhObject *temp
         result = vh_transport_send(request->transport, request->request_header, request->request_header_size);
         if (result == 0 && body_size != 0)
             result = vh_transport_send(request->transport, body, body_size);
+        if (first_piece) {
+            VITALS_VERBOSE("request %d first piece sent rc=%08X", object->id, (unsigned int)result);
+            return result < 0 ? failed(request, result) : 0;
+        }
         if (result == 0)
             result = receive_header(request, header_max, &nothing);
         VITALS_VERBOSE("response header request %d rc=%08X status=%d", object->id, (unsigned int)result,
@@ -1457,6 +1461,26 @@ static int try_auth(VhObject *object, VhObject *connection, const unsigned char 
     return result == 0;
 }
 
+/* The response's headers are in: its cookies kept and its body readied */
+static int took_response(VhObject *object, VhObject *connection)
+{
+    VhRequest *request = &object->as.request;
+    store_cookies(object);
+    int result = prepare_body(object);
+    if (result < 0)
+        return failed(request, result);
+    vh_lock();
+    request->state = VH_REQUEST_RESPONDED;
+    /* No body, or an empty one (Content-Length: 0): done now, and the socket back on its
+     * connection, as apps delete such a request without a read (Sound Shapes) */
+    if (body_finished(request) && request->inflater == NULL) {
+        request->state = VH_REQUEST_DONE;
+        release_transport(connection, request, 1);
+    }
+    vh_unlock();
+    return 0;
+}
+
 /* The request, its redirects and its retries with credentials, up to the final response's headers */
 static int perform(VhObject *object, VhObject *connection, const VhObject *template_, const unsigned char *body,
                    size_t body_size)
@@ -1465,22 +1489,12 @@ static int perform(VhObject *object, VhObject *connection, const VhObject *templ
     int has_body = body != NULL;
 
     for (unsigned int redirects = 0, auths = 0;;) {
-        int result = exchange(object, connection, template_, body, body_size, has_body);
+        int result = exchange(object, connection, template_, body, body_size, has_body, 0);
         if (result < 0)
             return result;
-        store_cookies(object);
-        result = prepare_body(object);
+        result = took_response(object, connection);
         if (result < 0)
-            return failed(request, result);
-        vh_lock();
-        request->state = VH_REQUEST_RESPONDED;
-        /* No body, or an empty one (Content-Length: 0): done now, and the socket back on its
-         * connection, as apps delete such a request without a read (Sound Shapes) */
-        if (body_finished(request) && request->inflater == NULL) {
-            request->state = VH_REQUEST_DONE;
-            release_transport(connection, request, 1);
-        }
-        vh_unlock();
+            return result;
 
         if (is_redirect(request->status_code) && redirects < SCE_HTTP_DEFAULT_REDIRECT_MAX) {
             int drop_body;
@@ -1505,9 +1519,47 @@ static int perform(VhObject *object, VhObject *connection, const VhObject *templ
     }
 }
 
+/* A piece of a body given in pieces (request->piece): the first goes out with the head, each one
+ * after it on the same socket, and after the last the response's headers are read. The pieces before
+ * aren't kept, so a redirect or a 401 isn't followed: that response goes to the app */
+static int send_piece(VhObject *object, VhObject *connection, const VhObject *template_, const unsigned char *piece,
+                      size_t size)
+{
+    VhRequest *request = &object->as.request;
+    vh_lock();
+    int which = request->piece;
+    unsigned int header_max = object->settings.response_header_max;
+    VhTransport *transport = request->transport;
+    vh_unlock();
+    int result;
+    if (which == VH_PIECE_FIRST)
+        result = exchange(object, connection, template_, piece, size, 1, 1);
+    else if (transport == NULL)
+        /* The socket went with an earlier piece's failure, or an abort */
+        result = failed(request, request->aborted ? (int)SCE_HTTP_ERROR_ABORTED : (int)SCE_HTTP_ERROR_NETWORK);
+    else {
+        result = size != 0 ? vh_transport_send(transport, piece, size) : 0;
+        if (result < 0)
+            result = failed(request, result);
+    }
+    VITALS_VERBOSE("send request %d piece %d size=%u rc=%08X", object->id, which, (unsigned int)size,
+                   (unsigned int)result);
+    if (result < 0 || which != VH_PIECE_LAST)
+        return result;
+    int nothing = 1;
+    result = receive_header(request, header_max, &nothing);
+    VITALS_VERBOSE("response header request %d rc=%08X status=%d", object->id, (unsigned int)result,
+                   request->status_code);
+    if (result < 0)
+        return failed(request, result);
+    return took_response(object, connection);
+}
+
 int vh_request_perform(VhObject *object, const unsigned char *body, size_t body_size)
 {
     VhObject *connection = vh_parent(object);
+    if (object->as.request.piece != VH_PIECE_NONE)
+        return send_piece(object, connection, vh_parent(connection), body, body_size);
     return perform(object, connection, vh_parent(connection), body, body_size);
 }
 
@@ -1536,6 +1588,17 @@ static void log_lines(const char *label, const char *text, size_t length)
 void vh_request_sent(VhObject *object, int result)
 {
     VhRequest *request = &object->as.request;
+    if (request->piece == VH_PIECE_FIRST || request->piece == VH_PIECE_MORE) {
+        if (result >= 0) {
+            /* A piece out and more to come: the request isn't sent yet (send_piece logs it) */
+            request->busy = 0;
+            vh_reap();
+            return;
+        }
+        /* It failed: a send after this starts the request again, from its first piece */
+        request->pieces = 0;
+        request->body_given = 0;
+    }
 #if VITALS_DEBUG >= 1
     char url[VH_URL_MAX];
     current_url(request, url, sizeof(url));
@@ -1715,48 +1778,42 @@ int sceHttpSendRequest(int reqId, const void *postData, unsigned int size)
         result = (int)SCE_HTTP_ERROR_BUSY;
     if (result < 0) {
         vh_unlock();
+        VITALS_LOG("send request %d refused rc=%08X", reqId, (unsigned int)result);
         return result;
     }
     /* A body of declared length can come in pieces, one call each (the shell's Commerce2 sends
-     * crSess.action's like that): as Sony's, each piece but the last returns 0, and the last one
-     * sends the request and gets the response */
-    unsigned char *upload = NULL;
-    if (request->content_length > 0 && (request->upload_size != 0 || (long long)size < request->content_length)) {
-        unsigned long long total = (unsigned long long)request->upload_size + size;
+     * crSess.action's like that, the Settings' network test its 128 KB upload): as Sony's, each piece
+     * goes out as it comes, the first with the request's head; each but the last returns 0, and the
+     * last one gets the response */
+    VhPiece piece = VH_PIECE_NONE;
+    if (request->content_length > 0 && (request->pieces || (long long)size < request->content_length)) {
+        unsigned long long total = request->body_given + size;
         if (total > (unsigned long long)request->content_length) {
             vh_unlock();
+            VITALS_LOG("send request %d piece size=%u past the body's %llu (%llu given): refused", reqId, size,
+                       (unsigned long long)request->content_length, request->body_given);
             return (int)SCE_HTTP_ERROR_INVALID_VALUE;
         }
-        if (request->upload == NULL) {
-            request->upload = vh_alloc((size_t)request->content_length);
-            if (request->upload == NULL) {
-                vh_unlock();
-                return (int)SCE_HTTP_ERROR_OUT_OF_MEMORY;
-            }
-        }
-        if (size != 0)
-            memcpy(request->upload + request->upload_size, postData, size);
-        request->upload_size = (unsigned int)total;
-        VITALS_VERBOSE("send request %d piece size=%u body=%u of %u", reqId, size, request->upload_size,
-                       (unsigned int)request->content_length);
-        if (total < (unsigned long long)request->content_length) {
-            vh_unlock();
-            return 0;
-        }
-        upload = request->upload;
-        request->upload = NULL;
-        request->upload_size = 0;
-        postData = upload;
-        size = (unsigned int)total;
+        piece = !request->pieces ? VH_PIECE_FIRST
+                : total == (unsigned long long)request->content_length ? VH_PIECE_LAST : VH_PIECE_MORE;
+        VITALS_VERBOSE("send request %d piece size=%u body=%llu of %llu", reqId, size, total,
+                       (unsigned long long)request->content_length);
+        /* After the last piece, a send is a new request */
+        request->pieces = piece != VH_PIECE_LAST;
+        request->body_given = piece == VH_PIECE_LAST ? 0 : total;
     }
+    request->piece = (int)piece;
     async_clear(request);
-    reset_response(vh_parent(object), request);
-    request->aborted = 0;
-    request->last_errno = 0;
+    if (piece == VH_PIECE_NONE || piece == VH_PIECE_FIRST) {
+        reset_response(vh_parent(object), request);
+        request->aborted = 0;
+        request->last_errno = 0;
+    }
     if (object->settings.nonblock == SCE_HTTP_ENABLE) {
         result = async_begin(object, VH_ASYNC_SEND, postData, size);
-        vh_free(upload);
         vh_unlock();
+        if (result < 0 && result != VH_ERROR_EAGAIN)
+            VITALS_LOG("send request %d not started rc=%08X", reqId, (unsigned int)result);
         return result;
     }
     request->busy = 1;
@@ -1766,7 +1823,6 @@ int sceHttpSendRequest(int reqId, const void *postData, unsigned int size)
     result = run_blocking(blocking_send, &call);
 
     vh_lock();
-    vh_free(upload);
     vh_request_sent(object, result);
     vh_unlock();
     return result;

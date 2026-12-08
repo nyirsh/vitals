@@ -229,6 +229,9 @@ static int collect(SceHttpEpollHandle eh, SceHttpNBEvent *events, int max)
         unsigned int flags;
         if (request->async_result < 0)
             flags = SCE_HTTP_NB_EVENT_SOCK_ERR;
+        else if (request->async == VH_ASYNC_SEND && (request->piece == VH_PIECE_FIRST || request->piece == VH_PIECE_MORE))
+            /* A piece of the body went: the next can be sent */
+            flags = SCE_HTTP_NB_EVENT_OUT;
         else if (request->async == VH_ASYNC_SEND)
             /* The response's headers are in: the body can be read */
             flags = SCE_HTTP_NB_EVENT_OUT | SCE_HTTP_NB_EVENT_IN;

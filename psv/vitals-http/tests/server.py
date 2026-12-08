@@ -142,6 +142,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         body = self.rfile.read(length)
         if self.path == "/echo":
             self.send_body(200, b"POST:" + body)
+        elif self.path == "/upload":
+            # A large upload (the Settings' network test's): its length, and whether every byte is
+            # the pattern test_pieces sends
+            expected = bytes((i * 31 + (i >> 10)) & 0xFF for i in range(length))
+            self.send_body(200, f"{len(body)} {'ok' if body == expected else 'bad'}".encode())
         elif self.path == "/post-redirect":
             self.send_body(303, b"", [("Location", "/hello")])
         else:

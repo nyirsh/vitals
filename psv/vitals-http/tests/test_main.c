@@ -437,6 +437,62 @@ static void test_redirects_and_post(int template_)
     sceHttpDeleteConnection(connection);
 }
 
+static int accept_anything(unsigned int verifyErr, void *const sslCert[], int certNum, void *userArg);
+
+/* A body much larger than the pool in pieces, as the Settings' network test uploads 128 KB on a pool
+ * of 80 KB: each piece goes out as it comes, so none of it is held; then the response */
+static void test_pieces(int template_)
+{
+    enum { SIZE = 4 * 1024 * 1024 + 123, PIECE = 1000 };
+    static unsigned char upload[SIZE];
+    for (unsigned int i = 0; i < SIZE; ++i)
+        upload[i] = (unsigned char)((i * 31u + (i >> 10)) & 0xFF);
+    char body[64], expected[64];
+    snprintf(expected, sizeof(expected), "%u ok", (unsigned int)SIZE);
+    const char *bases[] = {g_base, g_secure_base};
+    printf("a body larger than the pool, in pieces\n");
+    for (int b = 0; b < 2; ++b) {
+        int connection = sceHttpCreateConnectionWithURL(template_, bases[b], 1);
+        CHECK(connection > 0);
+        int request = sceHttpCreateRequestWithURL(connection, SCE_HTTP_METHOD_POST, url(bases[b], "/upload"), SIZE);
+        CHECK(request > 0);
+        unsigned int seen = 0;
+        if (b == 1)
+            sceHttpsSetSslCallback(request, accept_anything, &seen);
+        int status = 0;
+        unsigned int used, peak, pool;
+        for (unsigned int at = 0; at < SIZE; at += PIECE) {
+            unsigned int size = SIZE - at < PIECE ? SIZE - at : PIECE;
+            int result = sceHttpSendRequest(request, upload + at, size);
+            if (result != 0) {
+                CHECK_EQ(result, 0);
+                break;
+            }
+            if (at == 0)
+                CHECK_EQ(sceHttpGetStatusCode(request, &status), SCE_HTTP_ERROR_BEFORE_SEND);
+        }
+        /* The pool never held the body */
+        vh_pool_stats(&pool, &used, &peak);
+        CHECK(used < 256 * 1024);
+        CHECK_EQ(sceHttpGetStatusCode(request, &status), 0);
+        CHECK_EQ(status, 200);
+        int length = read_all(request, body, sizeof(body) - 1, 100);
+        CHECK_EQ(length, (int)strlen(expected));
+        body[length > 0 ? length : 0] = '\0';
+        CHECK(strcmp(body, expected) == 0);
+        sceHttpDeleteRequest(request);
+
+        /* Sent whole after a request in pieces, on the same connection */
+        request = sceHttpCreateRequest2(connection, "POST", "/echo", 4);
+        if (b == 1)
+            sceHttpsSetSslCallback(request, accept_anything, &seen);
+        CHECK_EQ(sceHttpSendRequest(request, "once", 4), 0);
+        CHECK_EQ(read_all(request, body, sizeof(body) - 1, 100), 9);
+        sceHttpDeleteRequest(request);
+        sceHttpDeleteConnection(connection);
+    }
+}
+
 static void test_cookies(int template_)
 {
     char body[256], jar[256];
@@ -1969,6 +2025,7 @@ int main(int argc, char **argv)
     test_keep_alive(template_);
     test_bodies(template_);
     test_redirects_and_post(template_);
+    test_pieces(template_);
     test_cookies(template_);
     test_auth(template_);
     test_abort_and_errors(template_);

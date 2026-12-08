@@ -114,6 +114,15 @@ typedef enum VhAsync
     VH_ASYNC_READ,
 } VhAsync;
 
+/* Which piece of a body given in pieces a send carries (VhRequest's piece) */
+typedef enum VhPiece
+{
+    VH_PIECE_NONE = 0,  /* the body is given whole, or there is none */
+    VH_PIECE_FIRST,     /* goes out with the request's head */
+    VH_PIECE_MORE,
+    VH_PIECE_LAST,      /* then the response's headers are read */
+} VhPiece;
+
 typedef enum VhBodyMode
 {
     VH_BODY_NONE = 0,
@@ -212,9 +221,14 @@ typedef struct VhRequest
     int async_result;
     /* Its epoll event was handed out */
     int async_reported;
-    /* The body so far, when the app sends it in pieces of a declared length: sent once complete */
-    unsigned char *upload;
-    unsigned int upload_size;
+    /* A body of declared length the app sends in pieces, one sceHttpSendRequest each: as Sony's,
+     * each piece goes out as it comes (the first with the request's head), so the app's pool never
+     * holds the body (the Settings' network test uploads 128 KB in 1 KB pieces on a pool of 80 KB).
+     * pieces is set from the first piece until the last; body_given counts the bytes given so far;
+     * piece is the one being sent (VH_PIECE_*), 0 for a body given whole */
+    int pieces;
+    unsigned long long body_given;
+    int piece;
     /* The body a non-blocking send sends, copied; the data a non-blocking read received */
     unsigned char *async_data;
     unsigned int async_size, async_offset;
@@ -298,7 +312,8 @@ void vh_reap(void);
 
 /* ---- request.c, for async.c ---- */
 
-/* The blocking part of sceHttpSendRequest and sceHttpReadData, without the lock */
+/* The blocking part of sceHttpSendRequest and sceHttpReadData, without the lock: a send is the
+ * whole request, or the piece of the body that request->piece says */
 int vh_request_perform(VhObject *object, const unsigned char *body, size_t body_size);
 int vh_request_read(VhRequest *request, unsigned char *data, size_t size);
 /* What follows them, with the lock held; the object can be freed by it */
