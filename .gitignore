@@ -1,7 +1,14 @@
-# Both consoles' projects (psv/, ps3/), the emulators' installers (rpcs3/, vita3k/) and the shared
+# The consoles' projects (psv/, ps3/, psp/), the emulators' installers (rpcs3/, vita3k/) and the shared
 # code: what's built, local settings and dumps stay out
 /psv/build/
 /ps3/build/
+/psp/build/
+# The PSP modules build in place (pspsdk's build.mak)
+/psp/*/*.elf
+/psp/*/*.prx
+/psp/*/EBOOT.PBP
+/psp/*/PARAM.SFO
+/psp/vitals-app/obj/
 /rpcs3/build/
 /vita3k/build/
 __pycache__/

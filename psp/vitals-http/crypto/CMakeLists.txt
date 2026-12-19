@@ -1,0 +1,62 @@
+# Mbed TLS 4.2 and TF-PSA-Crypto for the PSP's vitals-http, as static libraries its Makefile links:
+# the patches and TLS options are every console's (../../../shared/mbedtls), the crypto options and
+# mutexes here. Built in the pspdev image by ../Makefile (cmake -S crypto)
+cmake_minimum_required(VERSION 3.16)
+project(vitals_psp_mbedtls C)
+include("${CMAKE_CURRENT_LIST_DIR}/../../dependencies.cmake")
+vitals_download("${VITALS_MBEDTLS_URL}" "${VITALS_MBEDTLS_SHA256}" VITALS_MBEDTLS_ARCHIVE)
+
+set(VITALS_SHARED_MBEDTLS "${CMAKE_CURRENT_LIST_DIR}/../../../shared/mbedtls")
+set(ENABLE_PROGRAMS OFF CACHE BOOL "" FORCE)
+set(ENABLE_TESTING OFF CACHE BOOL "" FORCE)
+set(GEN_FILES OFF CACHE BOOL "" FORCE)
+set(USE_SHARED_MBEDTLS_LIBRARY OFF CACHE BOOL "" FORCE)
+set(USE_STATIC_MBEDTLS_LIBRARY ON CACHE BOOL "" FORCE)
+set(MBEDTLS_USER_CONFIG_FILE "${VITALS_SHARED_MBEDTLS}/mbedtls_user_config.h" CACHE FILEPATH "" FORCE)
+set(VITALS_PSA_USER_CONFIG "${CMAKE_CURRENT_LIST_DIR}/psa_user_config.h")
+include("${VITALS_SHARED_MBEDTLS}/crypto.cmake")
+vitals_psa_config(VITALS_PSA_CONFIG_FILE "${VITALS_PSA_USER_CONFIG}")
+set(TF_PSA_CRYPTO_USER_CONFIG_FILE "${VITALS_PSA_CONFIG_FILE}" CACHE FILEPATH "" FORCE)
+
+include(FetchContent)
+include_directories(BEFORE "${CMAKE_CURRENT_LIST_DIR}")
+if(POLICY CMP0135)
+    cmake_policy(SET CMP0135 NEW)
+endif()
+# The same patches as the other consoles' (see psv/vitals-ssl/crypto/CMakeLists.txt for each one's why)
+FetchContent_Declare(vitals_mbedtls
+    URL "${VITALS_MBEDTLS_ARCHIVE}"
+    URL_HASH SHA256=${VITALS_MBEDTLS_SHA256}
+    PATCH_COMMAND ${CMAKE_COMMAND} -DPATCH_FILE=${VITALS_SHARED_MBEDTLS}/rsa-client.patch
+        -DPATCH_MARKER=ssl_write_encrypted_pms
+        -DPATCH_SOURCE=library/ssl_tls12_client.c
+        -P ${VITALS_SHARED_MBEDTLS}/apply_patch.cmake
+    COMMAND ${CMAKE_COMMAND} -DPATCH_FILE=${VITALS_SHARED_MBEDTLS}/offer-unknown-ciphersuites.patch
+        -DPATCH_MARKER=mbedtls_ssl_conf_offer_unknown_ciphersuites
+        -P ${VITALS_SHARED_MBEDTLS}/apply_patch.cmake
+    COMMAND ${CMAKE_COMMAND} -DPATCH_FILE=${VITALS_SHARED_MBEDTLS}/certificate-request-callback.patch
+        -DPATCH_MARKER=mbedtls_ssl_conf_cert_request_cb
+        -P ${VITALS_SHARED_MBEDTLS}/apply_patch.cmake
+    COMMAND ${CMAKE_COMMAND} -DPATCH_FILE=${VITALS_SHARED_MBEDTLS}/pkcs8-rsa-public-key.patch
+        "-DPATCH_MARKER=vitals: the public half too"
+        -DPATCH_SOURCE=tf-psa-crypto/extras/pkparse.c
+        -P ${VITALS_SHARED_MBEDTLS}/apply_patch.cmake
+    COMMAND ${CMAKE_COMMAND} -DPATCH_FILE=${VITALS_SHARED_MBEDTLS}/signature-memo.patch
+        -DPATCH_MARKER=mbedtls_x509_crt_signature_memo
+        -DPATCH_SOURCE=library/x509_crt.c
+        -P ${VITALS_SHARED_MBEDTLS}/apply_patch.cmake
+    COMMAND ${CMAKE_COMMAND} -DPATCH_FILE=${VITALS_SHARED_MBEDTLS}/handshake-facts.patch
+        -DPATCH_MARKER=mbedtls_ssl_vitals_resumed
+        -P ${VITALS_SHARED_MBEDTLS}/apply_patch.cmake
+)
+FetchContent_MakeAvailable(vitals_mbedtls)
+# newlib has no inet_pton for it; Mbed TLS has its own parser
+target_compile_definitions(mbedx509 PRIVATE MBEDTLS_TEST_SW_INET_PTON)
+# A module's code: no small-data section (-G0), each function in its own section so the link keeps
+# only what's used, no unwind tables
+set(VITALS_PSP_FLAGS -G0 -ffunction-sections -fdata-sections -fno-asynchronous-unwind-tables -fno-unwind-tables)
+foreach(target mbedtls mbedx509 tfpsacrypto)
+    target_include_directories(${target} PUBLIC "${CMAKE_CURRENT_LIST_DIR}")
+    target_compile_options(${target} PRIVATE -Os ${VITALS_PSP_FLAGS})
+endforeach()
+vitals_crypto_optimize(${VITALS_PSP_FLAGS})
