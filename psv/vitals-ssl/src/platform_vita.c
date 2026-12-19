@@ -216,3 +216,14 @@ int vs_platform_tls_options(void)
     /* A kernel plugin without the call: none */
     return options < 0 ? 0 : options;
 }
+
+/* The Vita's libhttp gives its check's structure (README): the flags, then the host name */
+uintptr_t vs_platform_verify_flags(const void *argument)
+{
+    return argument != NULL ? (uintptr_t)((const void *const *)argument)[0] : 0;
+}
+
+const char *vs_platform_verify_host(const void *argument)
+{
+    return argument != NULL ? ((const char *const *)argument)[1] : NULL;
+}

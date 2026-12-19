@@ -89,7 +89,7 @@ static char http_release[16];
 static void backend_parts(CheckParts *parts)
 {
 	vitals_http = parts->http = http_library(http_release, sizeof(http_release));
-	/* vitals keeps Sony's libssl on the PSP: its libhttp carries its own TLS */
+	/* vitals' libhttp carries its own TLS: Sony's libssl isn't replaced, just unused */
 	parts->tls = 0;
 	parts->redirects_off = 1;
 	parts->dns_off = 1;
@@ -151,11 +151,13 @@ static const CheckBackend backend = {
 static void report_about(CheckReport *report, const CheckService *s)
 {
 	(void)s;
-	check_report_add(report, "Certificate verification=enabled (the flash's CAs)\nTimeouts are retried, up to %u attempts in all.\n",
-	                 HTTP_ATTEMPTS);
+	/* With vitals' libhttp, TLS is its own (Mbed TLS, vitals' CA store): Sony's libssl is loaded but unused */
+	check_report_add(report, "Certificate verification=enabled (%s)\nTimeouts are retried, up to %u attempts in all.\n",
+	                 vitals_http == 1 ? "vitals' CA store" : "the flash's CAs", HTTP_ATTEMPTS);
 	check_report_add(report, "console=%s\n", console_system_text());
-	check_report_add(report, "parts=HTTP: %s %s, TLS: Sony's libssl\n",
-	                 vitals_http < 0 ? "?" : vitals_http ? "vitals' libhttp" : "Sony's libhttp", http_release);
+	check_report_add(report, "parts=HTTP: %s %s, TLS: %s\n",
+	                 vitals_http < 0 ? "?" : vitals_http ? "vitals' libhttp" : "Sony's libhttp", http_release,
+	                 vitals_http == 1 ? "vitals' (Mbed TLS, in libhttp)" : vitals_http == 0 ? "Sony's libssl" : "?");
 	if (open_notice[0] != '\0')
 		check_report_add(report, "network=%s\n", open_notice);
 }

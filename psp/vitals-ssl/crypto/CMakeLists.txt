@@ -1,4 +1,4 @@
-# Mbed TLS 4.2 and TF-PSA-Crypto for the PSP's vitals-http, as static libraries its Makefile links:
+# Mbed TLS 4.2 and TF-PSA-Crypto for the PSP's vitals-ssl, as static libraries its Makefile links:
 # the patches and TLS options are every console's (../../../shared/mbedtls), the crypto options and
 # mutexes here. Built in the pspdev image by ../Makefile (cmake -S crypto)
 cmake_minimum_required(VERSION 3.16)

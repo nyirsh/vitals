@@ -1,11 +1,12 @@
-/* vitals-boot: the PSP's kernel plugin. It makes the firmware load vitals' libhttp in place of
- * Sony's, in games and in the XMB alike.
+/* vitals-boot: the PSP's kernel plugin. It makes the firmware load vitals' libhttp and libssl in
+ * place of Sony's, in games and in the XMB alike.
  *
  * Every PRX the firmware loads, whether a game asks for it through sceUtilityLoadModule or the XMB
  * loads it by path, is opened by the module manager through IoFileMgrForKernel's sceIoOpen. The
  * plugin points the module manager's import of that one function at its own, which opens
- * vitals' file whenever flash0:/kd/libhttp.prx is asked for and the file exists, and passes
- * everything else through. Without the file, Sony's library loads as before. */
+ * vitals' file whenever flash0:/kd/libhttp.prx or libssl.prx is asked for and vitals' file
+ * exists, and passes everything else through. Without the file, Sony's library loads as before, so
+ * each can be tried on its own: vitals' libssl under Sony's libhttp, for one */
 
 #include <pspkernel.h>
 #include <pspsdk.h>
@@ -30,6 +31,7 @@ typedef struct
 
 static const Replacement replacements[] = {
 	{"flash0:/kd/libhttp.prx", "ms0:/vitals/libhttp.prx"},
+	{"flash0:/kd/libssl.prx", "ms0:/vitals/libssl.prx"},
 };
 
 /* Appends a line straight to the log. Only called on a redirect and at start-up, which are rare */
@@ -103,8 +105,16 @@ static int module_lseek32(SceUID fd, int offset, int whence)
 	return rc;
 }
 
+/* The module manager's check that a module's device may load modules (0x208007): flash answers
+ * it, the memory stick doesn't know it, so the load is refused. For vitals' file, flash's answer */
+#define IOCTL_LOAD_DEVICE 0x208007
+
 static int module_ioctl(SceUID fd, unsigned int command, void *in, int in_size, void *out, int out_size)
 {
+	if (fd == ours && command == IOCTL_LOAD_DEVICE) {
+		log_call("  ioctl (answered as flash)", command, (u32)in_size, 0);
+		return 0;
+	}
 	int rc = sceIoIoctl(fd, command, in, in_size, out, out_size);
 	if (fd == ours)
 		log_call("  ioctl", command, (u32)in_size, (u32)rc);

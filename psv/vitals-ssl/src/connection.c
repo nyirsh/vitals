@@ -490,13 +490,13 @@ static int run_verify_callback(VsSsl *ssl, mbedtls_x509_crt *certificate)
     }
     vs_certificate_lookups_reset();
     ssl->verify_result = 0;
-    /* libhttp's argument: the flags, then the host name its check compares */
-    const char *const *argument = ssl->context->verify_argument;
+    /* libhttp's argument: the flags, and the host name its check compares */
+    const void *argument = ssl->context->verify_argument;
+    const char *checked = vs_platform_verify_host(argument);
     VITALS_VERBOSE("ssl %p verify flags=%08X host %p %.64s", (void *)ssl,
-               argument != NULL ? (unsigned int)(uintptr_t)argument[0] : 0u,
-               argument != NULL ? (const void *)argument[1] : NULL,
-               argument != NULL && argument[1] != NULL ? argument[1] : "-");
-    (void)argument;
+               (unsigned int)vs_platform_verify_flags(argument), (const void *)checked,
+               checked != NULL ? checked : "-");
+    (void)argument, (void)checked;
     int accepted = ssl->context->verify_callback(ssl, handles, count, ssl->context->verify_argument,
                                                  &ssl->verify_result);
     vs_certificate_lookups_reset();
@@ -591,12 +591,11 @@ static int certificate_request(void *context, mbedtls_ssl_context *tls, const un
 static int make_session_key(VsSsl *ssl, const char *host)
 {
     const VsContext *context = ssl->context;
-    const void *const *argument = context->verify_argument;
     uintptr_t tags[] = {
         (uintptr_t)ssl->check,
         (uintptr_t)context->verify_callback,
         (uintptr_t)context->verify_argument,
-        ssl->check == VS_CHECK_CALLBACK && argument != NULL ? (uintptr_t)argument[0] : 0,
+        ssl->check == VS_CHECK_CALLBACK ? vs_platform_verify_flags(context->verify_argument) : 0,
         (uintptr_t)context->no_bundle,
         (uintptr_t)context->own_certificate,
         (uintptr_t)ssl->check_address,
@@ -694,9 +693,9 @@ static int setup(VsSsl *ssl)
         return result;
     const char *host = is_bio(ssl->rbio) ? ssl->rbio->host : NULL;
     /* The firmware's libhttp gives none with BIO_ctrl (the one read for this gives its check's
-     * host name, command 100): its verify callback's argument has it, the flags then the name */
+     * host name, command 100): its verify callback's argument has it */
     if (host == NULL && ssl->context->verify_callback != NULL && ssl->context->verify_argument != NULL) {
-        host = ((const char *const *)ssl->context->verify_argument)[1];
+        host = vs_platform_verify_host(ssl->context->verify_argument);
         VITALS_VERBOSE("ssl %p host from the verify argument", (void *)ssl);
     }
     if (host != NULL && (strlen(host) >= 256 || host[0] == '\0'))

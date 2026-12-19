@@ -17,6 +17,11 @@
 #define NET_EINPROGRESS 119
 #define NET_ETIMEDOUT 116
 
+uint64_t vh_clock_us(void)
+{
+	return sceKernelGetSystemTimeWide();
+}
+
 static int resolve(VhSocket *socket, const char *host, struct in_addr *address, unsigned int timeout_us, int retry)
 {
 	if (sceNetInetInetAton(host, address) != 0)

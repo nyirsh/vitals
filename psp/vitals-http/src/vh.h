@@ -1,9 +1,10 @@
 #ifndef VITALS_PSP_VH_H
 #define VITALS_PSP_VH_H
 
-/* vitals-http for the PSP: Sony's libhttp (the sceHttp library, 83 functions) written anew, with
- * its own TLS (Mbed TLS 4.2) in place of Sony's libssl, whose TLS 1.0 and old CAs no longer reach
- * today's servers. Its internals: the pool, the log, the network, TLS and the HTTP objects */
+/* vitals-http for the PSP: Sony's libhttp (the sceHttp library, 83 functions) written anew. It is
+ * HTTP only, as Sony's is: HTTPS goes through libssl, vitals-ssl (../vitals-ssl) in place of Sony's,
+ * whose TLS 1.0 and old CAs no longer reach today's servers. Its internals: the pool, the log, the
+ * network, TLS on libssl and the HTTP objects */
 
 #include <stddef.h>
 #include <stdint.h>
@@ -58,12 +59,10 @@
 #define VH_HTTPS_DEFAULT (VH_HTTPS_SERVER_VERIFY | VH_HTTPS_CN_CHECK | VH_HTTPS_NOT_AFTER_CHECK | \
                           VH_HTTPS_NOT_BEFORE_CHECK | VH_HTTPS_KNOWN_CA_CHECK)
 
-/* vitals' folder, and the CA store: Mozilla's bundle, and the user's own certificates after it */
+/* vitals' folder (the log and its flags) */
 #define VH_DIRECTORY "ms0:/vitals"
-#define VH_CA_BUNDLE VH_DIRECTORY "/system/mozilla-certs.pem"
-#define VH_CA_CUSTOM VH_DIRECTORY "/custom-certs.pem"
 
-/* ---- pool.c: the memory sceHttpInit sets up, which everything (Mbed TLS too) comes from ---- */
+/* ---- pool.c: the memory sceHttpInit sets up, which everything comes from ---- */
 int vh_pool_init(unsigned int app_pool_size);
 void vh_pool_term(void);
 void *vh_alloc(size_t size);
@@ -86,10 +85,7 @@ void vh_log(int level, const char *format, ...) __attribute__((format(printf, 2,
 #define VH_VERBOSE(...) vh_log(2, __VA_ARGS__)
 int vh_snprintf(char *out, size_t size, const char *format, ...) __attribute__((format(printf, 3, 4)));
 
-/* ---- crypto_psp.c ---- */
-/* Mbed TLS's mutexes and PSA, once per sceHttpInit: 0, or the error */
-int vh_crypto_init(void);
-void vh_crypto_term(void);
+/* The system clock, in microseconds (net.c) */
 uint64_t vh_clock_us(void);
 
 /* ---- net.c: a TCP connection, and the bytes over it ---- */
@@ -115,15 +111,13 @@ void vh_net_close(VhSocket *socket);
 
 /* ---- tls.c ---- */
 typedef struct VhTls VhTls;
-/* TLS 1.2 or 1.3 to host over socket, its certificate checked as options say: 0, or VH_ERROR_SSL
- * with *ssl_error and *ssl_detail (sceHttpsGetSslError's), or another libhttp error */
+/* TLS 1.2 or 1.3 to host over socket, through libssl, its certificate checked as options say: 0,
+ * or VH_ERROR_SSL with *ssl_error and *ssl_detail (sceHttpsGetSslError's), or another libhttp error */
 int vh_tls_start(VhTls **tls, VhSocket *socket, const char *host, unsigned int options, int *ssl_error,
                  unsigned int *ssl_detail);
 int vh_tls_send(VhTls *tls, const void *data, size_t size);
 int vh_tls_recv(VhTls *tls, void *data, size_t size);
 void vh_tls_close(VhTls *tls);
-/* Frees the CA store's index, for sceHttpEnd */
-void vh_tls_term(void);
 
 /* ---- http.c: the objects and the requests ---- */
 int vh_http_init(void);

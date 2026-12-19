@@ -176,12 +176,17 @@ typedef struct VsSsl {
 
 enum { VS_CHECK_NONE, VS_CHECK_DEFERRED, VS_CHECK_CALLBACK, VS_CHECK_MBEDTLS };
 
+enum { VS_CERT_KEPT_SUBJECT, VS_CERT_KEPT_ISSUER, VS_CERT_KEPT_KEY, VS_CERT_KEPT };
+
 /* A certificate: the server's, which the connection keeps (borrowed), or one 29AAC768 parsed */
 typedef struct VsCert {
     uint32_t magic;
     mbedtls_x509_crt *crt;
     int owned;
     mbedtls_x509_crt own;
+    /* What the PSP's accessors hand out without a free of their own (its subject's and issuer's
+     * names, its public key), made on first use and freed with the certificate */
+    void *kept[VS_CERT_KEPT];
 } VsCert;
 
 /* core.c, under the lock: whether sceSslInit ran, and what failed last for the error translator */
@@ -214,6 +219,10 @@ int vs_is_ssl(const void *ssl);
 const mbedtls_x509_crt *vs_certificate(const void *cert);
 void vs_cert_borrow(VsCert *cert, mbedtls_x509_crt *crt);
 void vs_cert_return(VsCert *cert);
+/* The extension with the DER OID among the certificate's: 0 with its criticality and its value
+ * (extnValue's contents, in the certificate), or an SSL-C reason (10008 when it has none) */
+int vs_cert_find_extension(const mbedtls_x509_crt *crt, const unsigned char *oid, size_t oid_length, int *critical,
+                           unsigned char **value, size_t *length);
 int64_t vs_certificate_time(const mbedtls_x509_crt *crt, int not_after);
 /* A name object: a copy of the Name raw holds (tag and all), freed with vs_name_free */
 void *vs_name_new(const mbedtls_x509_buf *raw);
@@ -252,6 +261,11 @@ int vs_platform_ca_saved_read(void *context, uint32_t offset, void *buffer, uint
 unsigned int vs_platform_thread_id(void);
 /* The kernel plugin's TLS switches for this process (VITALS_TLS_OPTION_*, vitals/switches.h) */
 int vs_platform_tls_options(void);
+/* What the console's libhttp gives its verify callback as the argument: its check's flags (part
+ * of a session's key) and the host name it checks (the SNI when the BIO has none); NULL for no
+ * argument. Each console's libhttp lays it out its own way */
+uintptr_t vs_platform_verify_flags(const void *argument);
+const char *vs_platform_verify_host(const void *argument);
 
 /* The SceSslInternal exports written so far (core.c, connection.c, certificate.c), with the
  * arguments Sony's libhttp passes */

@@ -1,8 +1,7 @@
 /* The memory of the PSP's vitals-http (vh.h): one block of the user partition from sceHttpInit to
- * sceHttpEnd, the size the app asked for and room for TLS on top (Sony's TLS had the libssl pool the
- * app gave sceSslInit; this one's is here), handed out first-fit from a list of free pieces in
- * address order, merged with their neighbours as they're freed. Mbed TLS's memory comes from it too
- * (vh_crypto_calloc) */
+ * sceHttpEnd, the size the app asked for and a little room on top, handed out first-fit from a list
+ * of free pieces in address order, merged with their neighbours as they're freed. TLS's memory is
+ * libssl's own pool, the one the app gives sceSslInit, as with Sony's libhttp */
 
 #include "vh.h"
 
@@ -10,9 +9,8 @@
 #include <pspsysmem.h>
 #include <string.h>
 
-/* What TLS needs beyond the app's pool: a connection's records (16 KiB in, 4 KiB out), its
- * handshake and the server's certificates, and the CA store's index */
-#define TLS_ROOM (256u * 1024u)
+/* Room beyond the app's pool, for what this library keeps that Sony's didn't */
+#define ROOM (32u * 1024u)
 #define ALIGN 8u
 
 /* Every piece starts with its size (header included); a free one also links to the next free one */
@@ -56,7 +54,7 @@ void vh_unlock(void)
 
 int vh_pool_init(unsigned int app_pool_size)
 {
-	uint32_t size = ((uint32_t)app_pool_size + TLS_ROOM + 4095u) & ~4095u;
+	uint32_t size = ((uint32_t)app_pool_size + ROOM + 4095u) & ~4095u;
 	block = sceKernelAllocPartitionMemory(2, "vitals http", PSP_SMEM_Low, size, NULL);
 	if (block < 0) {
 		VH_LOG("pool of %u bytes: 0x%08X", (unsigned)size, (unsigned)block);
@@ -70,7 +68,7 @@ int vh_pool_init(unsigned int app_pool_size)
 	free_list->size = size;
 	free_list->free = 1;
 	free_list->next = NULL;
-	VH_LOG("pool: %u bytes (the app's %u and %u for TLS)", (unsigned)size, app_pool_size, TLS_ROOM);
+	VH_LOG("pool: %u bytes (the app's %u and %u more)", (unsigned)size, app_pool_size, ROOM);
 	return 0;
 }
 
@@ -187,19 +185,7 @@ char *vh_strdup(const char *text)
 	return vh_strndup(text, strlen(text));
 }
 
-/* Mbed TLS's (crypto/psa_user_config.h) */
-void *vh_crypto_calloc(size_t count, size_t size)
-{
-	return vh_calloc(count, size);
-}
-
-void vh_crypto_free(void *pointer)
-{
-	vh_free(pointer);
-}
-
-/* The C library's, for the shared code that allocates with them (the CA index): the pool, as a
- * module has no heap of its own */
+/* The C library's: the pool, as a module has no heap of its own */
 void *malloc(size_t size)
 {
 	return vh_alloc(size);

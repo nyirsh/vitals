@@ -80,7 +80,6 @@ static Object *objects[OBJECT_MAX];
 static int next_id = 1;
 static int initialized, https_initialized;
 static unsigned int https_options = VH_HTTPS_DEFAULT;
-static int crypto_ready;
 
 /* ---- objects ---- */
 
@@ -365,16 +364,6 @@ static int exchange(Object *request, const Plan *plan, const Url *url, const voi
 	if (rc < 0)
 		return rc;
 	if (url->https) {
-		if (!crypto_ready) {
-			vh_lock();
-			if (!crypto_ready && vh_crypto_init() == 0)
-				crypto_ready = 1;
-			vh_unlock();
-			if (!crypto_ready) {
-				request->ssl_error = VH_SSL_ERROR_INTERNAL;
-				return VH_ERROR_SSL;
-			}
-		}
 		rc = vh_tls_start(&request->tls, &request->socket, url->host, https_options, &request->ssl_error,
 		                  &request->ssl_detail);
 		if (rc < 0)
@@ -512,10 +501,6 @@ int vh_sceHttpEnd(void)
 	vh_pool_stats(&size, &used, &peak);
 	initialized = 0;
 	vh_unlock();
-	vh_tls_term();
-	if (crypto_ready)
-		vh_crypto_term();
-	crypto_ready = 0;
 	VH_LOG("sceHttpEnd: the pool's most in use %u of %u", peak, size);
 	vh_pool_term();
 	return 0;

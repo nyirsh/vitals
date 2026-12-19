@@ -156,8 +156,17 @@ void vs_cert_borrow(VsCert *cert, mbedtls_x509_crt *crt)
     cert->crt = crt;
 }
 
+static void free_kept(VsCert *cert)
+{
+    vs_name_free(cert->kept[VS_CERT_KEPT_SUBJECT]);
+    vs_name_free(cert->kept[VS_CERT_KEPT_ISSUER]);
+    (void)sceSslInternalKeyFree(cert->kept[VS_CERT_KEPT_KEY]);
+    memset(cert->kept, 0, sizeof(cert->kept));
+}
+
 void vs_cert_return(VsCert *cert)
 {
+    free_kept(cert);
     cert->magic = 0;
     cert->crt = NULL;
 }
@@ -497,10 +506,9 @@ static int parse_basic_constraints(VsExtension *extension)
     return p == end ? 0 : R_FAILED;
 }
 
-/* Finds the extension with the OID among the certificate's and copies its value */
-static int find_extension(const mbedtls_x509_crt *crt, const char *oid, size_t oid_length, VsExtension *extension)
+int vs_cert_find_extension(const mbedtls_x509_crt *crt, const unsigned char *oid, size_t oid_length, int *critical,
+                           unsigned char **value, size_t *value_length)
 {
-    extension_clear(extension);
     if (crt->v3_ext.p == NULL)
         return R_NOT_FOUND;
     unsigned char *p = crt->v3_ext.p, *end = p + crt->v3_ext.len;
@@ -514,28 +522,44 @@ static int find_extension(const mbedtls_x509_crt *crt, const char *oid, size_t o
             return R_FAILED;
         next = p + length;
         mbedtls_x509_buf id = {MBEDTLS_ASN1_OID, 0, NULL};
-        int critical = 0;
+        int is_critical = 0;
         if (mbedtls_asn1_get_tag(&p, next, &id.len, MBEDTLS_ASN1_OID) != 0)
             return R_FAILED;
         id.p = p;
         p += id.len;
-        if (p < next && *p == MBEDTLS_ASN1_BOOLEAN && mbedtls_asn1_get_bool(&p, next, &critical) != 0)
+        if (p < next && *p == MBEDTLS_ASN1_BOOLEAN && mbedtls_asn1_get_bool(&p, next, &is_critical) != 0)
             return R_FAILED;
         if (mbedtls_asn1_get_tag(&p, next, &length, MBEDTLS_ASN1_OCTET_STRING) != 0 || p + length != next)
             return R_FAILED;
         if (id.len == oid_length && memcmp(id.p, oid, oid_length) == 0) {
-            extension->value = malloc(length > 0 ? length : 1);
-            if (extension->value == NULL)
-                return R_ALLOC_FAILURE;
-            memcpy(extension->value, p, length);
-            extension->length = length;
-            extension->critical = critical != 0;
-            extension->found = 1;
+            *critical = is_critical != 0;
+            *value = p;
+            *value_length = length;
             return 0;
         }
         p = next;
     }
     return R_NOT_FOUND;
+}
+
+/* Finds the extension with the OID among the certificate's and copies its value */
+static int find_extension(const mbedtls_x509_crt *crt, const char *oid, size_t oid_length, VsExtension *extension)
+{
+    extension_clear(extension);
+    int critical = 0;
+    unsigned char *value = NULL;
+    size_t length = 0;
+    int result = vs_cert_find_extension(crt, (const unsigned char *)oid, oid_length, &critical, &value, &length);
+    if (result != 0)
+        return result;
+    extension->value = malloc(length > 0 ? length : 1);
+    if (extension->value == NULL)
+        return R_ALLOC_FAILURE;
+    memcpy(extension->value, value, length);
+    extension->length = length;
+    extension->critical = critical;
+    extension->found = 1;
+    return 0;
 }
 
 /* NID 0x93EAE08A, Sony 0x81002953: 0x8001 whether it's critical, 0x8002 its value (a VsItem that
@@ -804,6 +828,7 @@ int sceSslInternalCertFree(void *handle)
         return R_NULL_ARG;
     if (!cert->owned)
         return 0;
+    free_kept(cert);
     mbedtls_x509_crt_free(&cert->own);
     cert->magic = 0;
     free(cert);

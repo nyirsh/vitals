@@ -8,7 +8,8 @@
 /psp/*/*.prx
 /psp/*/EBOOT.PBP
 /psp/*/PARAM.SFO
-/psp/vitals-app/obj/
+/psp/*/obj/
+/psp/*/src/*.o
 /rpcs3/build/
 /vita3k/build/
 __pycache__/

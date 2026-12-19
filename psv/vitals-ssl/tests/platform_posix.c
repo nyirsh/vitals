@@ -128,3 +128,14 @@ int vs_platform_tls_options(void)
 {
     return vs_test_tls_options;
 }
+
+/* As the Vita's libhttp lays out its check's argument: the flags, then the host name */
+uintptr_t vs_platform_verify_flags(const void *argument)
+{
+    return argument != NULL ? (uintptr_t)((const void *const *)argument)[0] : 0;
+}
+
+const char *vs_platform_verify_host(const void *argument)
+{
+    return argument != NULL ? ((const char *const *)argument)[1] : NULL;
+}
