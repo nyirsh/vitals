@@ -2,11 +2,15 @@
 # pspdev's, with GNU patch for Mbed TLS's patches; amd64 only), with the repository mounted at
 # /vitals for the shared code. Mbed TLS 4.2 is built first, into build/mbedtls, for vitals-ssl (and vitals-http, until it is HTTP only).
 #   make         build/vitals_boot.prx, build/libssl.prx, build/libhttp.prx and build/vitals/ (the app's folder:
-#                EBOOT.PBP and its documents, for ms0:/PSP/GAME/vitals)
+#                EBOOT.PBP and its documents, for ms0:/PSP/GAME/vitals). libssl and libhttp are built at
+#                every debug level, as on the other consoles: build/ has level 0's (the release), and
+#                build/debug/<level>/ levels 1 and 2's
 #   make clean
 IMAGE ?= vitals-pspdev
 DOCKER = docker run --rm --platform linux/amd64 -v $(abspath ..):/vitals -w /vitals/psp $(IMAGE)
 MODULES = vitals-boot vitals-ssl vitals-http vitals-app
+# Built at each debug level (make DEBUG=<level> in their folders)
+LEVELED = vitals-ssl vitals-http
 
 all: image
 	$(DOCKER) sh -c 'set -e; \
@@ -14,9 +18,12 @@ all: image
 			-DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS=-G0 \
 			-DCMAKE_AR=$$PSPDEV/bin/psp-gcc-ar -DCMAKE_RANLIB=$$PSPDEV/bin/psp-gcc-ranlib >/dev/null; \
 		cmake --build build/mbedtls -j8; \
-		for m in $(MODULES); do make -C $$m; done'
-	mkdir -p build/vitals
-	cp vitals-boot/vitals_boot.prx vitals-ssl/libssl.prx vitals-http/libhttp.prx build/
+		make -C vitals-boot; \
+		for m in $(LEVELED); do for level in 0 1 2; do make -C $$m DEBUG=$$level; done; done; \
+		make -C vitals-app'
+	mkdir -p build/vitals build/debug/1 build/debug/2
+	cp vitals-boot/vitals_boot.prx vitals-ssl/obj/debug0/libssl.prx vitals-http/obj/debug0/libhttp.prx build/
+	for level in 1 2; do cp vitals-ssl/obj/debug$$level/libssl.prx vitals-http/obj/debug$$level/libhttp.prx build/debug/$$level/; done
 	cp vitals-app/EBOOT.PBP ../CHANGELOG.md ../CREDITS.md build/vitals/
 
 # The image, when it isn't there yet

@@ -8,6 +8,7 @@
 #include "vh.h"
 
 #include <pspkernel.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -378,10 +379,10 @@ static int exchange(Object *request, const Plan *plan, const Url *url, const voi
 		return VH_ERROR_OUT_OF_MEMORY;
 	const char *path = url->path[0] == '\0' || url->path[0] == '?' ? "/" : url->path;
 	size_t path_length = strcspn(path, "#");
-	int used = vh_snprintf(head, capacity, "%s %.*s%s HTTP/1.%d\r\n", method_name(plan->method), (int)path_length, path,
+	int used = snprintf(head, capacity, "%s %.*s%s HTTP/1.%d\r\n", method_name(plan->method), (int)path_length, path,
 	                       url->path[0] == '?' ? url->path : "", plan->http_version);
 	int default_port = url->port == (url->https ? 443 : 80);
-	used += vh_snprintf(head + used, capacity - (size_t)used, default_port ? "Host: %s\r\n" : "Host: %s:%u\r\n",
+	used += snprintf(head + used, capacity - (size_t)used, default_port ? "Host: %s\r\n" : "Host: %s:%u\r\n",
 	                    url->host, url->port);
 	int has_agent = 0, has_length = 0, has_connection = 0;
 	for (unsigned i = 0; i < plan->settings.header_count; ++i) {
@@ -391,16 +392,16 @@ static int exchange(Object *request, const Plan *plan, const Url *url, const voi
 		has_connection |= strcasecmp(h->name, "Connection") == 0;
 		if (strcasecmp(h->name, "Host") == 0)
 			continue;
-		used += vh_snprintf(head + used, capacity - (size_t)used, "%s: %s\r\n", h->name, h->value);
+		used += snprintf(head + used, capacity - (size_t)used, "%s: %s\r\n", h->name, h->value);
 	}
 	if (!has_agent)
-		used += vh_snprintf(head + used, capacity - (size_t)used, "User-Agent: %s\r\n", plan->user_agent);
+		used += snprintf(head + used, capacity - (size_t)used, "User-Agent: %s\r\n", plan->user_agent);
 	unsigned long long length = plan->content_length != 0 ? plan->content_length : body_size;
 	if (!has_length && (plan->method == METHOD_POST || length != 0))
-		used += vh_snprintf(head + used, capacity - (size_t)used, "Content-Length: %llu\r\n", length);
+		used += snprintf(head + used, capacity - (size_t)used, "Content-Length: %llu\r\n", length);
 	if (!has_connection)
-		used += vh_snprintf(head + used, capacity - (size_t)used, "Connection: close\r\n");
-	used += vh_snprintf(head + used, capacity - (size_t)used, "\r\n");
+		used += snprintf(head + used, capacity - (size_t)used, "Connection: close\r\n");
+	used += snprintf(head + used, capacity - (size_t)used, "\r\n");
 	VH_VERBOSE("request %d: %.*s", request->id, used > 2 ? used - 2 : used, head);
 	rc = transport_send(request, head, (size_t)used);
 	vh_free(head);
@@ -450,15 +451,15 @@ static int redirect_target(const Url *from, const char *location, size_t length,
 	}
 	const char *scheme = from->https ? "https" : "http";
 	int port = from->port != (from->https ? 443 : 80);
-	int used = port ? vh_snprintf(out, size, "%s://%s:%u", scheme, from->host, from->port)
-	                : vh_snprintf(out, size, "%s://%s", scheme, from->host);
+	int used = port ? snprintf(out, size, "%s://%s:%u", scheme, from->host, from->port)
+	                : snprintf(out, size, "%s://%s", scheme, from->host);
 	if (length > 0 && location[0] == '/')
-		return vh_snprintf(out + used, size - (size_t)used, "%.*s", (int)length, location) < (int)(size - (size_t)used) ? 0 : -1;
+		return snprintf(out + used, size - (size_t)used, "%.*s", (int)length, location) < (int)(size - (size_t)used) ? 0 : -1;
 	/* Relative to the old path's folder */
 	size_t folder = strcspn(from->path, "?#");
 	while (folder > 0 && from->path[folder - 1] != '/')
 		--folder;
-	return vh_snprintf(out + used, size - (size_t)used, "%.*s%.*s", (int)(folder != 0 ? folder : 1),
+	return snprintf(out + used, size - (size_t)used, "%.*s%.*s", (int)(folder != 0 ? folder : 1),
 	                   folder != 0 ? from->path : "/", (int)length, location) < (int)(size - (size_t)used) ? 0 : -1;
 }
 
@@ -466,7 +467,6 @@ static int redirect_target(const Url *from, const char *location, size_t length,
 
 int vh_sceHttpInit(unsigned int pool_size)
 {
-	vh_log_start();
 	int rc = vh_lock_init();
 	if (rc < 0)
 		return rc;
@@ -641,9 +641,9 @@ static int new_request(int connection_id, int method, const char *path_or_url, i
 				destroy(object);
 			else {
 				if (with_url)
-					vh_snprintf(object->path, size, "%s", path_or_url);
+					snprintf(object->path, size, "%s", path_or_url);
 				else
-					vh_snprintf(object->path, size, "%s://%s:%u%s%s", parent->https ? "https" : "http",
+					snprintf(object->path, size, "%s://%s:%u%s%s", parent->https ? "https" : "http",
 					            parent->host, parent->port, path_or_url[0] == '/' ? "" : "/", path_or_url);
 				rc = object->id;
 			}
@@ -1267,7 +1267,6 @@ int vh_sceHttpSendRequestInCacheFirstMode(int id, const void *data, unsigned int
 int module_start(SceSize length, void *argument)
 {
 	(void)length, (void)argument;
-	vh_log_start();
 	VH_LOG("vitals-http " VH_VERSION " started");
 	return 0;
 }

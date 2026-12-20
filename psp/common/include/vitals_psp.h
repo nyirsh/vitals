@@ -16,10 +16,8 @@ void *vitals_pool_alloc(size_t size);
 void *vitals_pool_calloc(size_t count, size_t size);
 void vitals_pool_free(void *pointer);
 
-/* ---- log.c: <name>.log in vitals' logs folder (VITALS_LOG_NAME), while flags/debug.1 or
- * flags/debug.2 is there, as the app's Options set them ---- */
-void vitals_psp_log(int level, const char *format, ...) __attribute__((format(printf, 2, 3)));
-/* The debug level the flags set: 0, 1 or 2 */
-int vitals_psp_log_level(void);
+/* ---- log.c: <name>.log in vitals' logs folder (VITALS_LOG_NAME), a line each; vitals/log.h's
+ * VITALS_LOG and VITALS_VERBOSE come here at the build's level (make DEBUG=<level>) ---- */
+void vitals_psp_log(const char *format, ...) __attribute__((format(printf, 1, 2)));
 
 #endif

@@ -1,9 +1,10 @@
-/* A PSP module's log (vitals_psp.h): <VITALS_LOG_NAME>.log in vitals' logs folder, while
- * flags/debug.1 (calls, connections and failures) or flags/debug.2 (and their details) is there,
- * as the app's Options set them. Each line opened, appended and closed, so a crash leaves the one
+/* A PSP module's log (vitals_psp.h): <VITALS_LOG_NAME>.log in vitals' logs folder. What it gets is
+ * the build's (vitals/log.h's VITALS_DEBUG: make DEBUG=<level>), as on the other consoles; the app
+ * puts the level's build in place. Each line opened, appended and closed, so a crash leaves the one
  * before it */
 
 #include "vitals_psp.h"
+#include "vitals/log.h"
 #include "vitals/path.h"
 
 #include <pspiofilemgr.h>
@@ -18,28 +19,14 @@
 #define LOG_FOLDER VITALS_DIRECTORY "/logs"
 #define LOG_PATH LOG_FOLDER "/" VITALS_LOG_NAME ".log"
 
-static int g_level = -1;
+static int g_folder_made;
 
-static int exists(const char *path)
+void vitals_psp_log(const char *format, ...)
 {
-    SceIoStat status;
-    return sceIoGetstat(path, &status) >= 0;
-}
-
-int vitals_psp_log_level(void)
-{
-    if (g_level < 0) {
-        g_level = exists(VITALS_DIRECTORY "/flags/debug.2") ? 2 : exists(VITALS_DIRECTORY "/flags/debug.1") ? 1 : 0;
-        if (g_level > 0)
-            sceIoMkdir(LOG_FOLDER, 0777);
+    if (!g_folder_made) {
+        sceIoMkdir(LOG_FOLDER, 0777);
+        g_folder_made = 1;
     }
-    return g_level;
-}
-
-void vitals_psp_log(int level, const char *format, ...)
-{
-    if (level > vitals_psp_log_level())
-        return;
     char line[320];
     int used = snprintf(line, sizeof(line), VITALS_LOG_NAME ": [%u ms] ",
                         (unsigned int)(sceKernelGetSystemTimeWide() / 1000u));
@@ -63,7 +50,7 @@ void vitals_psp_log(int level, const char *format, ...)
 /* newlib's abort() ends here: a module has no process to end, so the thread that called it */
 void _exit(int status)
 {
-    vitals_psp_log(1, "abort (%d)", status);
+    VITALS_LOG("abort (%d)", status);
     sceKernelExitDeleteThread(status);
     for (;;)
         sceKernelSleepThread();

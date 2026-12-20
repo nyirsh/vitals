@@ -9,6 +9,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "vitals/log.h"
+
 #define VH_VERSION "0.2"
 
 /* ---- libhttp's errors (as the Vita's, whose libhttp grew out of the PSP's) ---- */
@@ -59,9 +61,6 @@
 #define VH_HTTPS_DEFAULT (VH_HTTPS_SERVER_VERIFY | VH_HTTPS_CN_CHECK | VH_HTTPS_NOT_AFTER_CHECK | \
                           VH_HTTPS_NOT_BEFORE_CHECK | VH_HTTPS_KNOWN_CA_CHECK)
 
-/* vitals' folder (the log and its flags) */
-#define VH_DIRECTORY "ms0:/vitals"
-
 /* ---- pool.c: the memory sceHttpInit sets up, which everything comes from ---- */
 int vh_pool_init(unsigned int app_pool_size);
 void vh_pool_term(void);
@@ -77,13 +76,9 @@ void vh_lock_term(void);
 void vh_lock(void);
 void vh_unlock(void);
 
-/* ---- log.c ---- */
-/* Reads the debug level from vitals' flags; the log starts afresh when it's on */
-void vh_log_start(void);
-void vh_log(int level, const char *format, ...) __attribute__((format(printf, 2, 3)));
-#define VH_LOG(...) vh_log(1, __VA_ARGS__)
-#define VH_VERBOSE(...) vh_log(2, __VA_ARGS__)
-int vh_snprintf(char *out, size_t size, const char *format, ...) __attribute__((format(printf, 3, 4)));
+/* ---- the log: vitals-http.log, at the build's level (vitals/log.h, make DEBUG=<level>) ---- */
+#define VH_LOG(...) VITALS_LOG(__VA_ARGS__)
+#define VH_VERBOSE(...) VITALS_VERBOSE(__VA_ARGS__)
 
 /* The system clock, in microseconds (net.c) */
 uint64_t vh_clock_us(void);
