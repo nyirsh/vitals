@@ -26,14 +26,17 @@ CFLAGS = -Os -G0 -std=gnu11 -Wall -Wextra -Werror -ffunction-sections -fdata-sec
 	-DMBEDTLS_USER_CONFIG_FILE='"$(abspath $(SHARED)/mbedtls/mbedtls_user_config.h)"' \
 	-DTF_PSA_CRYPTO_USER_CONFIG_FILE='"$(abspath $(MBEDTLS)/vitals_psa_config.h)"'
 ASFLAGS = $(CFLAGS)
-LDFLAGS = -nostartfiles
+# -flto: Mbed TLS's objects (built with it) optimized with libssl's at the link, where the code
+# compiled is Mbed TLS's too: its warnings there (pkparse.c's grp_id, a maybe-uninitialized GCC
+# can't see through) don't fail the link, as they don't fail its own build
+LDFLAGS = -nostartfiles -flto=auto -Wno-error
 LIBS = $(MBEDTLS_LIB)/library/libmbedtls.a $(MBEDTLS_LIB)/library/libmbedx509.a \
 	$(MBEDTLS_LIB)/tf-psa-crypto/core/libtfpsacrypto.a
 
 PSPSDK = $(shell psp-config --pspsdk-path)
 include $(PSPSDK)/lib/build.mak
 
-include ../common/prx_gc.mk
+include ../common/prx.mk
 
 obj/%.o: $(VITA_SSL)/src/%.c
 	@mkdir -p obj

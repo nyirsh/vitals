@@ -22,6 +22,9 @@
 #undef MBEDTLS_PSA_ITS_FILE_C
 #undef MBEDTLS_PSA_CRYPTO_STORAGE_C
 #undef MBEDTLS_SELF_TEST
+/* AES's tables at a quarter of their size (2 KiB of the module's memory, not 8), each lookup
+ * rotating the one table left: memory a game gives up, for a little more time per block */
+#define MBEDTLS_AES_FEWER_TABLES
 int64_t vitals_crypto_time(int64_t *output);
 void *vitals_crypto_calloc(size_t count, size_t size);
 void vitals_crypto_free(void *pointer);

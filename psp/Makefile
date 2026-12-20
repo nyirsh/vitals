@@ -11,7 +11,8 @@ MODULES = vitals-boot vitals-ssl vitals-http vitals-app
 all: image
 	$(DOCKER) sh -c 'set -e; \
 		cmake -S vitals-ssl/crypto -B build/mbedtls -DCMAKE_TOOLCHAIN_FILE=$$PSPDEV/psp/share/pspdev.cmake \
-			-DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS=-G0 >/dev/null; \
+			-DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS=-G0 \
+			-DCMAKE_AR=$$PSPDEV/bin/psp-gcc-ar -DCMAKE_RANLIB=$$PSPDEV/bin/psp-gcc-ranlib >/dev/null; \
 		cmake --build build/mbedtls -j8; \
 		for m in $(MODULES); do make -C $$m; done'
 	mkdir -p build/vitals

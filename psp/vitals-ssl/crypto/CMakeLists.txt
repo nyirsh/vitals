@@ -53,8 +53,10 @@ FetchContent_MakeAvailable(vitals_mbedtls)
 # newlib has no inet_pton for it; Mbed TLS has its own parser
 target_compile_definitions(mbedx509 PRIVATE MBEDTLS_TEST_SW_INET_PTON)
 # A module's code: no small-data section (-G0), each function in its own section so the link keeps
-# only what's used, no unwind tables
-set(VITALS_PSP_FLAGS -G0 -ffunction-sections -fdata-sections -fno-asynchronous-unwind-tables -fno-unwind-tables)
+# only what's used, no unwind tables, and optimized again as a whole when libssl links (-flto, fat
+# objects so a link without it still works; the archives through gcc-ar, which keeps their symbols)
+set(VITALS_PSP_FLAGS -G0 -ffunction-sections -fdata-sections -fno-asynchronous-unwind-tables -fno-unwind-tables
+    -flto -ffat-lto-objects)
 foreach(target mbedtls mbedx509 tfpsacrypto)
     target_include_directories(${target} PUBLIC "${CMAKE_CURRENT_LIST_DIR}")
     target_compile_options(${target} PRIVATE -Os ${VITALS_PSP_FLAGS})

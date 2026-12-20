@@ -18,7 +18,7 @@ LDFLAGS = -nostartfiles
 
 PSPSDK = $(shell psp-config --pspsdk-path)
 include $(PSPSDK)/lib/build.mak
-include ../common/prx_gc.mk
+include ../common/prx.mk
 
 obj/%.o: ../common/src/%.c
 	@mkdir -p obj

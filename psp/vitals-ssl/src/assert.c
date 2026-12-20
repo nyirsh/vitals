@@ -10,6 +10,10 @@
 
 void __assert_func(const char *file, int line, const char *function, const char *expression)
 {
+    (void)file;
+    (void)line;
+    (void)function;
+    (void)expression;
     VITALS_LOG("assertion failed: %s, %s:%d (%s)", expression, file, line, function != NULL ? function : "-");
     sceKernelExitDeleteThread(-1);
     for (;;)
