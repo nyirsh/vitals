@@ -9,9 +9,9 @@ MBEDTLS_LIB = $(MBEDTLS)/_deps/vitals_mbedtls-build
 SHARED = ../../shared
 VITA_SSL = ../../psv/vitals-ssl
 
-OBJS = src/psp_ssl.o src/platform_psp.o src/crypto_psp.o src/imports.o \
+OBJS = src/psp_ssl.o src/platform_psp.o src/crypto_psp.o src/assert.o src/imports.o \
 	obj/core.o obj/connection.o obj/certificate.o obj/vitals.o obj/ca_index.o \
-	obj/ca_scan.o obj/signature_memo.o obj/session_cache.o obj/pool.o obj/log.o
+	obj/ca_scan.o obj/signature_memo.o obj/session_cache.o obj/pool.o obj/log.o obj/printf_small.o
 PRX_EXPORTS = exports.exp
 
 BUILD_PRX = 1
@@ -26,13 +26,14 @@ CFLAGS = -Os -G0 -std=gnu11 -Wall -Wextra -Werror -ffunction-sections -fdata-sec
 	-DMBEDTLS_USER_CONFIG_FILE='"$(abspath $(SHARED)/mbedtls/mbedtls_user_config.h)"' \
 	-DTF_PSA_CRYPTO_USER_CONFIG_FILE='"$(abspath $(MBEDTLS)/vitals_psa_config.h)"'
 ASFLAGS = $(CFLAGS)
-# No --gc-sections: pspsdk's linkfile.prx doesn't KEEP .lib.ent, so the exports (and all behind them) would go
 LDFLAGS = -nostartfiles
 LIBS = $(MBEDTLS_LIB)/library/libmbedtls.a $(MBEDTLS_LIB)/library/libmbedx509.a \
 	$(MBEDTLS_LIB)/tf-psa-crypto/core/libtfpsacrypto.a
 
 PSPSDK = $(shell psp-config --pspsdk-path)
 include $(PSPSDK)/lib/build.mak
+
+include ../common/prx_gc.mk
 
 obj/%.o: $(VITA_SSL)/src/%.c
 	@mkdir -p obj

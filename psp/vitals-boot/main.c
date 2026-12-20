@@ -6,7 +6,12 @@
  * plugin points the module manager's import of that one function at its own, which opens
  * vitals' file whenever flash0:/kd/libhttp.prx or libssl.prx is asked for and vitals' file
  * exists, and passes everything else through. Without the file, Sony's library loads as before, so
- * each can be tried on its own: vitals' libssl under Sony's libhttp, for one */
+ * each can be tried on its own: vitals' libssl under Sony's libhttp, for one.
+ *
+ * The utility module loads them into a block sized for Sony's, which vitals' libssl doesn't fit:
+ * at start the plugin grows the utility's size for each module whose file is there.
+ *
+ * ms0:/vitals/flags/libraries.txt saying "sony" turns it all off until the next restart */
 
 #include <pspkernel.h>
 #include <pspsdk.h>
@@ -23,15 +28,18 @@ PSP_MODULE_INFO("vitals_boot", PSP_MODULE_KERNEL, 0, 1);
 #define NID_FIND_IMPORT 0xE6B0F656
 #define MIPS_J(target) (0x08000000 | (((u32)(target) >> 2) & 0x03FFFFFF))
 
+/* sony_size: what Sony's module takes of the utility's block, the larger of its decrypted file and
+ * its loaded size (6.61's flash0) */
 typedef struct
 {
 	const char *sony;
 	const char *vitals;
+	u32 sony_size;
 } Replacement;
 
 static const Replacement replacements[] = {
-	{"flash0:/kd/libhttp.prx", "ms0:/vitals/libhttp.prx"},
-	{"flash0:/kd/libssl.prx", "ms0:/vitals/libssl.prx"},
+	{"flash0:/kd/libhttp.prx", "ms0:/vitals/libhttp.prx", 0x1C740},
+	{"flash0:/kd/libssl.prx", "ms0:/vitals/libssl.prx", 0x34656},
 };
 
 /* Appends a line straight to the log. Only called on a redirect and at start-up, which are rare */
@@ -105,13 +113,13 @@ static int module_lseek32(SceUID fd, int offset, int whence)
 	return rc;
 }
 
-/* The module manager's check that a module's device may load modules (0x208007): flash answers
- * it, the memory stick doesn't know it, so the load is refused. For vitals' file, flash's answer */
-#define IOCTL_LOAD_DEVICE 0x208007
-
+/* The module manager's check that a module's device may load modules: 0x208007 when it loads into
+ * a block (sceKernelLoadModuleToBlock, the utility's way), 0x208006 otherwise
+ * (sceKernelLoadModuleForKernel). Flash answers them, the memory stick doesn't know them, so the
+ * load is refused. For vitals' file, flash's answer */
 static int module_ioctl(SceUID fd, unsigned int command, void *in, int in_size, void *out, int out_size)
 {
-	if (fd == ours && command == IOCTL_LOAD_DEVICE) {
+	if (fd == ours && (command == 0x208006 || command == 0x208007)) {
 		log_call("  ioctl (answered as flash)", command, (u32)in_size, 0);
 		return 0;
 	}
@@ -131,16 +139,54 @@ static int module_close(SceUID fd)
 	return rc;
 }
 
+/* Diagnostic: the utility's loads into its blocks (sceKernelLoadModuleToBlock), logged for vitals'
+ * files with the block's size and address, to tell why one is refused */
+typedef SceUID (*LoadToBlock)(const char *path, SceUID block, SceUID *new_block, int flag, void *option);
+typedef int (*QueryBlock)(SceUID block, u32 *info);
+static LoadToBlock load_to_block;
+static QueryBlock query_block;
+static int opened_ours;
+
+static SceUID utility_load_to_block(const char *path, SceUID block, SceUID *new_block, int flag, void *option)
+{
+	u32 info[14] = {sizeof(info)}; /* SceSysmemMemoryBlockInfo: addr at 40, memSize at 44 */
+	int queried = query_block != NULL ? query_block(block, info) : -1;
+	opened_ours = 0;
+	SceUID id = load_to_block(path, block, new_block, flag, option);
+	if (opened_ours)
+		log_call("  into the utility's block (size, address)", queried < 0 ? (u32)queried : info[11], info[10],
+				 (u32)id);
+	return id;
+}
+
+/* ms0:/vitals/flags/libraries.txt saying "sony": Sony's libraries load, for a run to compare with
+ * (the PSP's FTP servers don't delete or rename files, so the file says which rather than being
+ * there or not). Read at start: it takes a restart */
+#define LIBRARIES_PATH "ms0:/vitals/flags/libraries.txt"
+static int sony_libraries;
+
+static int read_sony_libraries(void)
+{
+	char text[8] = {0};
+	SceUID fd = sceIoOpen(LIBRARIES_PATH, PSP_O_RDONLY, 0);
+	if (fd < 0)
+		return 0;
+	sceIoRead(fd, text, sizeof(text) - 1);
+	sceIoClose(fd);
+	return same_path(text, "sony") || (strncmp(text, "sony", 4) == 0 && (text[4] == '\r' || text[4] == '\n'));
+}
+
 /* The module manager's sceIoOpen. Runs in the loader's (kernel) context */
 static SceUID module_open(const char *path, int flags, SceMode mode)
 {
-	if (path != NULL) {
+	if (path != NULL && !sony_libraries) {
 		for (unsigned int i = 0; i < sizeof(replacements) / sizeof(replacements[0]); i++) {
 			if (!same_path(path, replacements[i].sony))
 				continue;
 			SceUID fd = sceIoOpen(replacements[i].vitals, flags, mode);
 			if (fd >= 0) {
 				ours = fd;
+				opened_ours = 1;
 				log_text("loading ", replacements[i].vitals);
 				return fd;
 			}
@@ -151,6 +197,80 @@ static SceUID module_open(const char *path, int flags, SceMode mode)
 	return sceIoOpen(path, flags, mode);
 }
 
+/* What a module takes of the block it's loaded into: the module manager wants room for the larger
+ * of its file and its loaded segments (vitals' modules are plain ELF). 0 if it can't be read */
+static u32 module_size(const char *path)
+{
+	SceUID fd = sceIoOpen(path, PSP_O_RDONLY, 0);
+	if (fd < 0)
+		return 0;
+	u32 header[0x34 / 4];
+	u32 size = 0;
+	if (sceIoRead(fd, header, sizeof(header)) == sizeof(header) && header[0] == 0x464C457F) {
+		u32 phoff = header[0x1C / 4];
+		u32 phnum = header[0x2C / 4] & 0xFFFF;
+		for (u32 i = 0; i < phnum && i < 8; i++) {
+			u32 ph[8];
+			if (sceIoLseek32(fd, (int)(phoff + i * 32), PSP_SEEK_SET) < 0 || sceIoRead(fd, ph, sizeof(ph)) != sizeof(ph))
+				break;
+			if (ph[0] == 1 && ph[2] + ph[5] > size) /* PT_LOAD: vaddr + memsz */
+				size = ph[2] + ph[5];
+		}
+		int file = sceIoLseek32(fd, 0, PSP_SEEK_END);
+		if (file > 0 && (u32)file > size)
+			size = (u32)file;
+	}
+	sceIoClose(fd);
+	return size;
+}
+
+static u32 find_word(u32 from, u32 to, u32 value)
+{
+	for (u32 at = from; at + 4 <= to; at += 4)
+		if (_lw(at) == value)
+			return at;
+	return 0;
+}
+
+/* The utility module (sceUtilityLoadModule, sceUtilityLoadNetModule) loads each group of modules
+ * into one block it allocates beforehand, of a size it keeps for the group in its data: 0x44000 for
+ * libssl's, 0x28000 for libhttp's on 6.61. The module manager refuses a module bigger than what's
+ * left of the block, before reading it. Each group's record (24 bytes) is
+ *   u16 loaded, u8 count, u8 flags, prerequisites, modules (records whose first word is the path),
+ *   u32 block size, ...
+ * Grows the block of vitals' module's group by what it takes beyond Sony's. `near` is an address in
+ * the utility module (one of its import stubs); its strings and data are within 64 KiB after it */
+static void grow_utility_block(u32 near, const Replacement *replacement)
+{
+	u32 ours = module_size(replacement->vitals);
+	if (ours == 0 || ours <= replacement->sony_size)
+		return;
+	u32 from = near & ~3u, to = from + 0x10000;
+	u32 length = strlen(replacement->sony) + 1;
+	u32 path = 0;
+	for (u32 at = from; at + length <= to && path == 0; at += 4)
+		if (memcmp((const void *)at, replacement->sony, length) == 0)
+			path = at;
+	u32 entry = path != 0 ? find_word(from, to, path) : 0;
+	u32 group = 0;
+	for (u32 at = from; entry != 0 && (at = find_word(at, to, entry)) != 0; at += 4) {
+		u32 candidate = at - 8;
+		u32 size = _lw(candidate + 12);
+		if ((_lw(candidate) & 0xFFFF) == 0 && size >= 0x1000 && size <= 0x100000 && (size & 0xFFF) == 0) {
+			group = candidate;
+			break;
+		}
+	}
+	if (group == 0) {
+		log_text("  the utility's block size was not found; not grown: ", replacement->sony);
+		return;
+	}
+	u32 before = _lw(group + 12);
+	u32 after = (before + (ours - replacement->sony_size) + 0xFFF) & ~0xFFFu;
+	_sw(after, group + 12);
+	log_call("  utility block grown", before, ours, after);
+}
+
 int module_start(SceSize args, void *argp)
 {
 	(void)args;
@@ -158,12 +278,15 @@ int module_start(SceSize args, void *argp)
 	typedef u32 (*FindImport)(const char *mod_name, const char *library, u32 nid);
 	FindImport find_import = (FindImport)sctrlHENFindFunction("SystemControl", "SystemCtrlForKernel", NID_FIND_IMPORT);
 	if (find_import == NULL) {
-		log_text("vitals-boot 0.1: SystemControl's sctrlHENFindImport was not found; nothing replaced", NULL);
+		log_text("vitals-boot 0.2: SystemControl's sctrlHENFindImport was not found; nothing replaced", NULL);
 		return 0;
 	}
+	sony_libraries = read_sony_libraries();
+	if (sony_libraries)
+		log_text("vitals-boot 0.2: " LIBRARIES_PATH " says sony: Sony's libraries load", NULL);
 	u32 stub = find_import("sceModuleManager", "IoFileMgrForKernel", NID_IO_OPEN);
 	if (stub == 0) {
-		log_text("vitals-boot 0.1: the module manager's sceIoOpen import was not found; nothing replaced",
+		log_text("vitals-boot 0.2: the module manager's sceIoOpen import was not found; nothing replaced",
 				 NULL);
 		return 0;
 	}
@@ -187,7 +310,22 @@ int module_start(SceSize args, void *argp)
 		_sw(MIPS_J(hooks[i].hook), at);
 		_sw(0, at + 4);
 	}
+	/* sceKernelLoadModuleToBlock's import: an address in the utility module */
+	u32 utility = find_import("sceUtility_Driver", "ModuleMgrForKernel", 0xD4EE2D26);
+	load_to_block = (LoadToBlock)sctrlHENFindFunction("sceModuleManager", "ModuleMgrForKernel", 0xD4EE2D26);
+	query_block = (QueryBlock)sctrlHENFindFunction("sceSystemMemoryManager", "SysMemForKernel", 0xE860BE8F);
+	if (utility != 0 && load_to_block != NULL) {
+		_sw(MIPS_J(utility_load_to_block), utility);
+		_sw(0, utility + 4);
+	}
+	if (sony_libraries)
+		;
+	else if (utility == 0)
+		log_text("  the utility module was not found; its blocks are not grown", NULL);
+	else
+		for (unsigned int i = 0; i < sizeof(replacements) / sizeof(replacements[0]); i++)
+			grow_utility_block(utility, &replacements[i]);
 	sctrlFlushCache();
-	log_text("vitals-boot 0.1: watching module loads", NULL);
+	log_text("vitals-boot 0.2: watching module loads", NULL);
 	return 0;
 }
