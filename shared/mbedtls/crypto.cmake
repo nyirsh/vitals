@@ -22,7 +22,9 @@ endif()
 message(STATUS "vitals: ciphers ${VITALS_CIPHERS_UPPER}, optimized for ${VITALS_OPTIMIZE_UPPER}")
 
 # Sets result to the options file Mbed TLS is given: one written into the build that includes the
-# console's own (console_config) and, with the lite ciphers, psa_lite_config.h after it. Mbed TLS
+# console's own (console_config) and, with the lite ciphers, psa_lite_config.h after it, then the
+# console's own lite options when it has them (a third argument: what LITE also leaves out there,
+# where libssl has less memory than the others give it). Mbed TLS
 # hands that file's name on to every target linking it (a PUBLIC definition), so libssl and the
 # library always see the same options, as the sizes of some of PSA's structures depend on them
 function(vitals_psa_config result console_config)
@@ -30,6 +32,9 @@ function(vitals_psa_config result console_config)
     string(APPEND content "#include \"${console_config}\"\n")
     if(VITALS_CIPHERS_UPPER STREQUAL "LITE")
         string(APPEND content "#include \"${CMAKE_CURRENT_FUNCTION_LIST_DIR}/psa_lite_config.h\"\n")
+        if(ARGC GREATER 2)
+            string(APPEND content "#include \"${ARGV2}\"\n")
+        endif()
     endif()
     set(file "${CMAKE_CURRENT_BINARY_DIR}/vitals_psa_config.h")
     # Only rewritten when it changes, so unchanged settings rebuild nothing

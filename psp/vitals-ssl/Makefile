@@ -38,13 +38,19 @@ ASFLAGS = $(CFLAGS)
 # compiled is Mbed TLS's too: its warnings there (pkparse.c's grp_id, a maybe-uninitialized GCC
 # can't see through) don't fail the link, as they don't fail its own build
 LDFLAGS = -nostartfiles -flto=auto -Wno-error
-LIBS = $(MBEDTLS_LIB)/library/libmbedtls.a $(MBEDTLS_LIB)/library/libmbedx509.a \
+MBEDTLS_LIBS = $(MBEDTLS_LIB)/library/libmbedtls.a $(MBEDTLS_LIB)/library/libmbedx509.a \
 	$(MBEDTLS_LIB)/tf-psa-crypto/core/libtfpsacrypto.a
+LIBS = $(MBEDTLS_LIBS)
 
 PSPSDK = $(shell psp-config --pspsdk-path)
 include $(PSPSDK)/lib/build.mak
 
 include ../common/prx.mk
+
+# Rebuilt with the crypto options (CIPHERS and the rest: the sizes of some of PSA's structures depend
+# on them), which crypto.cmake only rewrites when they change, and relinked with Mbed TLS
+$(OBJS): $(MBEDTLS)/vitals_psa_config.h
+$(TARGET).elf: $(MBEDTLS_LIBS)
 
 $(LEVEL)/%.o: src/%.c
 	@mkdir -p $(LEVEL)

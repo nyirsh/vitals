@@ -6,16 +6,20 @@
 #                every debug level, as on the other consoles: build/ has level 0's (the release), and
 #                build/debug/<level>/ levels 1 and 2's
 #   make clean
+# CRYPTO=LITE|FULL, CIPHERS=LITE|FULL, OPTIMIZE=SIZE|SPEED: how Mbed TLS is built, as on the other
+# consoles (../shared/mbedtls/crypto.mk); the PSP's LITE also leaves out P-521
+# (vitals-ssl/crypto/psa_lite_config.h)
 IMAGE ?= vitals-pspdev
 DOCKER = docker run --rm --platform linux/amd64 -v $(abspath ..):/vitals -w /vitals/psp $(IMAGE)
 MODULES = vitals-boot vitals-ssl vitals-http vitals-app
+include ../shared/mbedtls/crypto.mk
 # Built at each debug level (make DEBUG=<level> in their folders)
 LEVELED = vitals-ssl vitals-http
 
 all: image
 	$(DOCKER) sh -c 'set -e; \
 		cmake -S vitals-ssl/crypto -B build/mbedtls -DCMAKE_TOOLCHAIN_FILE=$$PSPDEV/psp/share/pspdev.cmake \
-			-DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS=-G0 \
+			-DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS=-G0 $(CRYPTO_CMAKE) \
 			-DCMAKE_AR=$$PSPDEV/bin/psp-gcc-ar -DCMAKE_RANLIB=$$PSPDEV/bin/psp-gcc-ranlib >/dev/null; \
 		cmake --build build/mbedtls -j8; \
 		make -C vitals-boot; \
