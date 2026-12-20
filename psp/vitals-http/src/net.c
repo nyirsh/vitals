@@ -1,7 +1,6 @@
-/* The PSP's vitals-http over the network (vh.h): names through sceNetResolver (each lookup stopped
- * by a watch thread when its time is up), TCP through sceNetInet, the connect within its timeout
- * (non-blocking, then polled), sends and receives with the socket's own timeouts, and an abort from
- * another thread that shuts the socket down */
+/* The PSP's vitals-http over the network (vh.h): names through sceNetResolver, TCP through
+ * sceNetInet, the connect within its timeout (non-blocking, then polled), sends and receives with the
+ * socket's own timeouts, and an abort from another thread that shuts the socket down */
 
 #include "vh.h"
 
@@ -23,68 +22,16 @@ uint64_t vh_clock_us(void)
 	return sceKernelGetSystemTimeWide();
 }
 
-/* The resolver doesn't always keep to its own timeout: on 6.61 a lookup asked for 2 s and one try
- * waited 53 s, until an abort stopped it. A thread of the lookup's own stops it the same way
- * (sceNetResolverStop) once the time the caller allowed is up, its timeout for each of its tries */
-typedef struct ResolveWatch {
-	SceUID done;
-	int resolver;
-	unsigned int seconds;
-	volatile int stopped;
-} ResolveWatch;
-
-static int watch_entry(SceSize size, void *data)
-{
-	(void)size;
-	ResolveWatch *watch = *(ResolveWatch **)data;
-	SceUInt timeout = watch->seconds * 1000000u;
-	if (sceKernelWaitSema(watch->done, 1, &timeout) < 0) {
-		watch->stopped = 1;
-		sceNetResolverStop(watch->resolver);
-	}
-	return 0;
-}
-
-/* sceNetResolverStartNtoA, stopped after `seconds` in all if it hasn't returned by then */
-static int start_watched(int resolver, const char *host, struct in_addr *address, unsigned int timeout, int retry,
-                         int *stopped)
-{
-	/* A second's grace past the resolver's own end, so that the watch only ends a lookup that hangs */
-	ResolveWatch watch = {-1, resolver, timeout * (unsigned)retry + 1u, 0};
-	ResolveWatch *pointer = &watch;
-	*stopped = 0;
-	watch.done = sceKernelCreateSema("vh_resolve", 0, 0, 1, NULL);
-	int priority = sceKernelGetThreadCurrentPriority();
-	SceUID thread = watch.done < 0 ? -1
-	                               : sceKernelCreateThread("vh_resolve_watch", watch_entry,
-	                                                       priority > 9 ? priority - 1 : 8, 0x2000,
-	                                                       PSP_THREAD_ATTR_USER, NULL);
-	if (thread >= 0 && sceKernelStartThread(thread, sizeof(pointer), &pointer) < 0) {
-		sceKernelDeleteThread(thread);
-		thread = -1;
-	}
-	if (thread < 0)
-		VH_LOG("resolver watch not started: the lookup has only its own timeout");
-	int rc = sceNetResolverStartNtoA(resolver, host, address, timeout, retry);
-	if (thread >= 0) {
-		sceKernelSignalSema(watch.done, 1);
-		sceKernelWaitThreadEnd(thread, NULL);
-		sceKernelDeleteThread(thread);
-	}
-	if (watch.done >= 0)
-		sceKernelDeleteSema(watch.done);
-	*stopped = watch.stopped;
-	return rc;
-}
-
-/* As Sony's libhttp: a resolver of its own for each lookup, with the caller's timeout and tries */
+/* As Sony's libhttp: a resolver of its own for each lookup, with the caller's timeout and tries.
+ * sceNetResolverStartNtoA's timeout is in microseconds, as Sony's libhttp passes it (the SDK's
+ * header says seconds): a few microseconds' timeout left a lookup whose answer was lost waiting
+ * for good */
 static int resolve(VhSocket *socket, const char *host, struct in_addr *address, unsigned int timeout_us, int retry)
 {
 	if (sceNetInetInetAton(host, address) != 0)
 		return 0;
-	unsigned int seconds = timeout_us / 1000000u;
-	if (seconds == 0)
-		seconds = 1;
+	if (timeout_us == 0)
+		timeout_us = 1000000u;
 	if (retry < 1)
 		retry = 1;
 	unsigned char work[1024];
@@ -101,9 +48,8 @@ static int resolve(VhSocket *socket, const char *host, struct in_addr *address, 
 	int aborted = socket->aborted;
 	vh_unlock();
 	uint64_t started = vh_clock_us();
-	VH_VERBOSE("resolving %s (resolver %d, %u s, %d tries)", host, resolver, seconds, retry);
-	int stopped = 0;
-	rc = aborted ? VH_ERROR_ABORTED : start_watched(resolver, host, address, seconds, retry, &stopped);
+	VH_VERBOSE("resolving %s (resolver %d, %u ms, %d tries)", host, resolver, timeout_us / 1000u, retry);
+	rc = aborted ? VH_ERROR_ABORTED : sceNetResolverStartNtoA(resolver, host, address, timeout_us, retry);
 	vh_lock();
 	socket->resolving = 0;
 	vh_unlock();
@@ -112,8 +58,7 @@ static int resolve(VhSocket *socket, const char *host, struct in_addr *address, 
 	if (socket->aborted)
 		return VH_ERROR_ABORTED;
 	if (rc < 0) {
-		VH_LOG("resolving %s: 0x%08X, %u ms%s", host, (unsigned)rc, ms,
-		       stopped ? ", stopped: the resolver had overrun its time" : "");
+		VH_LOG("resolving %s: 0x%08X, %u ms", host, (unsigned)rc, ms);
 		/* The resolver's own errors are libhttp's (0x804360xx); anything else, no such host */
 		return ((unsigned)rc & 0xffffff00u) == 0x80436000u ? rc : VH_ERROR_RESOLVER_ENOHOST;
 	}
