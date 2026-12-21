@@ -8,9 +8,9 @@
 #include "vitals/host_map.h"
 #include "vitals/redirect_list.h"
 
-/* The DNS rules (/dev_hdd0/vitals/dns.txt) as the Vita's kernel plugin applies them
- * (vitals-dns/dns_watch.c), without any system call, so the host tests run them (tests/host)
- * and the kernel plugin only copies messages in and out:
+/* The DNS rules (dns.txt) as the Vita's kernel plugin applies them (psv/vitals-dns/dns_watch.c),
+ * without any system call, so the host tests run them (tests/) and each console's plugin only
+ * copies messages in and out (the PS3's vitals-dns, the PSP's vitals-boot):
  *   another host name  the query is sent asking for that name, and its answer is rewritten to
  *                      answer the old name
  *   an IPv4 address    the query goes out as it is, and its answer becomes that address
@@ -25,7 +25,6 @@
  * list once (vitals_dns_rules_reload) and never again by itself; rename 0 leaves a query for a host
  * name target alone, so only addresses and block apply */
 
-#define VITALS_DNS_LIST_PATH "/dev_hdd0/vitals/dns.txt"
 #define VITALS_DNS_PENDING_MAX 8u
 /* Microseconds: how long a query waits for its answer, and how often the list is read again */
 #define VITALS_DNS_PENDING_LIFETIME INT64_C(10000000)

@@ -1,0 +1,15 @@
+# vitals-boot's exports: the module's own, and VitalsDns, the DNS rules' two system calls for
+# vitals_dns.prx (dns.c; NIDs the first 4 bytes of SHA-1 of each name)
+PSP_BEGIN_EXPORTS
+
+PSP_EXPORT_START(syslib, 0, 0x8000)
+PSP_EXPORT_FUNC_HASH(module_start)
+PSP_EXPORT_VAR_HASH(module_info)
+PSP_EXPORT_END
+
+PSP_EXPORT_START(VitalsDns, 0, 0x4001)
+PSP_EXPORT_FUNC_NID(vitalsDnsQuery, 0x8E7E7C08)
+PSP_EXPORT_FUNC_NID(vitalsDnsAnswer, 0x8FE1C3C7)
+PSP_EXPORT_END
+
+PSP_END_EXPORTS

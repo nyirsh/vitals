@@ -236,17 +236,16 @@ else()
 	message(STATUS "No PS3DK headers in ${VITALS_PS3DK_INCLUDE}: the libhttp probe's host run isn't built")
 endif()
 
-# The DNS rules (vitals-dns/src/dns_rules.c, on the shared dns_message.c and redirect list
-# parser): what the kernel plugin applies to every process's DNS, run here first
-set(DNS ${CMAKE_CURRENT_SOURCE_DIR}/../../vitals-dns)
+# The DNS rules (../../../shared/dns/dns_rules.c, the PSP's too, on the shared dns_message.c and
+# redirect list parser): what the kernel plugin applies to every process's DNS, run here first
 set(COMMON ${CMAKE_CURRENT_SOURCE_DIR}/../../common)
 add_executable(vitals_dns_rules_tests
-	dns/test_dns_rules.c
-	${DNS}/src/dns_rules.c
+	${SHARED}/dns/tests/test_dns_rules.c
+	${SHARED}/dns/dns_rules.c
 	${SHARED}/dns/dns_message.c
 	${SHARED}/src/host_map.c
 	${SHARED}/src/redirect_list.c)
-target_include_directories(vitals_dns_rules_tests PRIVATE ${DNS}/src ${SHARED}/dns ${SHARED}/include ${COMMON})
+target_include_directories(vitals_dns_rules_tests PRIVATE ${SHARED}/dns ${SHARED}/include ${COMMON})
 target_compile_options(vitals_dns_rules_tests PRIVATE -std=gnu11 -g -Wall -Wextra -Werror -UNDEBUG
 	-fsanitize=address,undefined -fno-omit-frame-pointer)
 target_link_options(vitals_dns_rules_tests PRIVATE -fsanitize=address,undefined)

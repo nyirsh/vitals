@@ -11,13 +11,17 @@
  * The utility module loads them into a block sized for Sony's, which vitals' libssl doesn't fit:
  * at start the plugin grows the utility's size for each module whose file is there.
  *
- * ms0:/vitals/flags/libraries.txt saying "sony" turns it all off until the next restart */
+ * ms0:/vitals/flags/libraries.txt saying "sony" turns it all off until the next restart.
+ *
+ * It also applies the DNS rules, ms0:/vitals/dns.txt, to every lookup (dns.c) */
 
 #include <pspkernel.h>
 #include <pspsdk.h>
 #include <pspiofilemgr.h>
 #include <systemctrl.h>
 #include <string.h>
+
+#include "dns.h"
 
 PSP_MODULE_INFO("vitals_boot", PSP_MODULE_KERNEL, 0, 1);
 
@@ -48,6 +52,18 @@ static void log_text(const char *first, const char *second)
 	sceIoWrite(fd, first, strlen(first));
 	if (second != NULL)
 		sceIoWrite(fd, second, strlen(second));
+	sceIoWrite(fd, "\r\n", 2);
+	sceIoClose(fd);
+}
+
+static void log_parts(const char *a, const char *b, const char *c, const char *d)
+{
+	SceUID fd = sceIoOpen(LOG_PATH, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_APPEND, 0777);
+	if (fd < 0)
+		return;
+	const char *parts[4] = {a, b, c, d};
+	for (int i = 0; i < 4 && parts[i] != NULL; i++)
+		sceIoWrite(fd, parts[i], strlen(parts[i]));
 	sceIoWrite(fd, "\r\n", 2);
 	sceIoClose(fd);
 }
@@ -279,7 +295,6 @@ int module_start(SceSize args, void *argp)
 {
 	(void)args;
 	(void)argp;
-	typedef u32 (*FindImport)(const char *mod_name, const char *library, u32 nid);
 	FindImport find_import = (FindImport)sctrlHENFindFunction("SystemControl", "SystemCtrlForKernel", NID_FIND_IMPORT);
 	if (find_import == NULL) {
 		log_text("vitals-boot 0.2: SystemControl's sctrlHENFindImport was not found; nothing replaced", NULL);
@@ -329,6 +344,7 @@ int module_start(SceSize args, void *argp)
 	else
 		for (unsigned int i = 0; i < sizeof(replacements) / sizeof(replacements[0]); i++)
 			grow_utility_block(utility, &replacements[i]);
+	dns_start(find_import, log_parts);
 	sctrlFlushCache();
 	log_text("vitals-boot 0.2: watching module loads", NULL);
 	return 0;

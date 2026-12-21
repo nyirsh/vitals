@@ -1,5 +1,5 @@
 /* vitals' DNS kernel plugin: it hooks sys_net_bnet_sendto (710) and sys_net_bnet_recvfrom (707) for
- * every process and applies /dev_hdd0/vitals/dns.txt's rules (vitals-dns/src/dns_rules.c, the
+ * every process and applies /dev_hdd0/vitals/dns.txt's rules (../shared/dns/dns_rules.c, the
  * Vita's), the answer replaced in the process's own buffer:
  *   another host   the query is sent asking for it, then the answer is for the old name again, with
  *                  the new host's addresses
@@ -31,6 +31,8 @@
 
 #include "dns_message.h"
 #include "dns_rules.h"
+
+#define VITALS_DNS_LIST_PATH "/dev_hdd0/vitals/dns.txt"
 #include "lv2_493.h"
 #include "lv2_493_signatures.h"
 #include "vitals_paths.h"

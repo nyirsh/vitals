@@ -1,0 +1,16 @@
+# The two functions vitals-boot points Sony's resolver at (../vitals-boot/dns.c; NIDs the first 4
+# bytes of SHA-1 of each name)
+PSP_BEGIN_EXPORTS
+
+PSP_EXPORT_START(syslib, 0, 0x8000)
+PSP_EXPORT_FUNC_HASH(module_start)
+PSP_EXPORT_FUNC_HASH(module_stop)
+PSP_EXPORT_VAR_HASH(module_info)
+PSP_EXPORT_END
+
+PSP_EXPORT_START(VitalsDnsHook, 0x0011, 0x0001)
+PSP_EXPORT_FUNC_NID(vitalsDnsSendto, 0x082C26B7)
+PSP_EXPORT_FUNC_NID(vitalsDnsRecvfrom, 0xF46655B7)
+PSP_EXPORT_END
+
+PSP_END_EXPORTS

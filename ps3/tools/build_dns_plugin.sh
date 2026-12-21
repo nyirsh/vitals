@@ -28,9 +28,9 @@ powerpc64-ps3-elf-gcc "${cflags[@]}" -c vitals-dns/kernel/entry.S -o "$out/entry
 powerpc64-ps3-elf-gcc "${cflags[@]}" "${variant[@]}" -c vitals-dns/kernel/plugin.c -o "$out/plugin.o"
 # The DNS message code shared with the Vita (../shared/dns), as the host tests run it
 powerpc64-ps3-elf-gcc "${cflags[@]}" -c ../shared/dns/dns_message.c -o "$out/dns_message.o"
-# The rules engine (vitals-dns/src) and the list parser (../shared/src/host_map.c); without the
+# The rules engine (../shared/dns, the PSP's too) and the list parser (../shared/src/host_map.c); without the
 # callback-based list reader (redirect_list.c), as C function pointers can't work here
-powerpc64-ps3-elf-gcc "${cflags[@]}" -DVITALS_DNS_NO_READER -c vitals-dns/src/dns_rules.c -o "$out/dns_rules.o"
+powerpc64-ps3-elf-gcc "${cflags[@]}" -DVITALS_DNS_NO_READER -c ../shared/dns/dns_rules.c -o "$out/dns_rules.o"
 powerpc64-ps3-elf-gcc "${cflags[@]}" -c ../shared/src/host_map.c -o "$out/host_map.o"
 for base in 0 0x100000; do
 	# .bss is turned into data on purpose (plugin.ld), which ld mentions

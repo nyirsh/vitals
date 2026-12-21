@@ -14,6 +14,7 @@
 #include "vitals/redirect_list.h"
 
 #include <pspiofilemgr.h>
+#include <pspnet_resolver.h>
 #include <psprtc.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -92,11 +93,11 @@ static void backend_parts(CheckParts *parts)
 	vitals_http = parts->http = http_library(http_release, sizeof(http_release));
 	/* vitals' libhttp carries its own TLS: Sony's libssl isn't replaced, just unused */
 	parts->tls = 0;
-	/* vitals' libhttp applies the redirect list unless the Options turned it off; the PSP has no DNS
-	 * rules */
+	/* vitals' libhttp applies the redirect list, and vitals-boot the DNS rules, unless the Options
+	 * turned them off */
 	SceIoStat status;
 	parts->redirects_off = sceIoGetstat(VITALS_FLAGS_DIRECTORY "/redirects.off", &status) >= 0;
-	parts->dns_off = 1;
+	parts->dns_off = sceIoGetstat(VITALS_FLAGS_DIRECTORY "/dns.off", &status) >= 0;
 	parts->vitals = parts->http == 1;
 	parts->http_outdated = parts->http != 1;
 	VITALS_LOG("libhttp: %s %s", vitals_http == 1 ? "vitals'" : vitals_http == 0 ? "Sony's" : "unknown", http_release);
@@ -130,6 +131,45 @@ static int backend_fetch(const char *url, int status_only, char *body, size_t *l
 	return rc;
 }
 
+/* A name looked up through sceNetResolver, as a game would: vitals-boot applies the DNS rules to its
+ * query and answer. The resolver gives one address; a name that doesn't exist is 0x80410414 (6.61,
+ * the answer to a block rule), and libhttp's numbers (0x804360xx) are taken in the same words */
+static void backend_lookup(const char *name, CheckLookup *out)
+{
+	memset(out, 0, sizeof(*out));
+	unsigned char work[1024];
+	int resolver = -1;
+	int rc = sceNetResolverCreate(&resolver, work, sizeof(work));
+	if (rc < 0) {
+		VITALS_LOG("lookup %s: sceNetResolverCreate 0x%08X", name, (unsigned)rc);
+		out->error = CHECK_LOOKUP_FAILED;
+		return;
+	}
+	/* 2 seconds a try (the timeout is in microseconds, as libhttp gives it), 3 tries */
+	struct in_addr address = {0};
+	rc = stopping ? -1 : sceNetResolverStartNtoA(resolver, name, &address, 2000000u, 3);
+	sceNetResolverDelete(resolver);
+	VITALS_LOG("lookup %s: 0x%08X", name, (unsigned)rc);
+	if (rc >= 0) {
+		/* In network order, as it went over the wire */
+		memcpy(out->addresses[0], &address.s_addr, 4);
+		out->count = 1;
+		out->found = 1;
+		return;
+	}
+	switch ((unsigned)rc) {
+	case 0x80410414u:
+	case 0x80436007u:
+		out->error = CHECK_LOOKUP_NO_HOST;
+		break;
+	case 0x80436003u:
+		out->error = CHECK_LOOKUP_TRY_AGAIN;
+		break;
+	default:
+		out->error = CHECK_LOOKUP_FAILED;
+	}
+}
+
 static int backend_stopped(void)
 {
 	return stopping;
@@ -141,7 +181,7 @@ static const CheckBackend backend = {
     .load = load_redirects,
     .protocol = backend_protocol,
     .fetch = backend_fetch,
-    .lookup = NULL,
+    .lookup = backend_lookup,
     .stopped = backend_stopped,
     .policy_failed = NULL,
     .log = log_result,

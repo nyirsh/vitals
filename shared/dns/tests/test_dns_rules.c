@@ -1,4 +1,4 @@
-/* The DNS rules (vitals-dns/src/dns_rules.c) on this machine with AddressSanitizer: queries and
+/* The DNS rules (shared/dns/dns_rules.c) on this machine with AddressSanitizer: queries and
  * answers built here as a resolver and a server would send them, through each kind of rule (another
  * name, an address, block), and what must be left alone: other names and types, other sockets and
  * processes, answers too late or to another query; the pending queries' limit, and the list read
