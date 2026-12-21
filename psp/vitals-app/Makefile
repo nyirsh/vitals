@@ -9,19 +9,32 @@ BUILD_PRX = 1
 PSP_FW_VERSION = 660
 
 APP_OBJS = app ui font model changelog switches check_run check_service check_report input \
-	release_version release_check release_fetch installed app_log
+	release_version release_check release_fetch installed app_log ca_update download
 SRC_OBJS = host_map redirect_list store_certs
-PSP_OBJS = main platform_psp files_psp font_psp app_log_psp console_psp install_psp plugins_txt download_psp http check \
-	check_model
+PSP_OBJS = main platform_psp files_psp font_psp app_log_psp console_psp install_psp plugins_txt http check \
+	check_model crypto_psp
 OBJS = $(addprefix obj/,$(addsuffix .o,$(PSP_OBJS) $(APP_OBJS) $(SRC_OBJS))) obj/font_data.o obj/imports.o
 
-INCDIR = . obj $(SHARED)/app $(SHARED)/include $(PSPDEV)/psp/include/freetype2
+# curl and Mbed TLS: built by ../vitals-ssl/crypto into ../build/mbedtls (../Makefile), the same Mbed
+# TLS as vitals' libssl, with its PSP glue (crypto_psp.c: entropy, time, mutexes)
+MBEDTLS = ../build/mbedtls
+MBEDTLS_SRC = $(MBEDTLS)/_deps/vitals_mbedtls-src
+MBEDTLS_LIB = $(MBEDTLS)/_deps/vitals_mbedtls-build
+CURL = $(MBEDTLS)/_deps/vitals_curl
+VITA_SSL = ../../psv/vitals-ssl
+INCDIR = . obj $(SHARED)/app $(SHARED)/include $(PSPDEV)/psp/include/freetype2 $(CURL)-src/include \
+	../vitals-ssl/crypto $(VITA_SSL)/src $(MBEDTLS_SRC)/include $(MBEDTLS_SRC)/tf-psa-crypto/include \
+	$(MBEDTLS_SRC)/tf-psa-crypto/drivers/builtin/include $(MBEDTLS_LIB)/tf-psa-crypto/include
 CFLAGS = -O2 -G0 -std=gnu11 -Wall -Wextra -Werror -DVITALS_VERSION='"$(VITALS_VERSION)"' \
-	-DVITALS_LOG_NAME='"vitals-app"' -DVITALS_LOG_APP
+	-DVITALS_LOG_NAME='"vitals-app"' -DVITALS_LOG_APP -DCURL_STATICLIB \
+	-DMBEDTLS_USER_CONFIG_FILE='"$(abspath $(SHARED)/mbedtls/mbedtls_user_config.h)"' \
+	-DTF_PSA_CRYPTO_USER_CONFIG_FILE='"$(abspath $(MBEDTLS)/vitals_psa_config.h)"'
+LDFLAGS = -flto=auto -Wno-error
 # The stubs of each system library must be linked in one place: the C library's specs link
 # libpsputility, libpsprtc, libpspnet_inet and libpspnet_resolver last, and build.mak libpspnet and
 # libpspnet_apctl, so they aren't named here
-LIBS = -lfreetype -lpng -lz -lbz2 -lm -lpsphttp -lpspssl -lpsppower
+LIBS = $(CURL)-build/lib/libcurl.a $(MBEDTLS_LIB)/library/libmbedtls.a $(MBEDTLS_LIB)/library/libmbedx509.a \
+	$(MBEDTLS_LIB)/tf-psa-crypto/core/libtfpsacrypto.a -lfreetype -lpng -lz -lbz2 -lm -lpsphttp -lpspssl -lpsppower
 EXTRA_TARGETS = EBOOT.PBP
 
 PSPSDK = $(shell psp-config --pspsdk-path)
@@ -47,6 +60,10 @@ obj/%.o: %.S
 	$(CC) $(CFLAGS) -c -o $@ $<
 
 obj/%.o: $(SHARED)/app/%.c
+	@mkdir -p obj
+	$(CC) $(CFLAGS) -c -o $@ $<
+
+obj/%.o: ../vitals-ssl/src/%.c
 	@mkdir -p obj
 	$(CC) $(CFLAGS) -c -o $@ $<
 

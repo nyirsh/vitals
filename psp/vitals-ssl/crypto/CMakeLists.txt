@@ -1,4 +1,5 @@
-# Mbed TLS 4.2 and TF-PSA-Crypto for the PSP's vitals-ssl, as static libraries its Makefile links:
+# Mbed TLS 4.2 and TF-PSA-Crypto for the PSP's vitals-ssl, as static libraries its Makefile links
+# (and the app's, with curl on them, below):
 # the patches and TLS options are every console's (../../../shared/mbedtls), the crypto options and
 # mutexes here. Built in the pspdev image by ../Makefile (cmake -S crypto)
 cmake_minimum_required(VERSION 3.16)
@@ -67,3 +68,10 @@ endforeach()
 # numbers and curves at -Os too, 21.7 KB smaller, but its handshakes 20-30% slower)
 vitals_crypto_optimize(${VITALS_PSP_FLAGS}
     HOT bignum.c bignum_core.c bignum_mod.c bignum_mod_raw.c ecp.c ecp_curves.c ecp_curves_new.c)
+
+# curl on this Mbed TLS for the app's downloads (../../../shared/curl), as the other consoles' apps:
+# the app's own TLS, so an update works whatever the PSP's libssl is. Its sockets and resolver are
+# newlib's (pspdev's libcglue), on the network the app starts itself (http_network_wait)
+add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/../../../shared/curl" "${CMAKE_BINARY_DIR}/curl")
+target_compile_options(libcurl_static PRIVATE -Os -G0 -ffunction-sections -fdata-sections
+    -fno-asynchronous-unwind-tables -fno-unwind-tables)

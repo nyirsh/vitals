@@ -1,6 +1,6 @@
 # The PSP build: every module and the app are built in vitals' pspdev image (docker/Dockerfile:
 # pspdev's, with GNU patch for Mbed TLS's patches; amd64 only), with the repository mounted at
-# /vitals for the shared code. Mbed TLS 4.2 is built first, into build/mbedtls, for vitals-ssl (and vitals-http, until it is HTTP only).
+# /vitals for the shared code. Mbed TLS 4.2 is built first, into build/mbedtls, for vitals-ssl, with curl on it for the app's downloads.
 #   make         build/vitals_boot.prx, build/vitals_dns.prx, build/libssl.prx, build/libhttp.prx and build/vitals/ (the app's folder:
 #                EBOOT.PBP, its documents and install/, what it installs (tools/stage_install.sh), for
 #                ms0:/PSP/GAME/vitals). libssl and libhttp are built at

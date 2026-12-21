@@ -3,6 +3,7 @@
  * here yet */
 
 #include "console.h"
+#include "crypto_platform.h"
 
 #include "http.h"
 #include "platform.h"
@@ -12,6 +13,7 @@
 #include <pspkernel.h>
 #include <pspsdk.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static char app_folder[256] = "ms0:/PSP/GAME/vitals";
@@ -63,17 +65,10 @@ const ConsoleWords *console_words(void)
 /* vitals_install_detect, _read, _run, vitals_uninstall_run and vitals_install_set_debug_level are
  * install_psp.c's */
 
+/* install_psp.c's, as is vitals_certificates_date */
 int vitals_update_certificates(VitalsNote note)
 {
-	note("Not in this test build yet: the PSP's app has no downloads.");
-	return -1;
-}
-
-void vitals_certificates_date(char *text, size_t size, int *stale)
-{
-	if (size != 0)
-		text[0] = '\0';
-	*stale = 0;
+	return vitals_install_update_certificates(note);
 }
 
 /* Back to the XMB: ARK reads PLUGINS.TXT, and the boot plugin its flags, as each game starts */
@@ -158,10 +153,25 @@ int console_network_start(int (*stop)(void))
 	return http_network_wait(stop);
 }
 
-/* No Mbed TLS in the app yet */
+/* Mbed TLS's entropy, time and mutexes, for curl's TLS (../vitals-ssl/src/crypto_psp.c): the app's
+ * own, so its downloads work whatever the PSP's libssl is */
 int console_crypto_start(void)
 {
-	return -1;
+	return vitals_crypto_platform_init();
+}
+
+/* Mbed TLS's allocations, which libssl's build sends to its pool (psa_user_config.h): the app's heap */
+void *vitals_crypto_calloc(size_t count, size_t size);
+void vitals_crypto_free(void *pointer);
+
+void *vitals_crypto_calloc(size_t count, size_t size)
+{
+	return calloc(count, size);
+}
+
+void vitals_crypto_free(void *pointer)
+{
+	free(pointer);
 }
 
 /* ---- the rest ---- */

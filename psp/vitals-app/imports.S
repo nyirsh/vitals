@@ -12,3 +12,8 @@
 # Sony's the import isn't linked and the call answers 0x8002013A
 	IMPORT_START "VitalsSsl",0x00090011
 	IMPORT_FUNC "VitalsSsl",0xE0613333,vitalsSslTlsErrorIsMemory
+
+
+# ARK-5's SystemControl, for Mbed TLS's entropy (crypto_psp.c, vitals-ssl's): its KIRK random numbers
+	IMPORT_START "SystemCtrlForUser",0x40090000
+	IMPORT_FUNC "SystemCtrlForUser",0xB364FBB4,sctrlKernelRand

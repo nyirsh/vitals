@@ -11,16 +11,20 @@
  * short leaves the old one. Uninstalling leaves the user's lists, flags/, reports/ and
  * custom-certs.pem, as on the other consoles */
 
+#include "ca_update.h"
 #include "console.h"
+#include "dates.h"
 #include "installed.h"
 #include "platform.h"
 #include "plugins_txt.h"
+#include "psp_app.h"
 #include "vitals_paths.h"
 
 #include "vitals/log.h"
 #include "vitals/store_certs.h"
 
 #include <pspiofilemgr.h>
+#include <psprtc.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -316,6 +320,66 @@ int vitals_uninstall_run(VitalsNote note)
 /* The level's libssl and libhttp, and the boot plugin and vitals_dns.prx again with them, the
  * app's own, so a debug level change also brings every module up to the app's (a newer app copied
  * over an older install keeps its version while it's in the works) */
+static void download_log(const char *line)
+{
+	VITALS_VERBOSE("curl: %s", line);
+}
+
+/* Update certificates: curl's copy of Mozilla's bundle, downloaded with the app's own curl and Mbed
+ * TLS trusting only the bundle the app carries, checked (ca_update.c), without Sony's list, over
+ * Mozilla's part of the store; nothing changes when it can't be had. Sony's list stays as installed */
+int vitals_install_update_certificates(VitalsNote note)
+{
+	if (!vitals_install_detect()) {
+		note("vitals isn't installed: Install puts the certificates in");
+		return -1;
+	}
+	size_t sony_length = 0, trust_length = 0;
+	char *sony = read_app_file("sony-certs.pem", &sony_length, note);
+	char *trust = sony != NULL ? read_app_file("mozilla-certs.pem", &trust_length, note) : NULL;
+	if (trust == NULL || console_network_start(NULL) < 0) {
+		if (trust != NULL)
+			note("No network connection: the certificates weren't changed");
+		free(sony);
+		free(trust);
+		return -1;
+	}
+	VitalsCaBundle bundle;
+	int rc = vitals_ca_download(trust, trust_length, "vitals/" VITALS_VERSION " (PSP)", download_log, sony, sony_length,
+	                            &bundle, note);
+	free(sony);
+	free(trust);
+	if (rc < 0) {
+		note("The certificates weren't changed");
+		return -1;
+	}
+	make_folders();
+	rc = write_through(VITALS_BUNDLE, bundle.data, bundle.size);
+	vitals_ca_free(&bundle);
+	if (rc < 0) {
+		note("Can't write " VITALS_BUNDLE ": the certificates weren't changed");
+		return -1;
+	}
+	note("Wrote " VITALS_BUNDLE ": games read it from their next start");
+	return 0;
+}
+
+/* Mozilla's part's date, the PSP's clock's (files keep local time on the memory stick) */
+void vitals_certificates_date(char *text, size_t size, int *stale)
+{
+	*stale = 0;
+	if (size == 0)
+		return;
+	text[0] = '\0';
+	SceIoStat status;
+	if (sceIoGetstat(VITALS_BUNDLE, &status) < 0)
+		return;
+	ScePspDateTime when = status.sce_st_mtime, today;
+	snprintf(text, size, "%04u-%02u-%02u", when.year, when.month, when.day);
+	if (sceRtcGetCurrentClockLocalTime(&today) >= 0)
+		*stale = vitals_older_than_three_months(when.year, when.month, when.day, today.year, today.month, today.day);
+}
+
 int vitals_install_set_debug_level(int debug_level, VitalsNote note)
 {
 	if (debug_level < 0 || debug_level >= VITALS_DEBUG_LEVEL_COUNT)

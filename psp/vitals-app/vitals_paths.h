@@ -21,7 +21,7 @@
 #define VITALS_APP_LOG VITALS_LOGS_DIRECTORY "/vitals-app.log"
 /* The Mozilla CA bundle the app's own downloads would trust, next to its EBOOT.PBP. Not shipped yet:
  * without it the new-release check doesn't start the network */
-#define VITALS_APP_CA_BUNDLE "mozilla-certs.pem"
+#define VITALS_APP_CA_BUNDLE VITALS_APP_INSTALL_FOLDER "/mozilla-certs.pem"
 #define VITALS_REDIRECTS VITALS_DIRECTORY "/redirects.txt"
 #define VITALS_DNS VITALS_DIRECTORY "/dns.txt"
 #define VITALS_INSTALLED VITALS_DIRECTORY "/installed.txt"

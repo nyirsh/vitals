@@ -1,6 +1,9 @@
 # Pinned third-party sources for the PSP, downloaded into build/deps on first use: Mbed TLS 4.2, pinned
 # for every console in ../shared/mbedtls/mbedtls.cmake
 include("${CMAKE_CURRENT_LIST_DIR}/../shared/mbedtls/mbedtls.cmake")
+# curl, the app's downloads (the latest Mozilla CA bundle, the new-release check): pinned for every
+# console in ../shared/curl/curl.cmake
+include("${CMAKE_CURRENT_LIST_DIR}/../shared/curl/curl.cmake")
 
 set(VITALS_DEPS_DIR "${CMAKE_CURRENT_LIST_DIR}/build/deps")
 
