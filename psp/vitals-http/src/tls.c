@@ -6,7 +6,8 @@
  * options keep refuse a server. A failure is reported as Sony's libhttp reports one: VH_ERROR_SSL,
  * with sceHttpsGetSslError's error and detail.
  *
- * The app sets libssl up (sceSslInit), as for Sony's libhttp; without it no connection starts */
+ * The app sets libssl up (sceSslInit), as for Sony's libhttp; without it no connection starts. On
+ * Sony's libssl (the Options' TLS off) the connection is tls_sony.c's */
 
 #include "vh.h"
 
@@ -47,17 +48,12 @@ int sceSslGetUsedMemoryCurrent(unsigned int *memory);
 #define BIO_SET_HOST 100
 /* SSL_CTX_set_verify's mode: check the server */
 #define VERIFY_PEER 1
-/* What vitalsSslGetCertificateFlags reports (psv/common/include/vitals/error_map.h) */
-#define CERT_INVALID 0x01u
-#define CERT_HOSTNAME 0x02u
-#define CERT_EXPIRED 0x04u
-#define CERT_FUTURE 0x08u
-#define CERT_UNKNOWN_CA 0x10u
-#define CERT_INTERNAL 0x20u
 /* The most one SSL_read or SSL_write is given: a record's */
 #define CHUNK 16384u
 
 struct VhTls {
+	/* On Sony's libssl (TLS off): tls_sony.c's, and nothing else here */
+	VhSonyTls *sony;
 	void *ssl;
 	VhSocket *socket;
 	/* The socket's own error, when the TLS failed under it: what the request reports */
@@ -90,20 +86,20 @@ static int bio_recv(void *context, unsigned char *data, size_t size)
 
 /* What libssl found wrong with the certificate, as sceHttpsGetSslError's detail, keeping only what
  * options check */
-static unsigned int detail_of(unsigned int found, unsigned int options)
+unsigned int vh_tls_detail(unsigned int found, unsigned int options)
 {
 	if ((options & VH_HTTPS_SERVER_VERIFY) == 0)
 		return 0;
 	unsigned int detail = 0;
-	if ((found & CERT_EXPIRED) && (options & VH_HTTPS_NOT_AFTER_CHECK))
+	if ((found & VH_CERT_EXPIRED) && (options & VH_HTTPS_NOT_AFTER_CHECK))
 		detail |= VH_SSL_DETAIL_NOT_AFTER;
-	if ((found & CERT_FUTURE) && (options & VH_HTTPS_NOT_BEFORE_CHECK))
+	if ((found & VH_CERT_FUTURE) && (options & VH_HTTPS_NOT_BEFORE_CHECK))
 		detail |= VH_SSL_DETAIL_NOT_BEFORE;
-	if ((found & CERT_HOSTNAME) && (options & VH_HTTPS_CN_CHECK))
+	if ((found & VH_CERT_HOSTNAME) && (options & VH_HTTPS_CN_CHECK))
 		detail |= VH_SSL_DETAIL_CN_CHECK;
-	if ((found & CERT_UNKNOWN_CA) && (options & VH_HTTPS_KNOWN_CA_CHECK))
+	if ((found & VH_CERT_UNKNOWN_CA) && (options & VH_HTTPS_KNOWN_CA_CHECK))
 		detail |= VH_SSL_DETAIL_UNKNOWN_CA;
-	if (found & (CERT_INVALID | CERT_INTERNAL))
+	if (found & (VH_CERT_INVALID | VH_CERT_INTERNAL))
 		detail |= VH_SSL_DETAIL_INVALID_CERT;
 	return detail;
 }
@@ -133,11 +129,23 @@ static int setup(VhTls *tls, const char *host, unsigned int options)
 	return 0;
 }
 
+/* Whether libssl is vitals': its own call answers it, Sony's leaves the import unlinked (0x8002013A).
+ * libssl is loaded before libhttp, which imports it, and stays while libhttp is */
+static int vitals_libssl(void)
+{
+	static int known = -1;
+	if (known < 0) {
+		known = vitalsSslTlsErrorIsMemory(0) == 0;
+		VH_LOG("libssl: %s", known ? "vitals'" : "Sony's (TLS off): its TLS, Sony's CA list");
+	}
+	return known;
+}
+
 int vh_tls_upgrade_ready(void)
 {
 	/* libssl's pool before sceSslInit is an error */
 	unsigned int used;
-	return sceSslGetUsedMemoryCurrent(&used) >= 0;
+	return vitals_libssl() && sceSslGetUsedMemoryCurrent(&used) >= 0;
 }
 
 int vh_tls_start(VhTls **out, VhSocket *socket, const char *host, unsigned int options, int *ssl_error,
@@ -150,6 +158,15 @@ int vh_tls_start(VhTls **out, VhSocket *socket, const char *host, unsigned int o
 	if (tls == NULL)
 		return VH_ERROR_OUT_OF_MEMORY;
 	tls->socket = socket;
+	if (!vitals_libssl()) {
+		int rc = vh_sony_tls_start(&tls->sony, socket, host, options, ssl_error, ssl_detail);
+		if (rc != 0) {
+			vh_free(tls);
+			return rc;
+		}
+		*out = tls;
+		return 0;
+	}
 	if (setup(tls, host, options) != 0) {
 		VH_LOG("TLS set-up for %s failed: is libssl set up (sceSslInit)?", host);
 		vh_tls_close(tls);
@@ -170,7 +187,7 @@ int vh_tls_start(VhTls **out, VhSocket *socket, const char *host, unsigned int o
 			*ssl_error = VH_SSL_ERROR_IO;
 			return io;
 		}
-		if (found != 0 && (*ssl_detail = detail_of(found, options)) != 0) {
+		if (found != 0 && (*ssl_detail = vh_tls_detail(found, options)) != 0) {
 			*ssl_error = VH_SSL_ERROR_CERT;
 			return VH_ERROR_SSL;
 		}
@@ -181,7 +198,7 @@ int vh_tls_start(VhTls **out, VhSocket *socket, const char *host, unsigned int o
 		*ssl_detail = (unsigned int)error;
 		return VH_ERROR_SSL;
 	}
-	unsigned int detail = detail_of(found, options);
+	unsigned int detail = vh_tls_detail(found, options);
 	VH_LOG("TLS with %s: %s, %s, verify flags 0x%X, certificate 0x%02X, %u ms", host,
 	       vitalsSslGetVersion(tls->ssl), vitalsSslGetCiphersuite(tls->ssl), vitalsSslGetVerifyResult(tls->ssl),
 	       found, ms);
@@ -197,6 +214,8 @@ int vh_tls_start(VhTls **out, VhSocket *socket, const char *host, unsigned int o
 
 int vh_tls_send(VhTls *tls, const void *data, size_t size)
 {
+	if (tls->sony != NULL)
+		return vh_sony_tls_send(tls->sony, data, size);
 	const unsigned char *at = data;
 	while (size != 0) {
 		int chunk = (int)(size > CHUNK ? CHUNK : size);
@@ -213,6 +232,8 @@ int vh_tls_send(VhTls *tls, const void *data, size_t size)
 
 int vh_tls_recv(VhTls *tls, void *data, size_t size)
 {
+	if (tls->sony != NULL)
+		return vh_sony_tls_recv(tls->sony, data, size);
 	tls->io_error = 0;
 	/* TLS 1.3's session tickets are read through on the way to the data */
 	int rc = SSL_read(tls->ssl, data, (int)(size > CHUNK ? CHUNK : size));
@@ -232,6 +253,8 @@ void vh_tls_close(VhTls *tls)
 {
 	if (tls == NULL)
 		return;
+	if (tls->sony != NULL)
+		vh_sony_tls_close(tls->sony);
 	if (tls->ssl != NULL)
 		SSL_free(tls->ssl);
 	vh_free(tls);

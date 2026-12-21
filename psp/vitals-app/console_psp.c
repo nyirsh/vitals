@@ -85,11 +85,11 @@ void vitals_reboot(void)
 /* ---- the switches ---- */
 
 /* Each one's .off in ms0:/vitals/flags (vitals_paths.h), as on the other consoles: vitals-boot reads
- * tls.off and http.off as it starts, so they apply from the next game. TLS off brings Sony's HTTP
- * back too, whatever the HTTP switch says: vitals' libhttp does its TLS through vitals' libssl */
+ * tls.off and http.off as it starts, so they apply from the next game. With TLS off, vitals' HTTP
+ * does its TLS on Sony's libssl, as on the Vita */
 static const ConsoleSwitchState tls_states[] = {
     {"On", "vitals TLS enabled", CONSOLE_TONE_USUAL, 0},
-    {"Off", "Sony TLS and Sony HTTP enabled", CONSOLE_TONE_RED, 1},
+    {"Off", "Sony TLS enabled", CONSOLE_TONE_RED, 1},
 };
 /* The host redirects are vitals' HTTP's: On (both), Redirects off (redirects.off) and Off (Sony's,
  * which has none: http.off) */

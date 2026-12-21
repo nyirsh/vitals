@@ -11,8 +11,10 @@ endif
 LEVEL = obj/debug$(DEBUG)
 TARGET = $(LEVEL)/libhttp
 
-OBJS = $(addprefix $(LEVEL)/,http.o pool.o net.o tls.o redirect.o host_map.o redirect_list.o imports.o log.o \
-	printf_small.o)
+OBJS = $(addprefix $(LEVEL)/,http.o pool.o net.o tls.o tls_sony.o redirect.o host_map.o redirect_list.o ca_scan.o \
+	imports.o log.o printf_small.o)
+# tls_sony.c's dates
+LIBS = -lpsprtc
 PRX_EXPORTS = exports.exp
 
 BUILD_PRX = 1

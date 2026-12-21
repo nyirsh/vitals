@@ -313,15 +313,23 @@ int vitals_uninstall_run(VitalsNote note)
 	return 0;
 }
 
+/* The level's libssl and libhttp, and the boot plugin and vitals_dns.prx again with them, the
+ * app's own, so a debug level change also brings every module up to the app's (a newer app copied
+ * over an older install keeps its version while it's in the works) */
 int vitals_install_set_debug_level(int debug_level, VitalsNote note)
 {
 	if (debug_level < 0 || debug_level >= VITALS_DEBUG_LEVEL_COUNT)
 		return -1;
-	if (check_app_file(libssl_builds[debug_level], note) < 0 || check_app_file(libhttp_builds[debug_level], note) < 0) {
+	if (check_app_file("vitals_boot.prx", note) < 0 || check_app_file("vitals_dns.prx", note) < 0 ||
+	    check_app_file(libssl_builds[debug_level], note) < 0 || check_app_file(libhttp_builds[debug_level], note) < 0) {
 		note("Nothing was changed: copy the app's folder to PSP/GAME again");
 		return -1;
 	}
 	notef(note, "Debug output: %s", level_names[debug_level]);
 	make_folders();
-	return copy_builds(debug_level, note) < 0 || vitals_debug_write(debug_level) < 0 ? -1 : 0;
+	return copy_app_file("vitals_boot.prx", VITALS_BOOT_PLUGIN, note) < 0 ||
+	               copy_app_file("vitals_dns.prx", VITALS_DNS_MODULE, note) < 0 || copy_builds(debug_level, note) < 0 ||
+	               vitals_debug_write(debug_level) < 0
+	           ? -1
+	           : 0;
 }

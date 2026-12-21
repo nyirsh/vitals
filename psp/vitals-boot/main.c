@@ -11,9 +11,9 @@
  * The utility module loads them into a block sized for Sony's, which vitals' libssl doesn't fit:
  * at start the plugin grows the utility's size for each module whose file is there.
  *
- * ms0:/vitals/flags/tls.off and http.off (the app's Options) leave Sony's libssl or libhttp, read at
- * start, so from the next restart. tls.off leaves Sony's libhttp too: vitals' libhttp does its TLS
- * through vitals' libssl's own functions, which Sony's doesn't have.
+ * ms0:/vitals/flags/tls.off and http.off (the app's Options) leave Sony's libssl or libhttp, each
+ * on its own, read at start, so from the next restart: vitals' libhttp does its TLS on Sony's
+ * libssl too (vitals-http/src/tls_sony.c).
  *
  * It also applies the DNS rules, ms0:/vitals/dns.txt, to every lookup (dns.c) */
 
@@ -298,11 +298,6 @@ int module_start(SceSize args, void *argp)
 	for (unsigned int i = 0; i < REPLACEMENT_COUNT; i++)
 		if ((sony_library[i] = flag_exists(replacements[i].off)))
 			log_text("vitals-boot 0.2: Sony's library loads, as asked by ", replacements[i].off);
-	/* libhttp (replacements[0]) needs vitals' libssl (replacements[1]) */
-	if (sony_library[1] && !sony_library[0]) {
-		sony_library[0] = 1;
-		log_text("vitals-boot 0.2: Sony's libhttp loads too: vitals' needs vitals' libssl", NULL);
-	}
 	u32 stub = find_import("sceModuleManager", "IoFileMgrForKernel", NID_IO_OPEN);
 	if (stub == 0) {
 		log_text("vitals-boot 0.2: the module manager's sceIoOpen import was not found; nothing replaced",

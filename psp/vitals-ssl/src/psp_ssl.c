@@ -510,6 +510,29 @@ void psp_EVP_PKEY_free(void *key)
 
 /* ---- sceSsl_lib: Sony's certificate calls ---- */
 
+/* A copy of a certificate's DER with MD2 and MD4 with RSA (1.2.840.113549.1.1.2 and .3), which
+ * Mbed TLS doesn't parse, named SHA-1 with RSA (.5): to free, or NULL when it names neither. Sony's
+ * flash CA list has three MD2 roots, and libhttp gives up on the whole list when one isn't read;
+ * a root's name and key are what's used, and its own signature is never checked */
+static unsigned char *weak_signature_relabelled(const unsigned char *der, size_t length)
+{
+    static const unsigned char rsa_prefix[] = {0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01};
+    unsigned char *copy = NULL;
+    for (size_t at = 0; at + sizeof(rsa_prefix) < length; ++at) {
+        if (memcmp(der + at, rsa_prefix, sizeof(rsa_prefix)) != 0)
+            continue;
+        unsigned char kind = der[at + sizeof(rsa_prefix)];
+        if (kind != 0x02 && kind != 0x03)
+            continue;
+        if (copy == NULL && (copy = malloc(length)) != NULL)
+            memcpy(copy, der, length);
+        if (copy == NULL)
+            return NULL;
+        copy[at + sizeof(rsa_prefix)] = 0x05;
+    }
+    return copy;
+}
+
 /* 0x6038DEDE: d2i_X509 */
 void *psp_d2i_X509(void **out, const unsigned char **data, long length)
 {
@@ -517,8 +540,21 @@ void *psp_d2i_X509(void **out, const unsigned char **data, long length)
         return NULL;
     void *cert = NULL;
     unsigned int consumed = 0;
-    if (sceSslInternalCertFromBinary(vs_cert_library(), 0, 0, (unsigned int)length, *data, &consumed, &cert) != 0)
+    int rc = sceSslInternalCertFromBinary(vs_cert_library(), 0, 0, (unsigned int)length, *data, &consumed, &cert);
+    if (rc != 0) {
+        unsigned char *relabelled = weak_signature_relabelled(*data, (size_t)length);
+        if (relabelled != NULL) {
+            rc = sceSslInternalCertFromBinary(vs_cert_library(), 0, 0, (unsigned int)length, relabelled, &consumed,
+                                              &cert);
+            VITALS_VERBOSE("d2i_X509 %ld bytes: an MD2 or MD4 signature, read as SHA-1's: rc=%08X", length,
+                           (unsigned int)rc);
+            free(relabelled);
+        }
+    }
+    if (rc != 0) {
+        VITALS_LOG("d2i_X509 %ld bytes: not read, rc=%08X", length, (unsigned int)rc);
         return NULL;
+    }
     *data += consumed;
     if (out != NULL)
         *out = cert;

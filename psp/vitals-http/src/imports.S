@@ -18,6 +18,25 @@
 	IMPORT_FUNC "sceSsl_lib",0xE7C29542,SSL_read
 	IMPORT_FUNC "sceSsl_lib",0xB7CA8717,SSL_write
 	IMPORT_FUNC "sceSsl_lib",0x9566709F,BIO_ctrl
+# For Sony's libssl (tls_sony.c, the Options' TLS off): the rest of what Sony's libhttp uses
+	IMPORT_FUNC "sceSsl_lib",0x529A9477,SSL_CTX_set_cert_verify_callback
+	IMPORT_FUNC "sceSsl_lib",0xB3B04C58,SSL_get_error
+	IMPORT_FUNC "sceSsl_lib",0x28B4DE33,BIO_new_socket
+	IMPORT_FUNC "sceSsl_lib",0x5E5C873A,CRYPTO_free
+	IMPORT_FUNC "sceSsl_lib",0x6038DEDE,d2i_X509
+	IMPORT_FUNC "sceSsl_lib",0xC1A2E14B,X509_free
+	IMPORT_FUNC "sceSsl_lib",0x0FF7BA68,X509_verify
+	IMPORT_FUNC "sceSsl_lib",0xB87FFE37,X509_get_pubkey
+	IMPORT_FUNC "sceSsl_lib",0x12C7718F,X509_get_subject_name
+	IMPORT_FUNC "sceSsl_lib",0x4BE9030A,X509_get_issuer_name
+	IMPORT_FUNC "sceSsl_lib",0x7D0E41F4,X509_NAME_cmp
+	IMPORT_FUNC "sceSsl_lib",0x4C75B8E9,X509_NAME_entry_count
+	IMPORT_FUNC "sceSsl_lib",0x5040E836,X509_NAME_get_entry
+	IMPORT_FUNC "sceSsl_lib",0x8D484361,sony_name_entry_parts
+	IMPORT_FUNC "sceSsl_lib",0x76A46EDA,sony_extension
+	IMPORT_FUNC "sceSsl_lib",0xCFA2F8EB,sony_basic_constraints
+	IMPORT_FUNC "sceSsl_lib",0x05E019A4,sony_not_after
+	IMPORT_FUNC "sceSsl_lib",0x341843AB,sony_not_before
 
 	IMPORT_START "VitalsSsl",0x00090011
 	IMPORT_FUNC "VitalsSsl",0x258C6C64,vitalsSslBioNew

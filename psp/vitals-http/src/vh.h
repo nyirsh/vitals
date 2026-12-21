@@ -113,8 +113,27 @@ int vh_tls_start(VhTls **tls, VhSocket *socket, const char *host, unsigned int o
 int vh_tls_send(VhTls *tls, const void *data, size_t size);
 int vh_tls_recv(VhTls *tls, void *data, size_t size);
 void vh_tls_close(VhTls *tls);
-/* Whether the app has set libssl up (sceSslInit), so a URL rewrite may take http to https */
+/* Whether vitals' libssl is set up (sceSslInit), so a URL rewrite may take http to https: not on
+ * Sony's TLS (the Options' TLS off), as on the Vita */
 int vh_tls_upgrade_ready(void);
+/* What a server's certificate check found (vitals-ssl's vitalsSslGetCertificateFlags, or
+ * tls_sony.c's check), and sceHttpsGetSslError's detail for it, keeping what options check */
+#define VH_CERT_INVALID 0x01u
+#define VH_CERT_HOSTNAME 0x02u
+#define VH_CERT_EXPIRED 0x04u
+#define VH_CERT_FUTURE 0x08u
+#define VH_CERT_UNKNOWN_CA 0x10u
+#define VH_CERT_INTERNAL 0x20u
+unsigned int vh_tls_detail(unsigned int found, unsigned int options);
+
+/* ---- tls_sony.c: TLS on Sony's libssl (the Options' TLS off), as Sony's libhttp does it ---- */
+typedef struct VhSonyTls VhSonyTls;
+/* As vh_tls_start */
+int vh_sony_tls_start(VhSonyTls **tls, VhSocket *socket, const char *host, unsigned int options, int *ssl_error,
+                      unsigned int *ssl_detail);
+int vh_sony_tls_send(VhSonyTls *tls, const void *data, size_t size);
+int vh_sony_tls_recv(VhSonyTls *tls, void *data, size_t size);
+void vh_sony_tls_close(VhSonyTls *tls);
 
 /* ---- redirect.c: the host redirect list, ms0:/vitals/redirects.txt (as the Vita's) ---- */
 /* url as the list sends it (a URL rewrite, else a host pair): a new URL to vh_free, or NULL when
