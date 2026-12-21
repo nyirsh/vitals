@@ -15,7 +15,11 @@
  * on its own, read at start, so from the next restart: vitals' libhttp does its TLS on Sony's
  * libssl too (vitals-http/src/tls_sony.c).
  *
- * It also applies the DNS rules, ms0:/vitals/dns.txt, to every lookup (dns.c) */
+ * It also applies the DNS rules, ms0:/vitals/dns.txt, to every lookup (dns.c).
+ *
+ * Its log, ms0:/vitals/boot.txt, follows the debug output the app sets (flags/debug.<level>), as
+ * libssl's and libhttp's do: Off writes nothing, Basic what it replaced and the utility's blocks,
+ * Full each of the module manager's calls on vitals' files too */
 
 #include <pspkernel.h>
 #include <pspsdk.h>
@@ -28,6 +32,8 @@
 PSP_MODULE_INFO("vitals_boot", PSP_MODULE_KERNEL, 0, 1);
 
 #define LOG_PATH "ms0:/vitals/boot.txt"
+#define DEBUG_BASIC_PATH "ms0:/vitals/flags/debug.1"
+#define DEBUG_FULL_PATH "ms0:/vitals/flags/debug.2"
 #define NID_IO_OPEN 0x109F50BC /* IoFileMgrForKernel sceIoOpen, unchanged since 1.x */
 /* SystemCtrlForKernel's sctrlHENFindImport, as ARK-5 exports it (the hash of its name). The SDK's
  * stub imports it under 0x39DF1C8B, which ARK-5 doesn't export, so it's found at run time */
@@ -49,9 +55,14 @@ static const Replacement replacements[] = {
 /* Each replacement's off flag, as read at start */
 static int sony_library[REPLACEMENT_COUNT];
 
+/* The debug output, read at start: 0 Off, 1 Basic, 2 Full */
+static int log_level;
+
 /* Appends a line straight to the log. Only called on a redirect and at start-up, which are rare */
 static void log_text(const char *first, const char *second)
 {
+	if (log_level == 0)
+		return;
 	SceUID fd = sceIoOpen(LOG_PATH, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_APPEND, 0777);
 	if (fd < 0)
 		return;
@@ -64,6 +75,8 @@ static void log_text(const char *first, const char *second)
 
 static void log_parts(const char *a, const char *b, const char *c, const char *d)
 {
+	if (log_level == 0)
+		return;
 	SceUID fd = sceIoOpen(LOG_PATH, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_APPEND, 0777);
 	if (fd < 0)
 		return;
@@ -85,8 +98,9 @@ static int same_path(const char *a, const char *b)
 	return *a == *b;
 }
 
-/* Diagnostic: the file of ours the module manager has open, whose every use is logged, to find
- * what the firmware does to a flash module that the memory stick's file fails (0x80020846) */
+/* The file of ours the module manager has open: its device check is answered as flash's (module_ioctl),
+ * and at Full each of its uses is logged, as when finding what the firmware does to a flash module
+ * that the memory stick's file failed (0x80020846) */
 static SceUID ours = -1;
 
 static void log_call(const char *what, u32 a, u32 b, u32 result)
@@ -105,7 +119,8 @@ static void log_call(const char *what, u32 a, u32 b, u32 result)
 			*at++ = digits[(values[v] >> shift) & 0xF];
 	}
 	*at = '\0';
-	log_text(what, line);
+	if (log_level >= 2)
+		log_text(what, line);
 }
 
 static int module_read(SceUID fd, void *data, SceSize size)
@@ -290,6 +305,7 @@ int module_start(SceSize args, void *argp)
 {
 	(void)args;
 	(void)argp;
+	log_level = flag_exists(DEBUG_FULL_PATH) ? 2 : flag_exists(DEBUG_BASIC_PATH) ? 1 : 0;
 	FindImport find_import = (FindImport)sctrlHENFindFunction("SystemControl", "SystemCtrlForKernel", NID_FIND_IMPORT);
 	if (find_import == NULL) {
 		log_text("vitals-boot 0.2: SystemControl's sctrlHENFindImport was not found; nothing replaced", NULL);
@@ -306,16 +322,19 @@ int module_start(SceSize args, void *argp)
 	}
 	_sw(MIPS_J(module_open), stub);
 	_sw(0, stub + 4); /* nop in the delay slot */
+	/* sceIoIoctl's makes vitals' files load, and sceIoClose's ends that for the file; the others only
+	 * log, so they're Full's */
 	static const struct {
 		u32 nid;
 		void *hook;
 		const char *name;
 	} hooks[] = {
+		{0x63632449, module_ioctl, "sceIoIoctl"},     {0x810C4BC3, module_close, "sceIoClose"},
 		{0x6A638D83, module_read, "sceIoRead"},       {0x27EB27B8, module_lseek, "sceIoLseek"},
-		{0x68963324, module_lseek32, "sceIoLseek32"}, {0x63632449, module_ioctl, "sceIoIoctl"},
-		{0x810C4BC3, module_close, "sceIoClose"},
+		{0x68963324, module_lseek32, "sceIoLseek32"},
 	};
-	for (unsigned int i = 0; i < sizeof(hooks) / sizeof(hooks[0]); i++) {
+	unsigned int hook_count = log_level >= 2 ? sizeof(hooks) / sizeof(hooks[0]) : 2;
+	for (unsigned int i = 0; i < hook_count; i++) {
 		u32 at = find_import("sceModuleManager", "IoFileMgrForKernel", hooks[i].nid);
 		if (at == 0) {
 			log_text("  not imported by the module manager: ", hooks[i].name);
@@ -328,7 +347,8 @@ int module_start(SceSize args, void *argp)
 	u32 utility = find_import("sceUtility_Driver", "ModuleMgrForKernel", 0xD4EE2D26);
 	load_to_block = (LoadToBlock)sctrlHENFindFunction("sceModuleManager", "ModuleMgrForKernel", 0xD4EE2D26);
 	query_block = (QueryBlock)sctrlHENFindFunction("sceSystemMemoryManager", "SysMemForKernel", 0xE860BE8F);
-	if (utility != 0 && load_to_block != NULL) {
+	/* Its loads into the blocks, logged at Full */
+	if (utility != 0 && load_to_block != NULL && log_level >= 2) {
 		_sw(MIPS_J(utility_load_to_block), utility);
 		_sw(0, utility + 4);
 	}
