@@ -53,6 +53,7 @@ add_executable(vitals_libhttp
     ${VITALS_COMMON_DIR}/runtime/user_runtime.c
     ${VITALS_COMMON_DIR}/src/error_map.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../../shared/src/host_map.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../shared/src/useragent_line.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../../shared/src/redirect_list.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../../shared/src/idle_list.c
 )

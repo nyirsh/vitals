@@ -20,7 +20,6 @@ PSP_MODULE_INFO("SceHttp_Library", 0x0006, 0, 2);
 #define REDIRECTS_MAX 6
 #define RESPONSE_HEADER_MAX (16u * 1024u)
 #define PENDING_SIZE 4096u
-#define USER_AGENT_DEFAULT "vitals-http/" VH_VERSION " (PSP)"
 /* The least a request to a host the redirect list sends others to waits for an answer, as on the
  * Vita: community servers can be slower than the official ones a game's timeouts were made for */
 #define REDIRECT_RECV_TIMEOUT_US (30u * 1000u * 1000u)
@@ -51,7 +50,6 @@ struct Object {
 	int busy, doomed;
 	Settings settings;
 	/* Template */
-	char *user_agent;
 	int http_version;
 	/* Connection */
 	char host[HOST_MAX];
@@ -182,7 +180,6 @@ static void destroy(Object *object)
 			objects[i] = NULL;
 	request_reset(object);
 	settings_free(&object->settings);
-	vh_free(object->user_agent);
 	vh_free(object->path);
 	vh_free(object->current_url);
 	vh_free(object);
@@ -353,7 +350,6 @@ static const char *method_name(int method)
 /* Everything a request sends with, taken under the lock */
 typedef struct {
 	int method, http_version;
-	char *user_agent;
 	Settings settings;
 	unsigned long long content_length;
 } Plan;
@@ -377,7 +373,7 @@ static int exchange(Object *request, const Plan *plan, const Url *url, const voi
 			return rc;
 	}
 	/* The request's head */
-	size_t capacity = 512 + strlen(url->path) + strlen(plan->user_agent) + strlen(url->host);
+	size_t capacity = 512 + strlen(url->path) + strlen(url->host);
 	for (unsigned i = 0; i < plan->settings.header_count; ++i)
 		capacity += strlen(plan->settings.headers[i].name) + strlen(plan->settings.headers[i].value) + 4;
 	char *head = vh_alloc(capacity);
@@ -390,18 +386,15 @@ static int exchange(Object *request, const Plan *plan, const Url *url, const voi
 	int default_port = url->port == (url->https ? 443 : 80);
 	used += snprintf(head + used, capacity - (size_t)used, default_port ? "Host: %s\r\n" : "Host: %s:%u\r\n",
 	                    url->host, url->port);
-	int has_agent = 0, has_length = 0, has_connection = 0;
+	int has_length = 0, has_connection = 0;
 	for (unsigned i = 0; i < plan->settings.header_count; ++i) {
 		const Header *h = &plan->settings.headers[i];
-		has_agent |= strcasecmp(h->name, "User-Agent") == 0;
 		has_length |= strcasecmp(h->name, "Content-Length") == 0;
 		has_connection |= strcasecmp(h->name, "Connection") == 0;
 		if (strcasecmp(h->name, "Host") == 0)
 			continue;
 		used += snprintf(head + used, capacity - (size_t)used, "%s: %s\r\n", h->name, h->value);
 	}
-	if (!has_agent)
-		used += snprintf(head + used, capacity - (size_t)used, "User-Agent: %s\r\n", plan->user_agent);
 	unsigned long long length = plan->content_length != 0 ? plan->content_length : body_size;
 	if (!has_length && (plan->method == METHOD_POST || length != 0))
 		used += snprintf(head + used, capacity - (size_t)used, "Content-Length: %llu\r\n", length);
@@ -520,17 +513,39 @@ int vh_sceHttpEnd(void)
 			return VH_ERROR_BEFORE_INIT;                                                                  \
 	} while (0)
 
+/* A header added at the end of settings, as sceHttpAddExtraHeader's mode 1: 0, or an error */
+static int add_header(Settings *settings, const char *name, const char *value)
+{
+	if (settings->header_count == HEADERS_MAX)
+		return VH_ERROR_OUT_OF_SIZE;
+	char *copy_name = vh_strdup(name), *copy_value = vh_strdup(value);
+	if (copy_name == NULL || copy_value == NULL) {
+		vh_free(copy_name);
+		vh_free(copy_value);
+		return VH_ERROR_OUT_OF_MEMORY;
+	}
+	settings->headers[settings->header_count++] = (Header){copy_name, copy_value};
+	return 0;
+}
+
 int vh_sceHttpCreateTemplate(const char *agent, int http_version, int auto_proxy)
 {
 	(void)auto_proxy;
 	REQUIRE_INIT();
+	/* As Sony's (6.61): the app's agent, as it is and only when it gave one, then three headers of
+	 * its own, each a header of the template that the app can replace or delete */
 	vh_lock();
 	Object *object = create(KIND_TEMPLATE, NULL);
 	int rc = VH_ERROR_OUT_OF_MEMORY;
 	if (object != NULL) {
-		object->user_agent = vh_strdup(agent != NULL ? agent : USER_AGENT_DEFAULT);
 		object->http_version = http_version == 0 ? 0 : 1;
-		rc = object->id;
+		Settings *s = &object->settings;
+		if ((agent == NULL || add_header(s, "User-Agent", agent) == 0) &&
+		    add_header(s, "Accept", "*/*;q=0.01") == 0 && add_header(s, "Accept-Encoding", "") == 0 &&
+		    add_header(s, "Accept-Charset", "iso-8859-1;q=0.01") == 0)
+			rc = object->id;
+		else
+			destroy(object);
 	}
 	vh_unlock();
 	VH_VERBOSE("sceHttpCreateTemplate(%s, %d): %d", agent != NULL ? agent : "-", http_version, rc);
@@ -545,7 +560,6 @@ int vh_sceHttpCloneTemplate(int id)
 	int rc = VH_ERROR_INVALID_ID;
 	if (source != NULL && (object = create(KIND_TEMPLATE, source)) != NULL) {
 		object->parent = 0;
-		object->user_agent = vh_strdup(source->user_agent != NULL ? source->user_agent : USER_AGENT_DEFAULT);
 		object->http_version = source->http_version;
 		rc = object->id;
 	} else if (source != NULL)
@@ -705,11 +719,8 @@ static int take(int id, Object **out, Plan *plan)
 		Object *template_ = connection != NULL ? find(connection->parent, KIND_TEMPLATE) : NULL;
 		plan->method = request->method;
 		plan->http_version = template_ != NULL ? template_->http_version : 1;
-		plan->user_agent = vh_strdup(template_ != NULL && template_->user_agent != NULL ? template_->user_agent
-		                                                                              : USER_AGENT_DEFAULT);
 		plan->content_length = request->content_length;
-		if (plan->user_agent == NULL || settings_copy(&plan->settings, &request->settings) < 0) {
-			vh_free(plan->user_agent);
+		if (settings_copy(&plan->settings, &request->settings) < 0) {
 			vh_unlock();
 			return VH_ERROR_OUT_OF_MEMORY;
 		}
@@ -739,7 +750,6 @@ int vh_sceHttpSendRequest(int id, const void *data, unsigned int size)
 	if (rc < 0)
 		return rc;
 	if (request->state != STATE_CREATED && request->state != STATE_FAILED && request->state != STATE_DONE) {
-		vh_free(plan.user_agent);
 		settings_free(&plan.settings);
 		give_back(request);
 		return VH_ERROR_AFTER_SEND;
@@ -797,7 +807,6 @@ int vh_sceHttpSendRequest(int id, const void *data, unsigned int size)
 	VH_LOG("%s %s: HTTP %d, 0x%08X, %u ms", method_name(plan.method), url != NULL ? url : "?", rc == 0 ? request->status : 0,
 	       (unsigned)rc, (unsigned)((vh_clock_us() - started) / 1000u));
 	vh_free(url);
-	vh_free(plan.user_agent);
 	settings_free(&plan.settings);
 	if (rc < 0) {
 		request->state = STATE_FAILED;

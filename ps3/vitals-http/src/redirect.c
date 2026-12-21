@@ -29,6 +29,7 @@
 
 #include "vitals/host_map.h"
 #include "vitals/redirect_list.h"
+#include "vitals/useragent_line.h"
 #include "vitals_paths.h"
 
 #include <string.h>
@@ -268,32 +269,11 @@ int vh_redirect_is_target(const char *host)
 static char g_agent[sizeof(AGENT_PREFIX) + SUFFIX_MAX];
 static int g_agent_loaded;
 
-/* The first line that holds something, trimmed, after the prefix in g_agent; 0 when there's none */
+/* The file's line (../../shared/src/useragent_line.c), after the prefix in g_agent; 0 when there's
+ * none */
 static int pick_line(const char *text, size_t length)
 {
-	size_t prefix = sizeof(AGENT_PREFIX) - 1;
-	for (size_t at = 0; at < length;) {
-		size_t end = at;
-		while (end < length && text[end] != '\n')
-			++end;
-		size_t start = at, stop = end;
-		at = end + 1;
-		while (start < stop && (text[start] == ' ' || text[start] == '\t'))
-			++start;
-		while (stop > start && (text[stop - 1] == ' ' || text[stop - 1] == '\t' || text[stop - 1] == '\r'))
-			--stop;
-		if (start == stop || text[start] == '#')
-			continue;
-		if (stop - start >= SUFFIX_MAX)
-			return 0;
-		for (size_t i = start; i < stop; ++i)
-			if ((unsigned char)text[i] < 0x20 || (unsigned char)text[i] > 0x7e)
-				return 0;
-		memcpy(g_agent + prefix, text + start, stop - start);
-		g_agent[prefix + stop - start] = '\0';
-		return 1;
-	}
-	return 0;
+	return vitals_useragent_line(text, length, g_agent + sizeof(AGENT_PREFIX) - 1, SUFFIX_MAX) >= 0;
 }
 
 const char *vh_default_user_agent(void)

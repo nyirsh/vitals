@@ -1,6 +1,7 @@
 #include "vh.h"
 
 #include "vitals/log.h"
+#include "vitals/useragent_line.h"
 
 #include <string.h>
 
@@ -18,31 +19,10 @@
 static char g_suffix[VH_SUFFIX_MAX];
 static int g_loaded;
 
-/* The first line that holds something, trimmed, into g_suffix; 0 when there is none */
+/* The file's line (shared/src/useragent_line.c), into g_suffix; 0 when there is none */
 static int pick_line(const char *text, size_t length)
 {
-    for (size_t at = 0; at < length;) {
-        size_t end = at;
-        while (end < length && text[end] != '\n')
-            ++end;
-        size_t start = at, stop = end;
-        at = end + 1;
-        while (start < stop && (text[start] == ' ' || text[start] == '\t'))
-            ++start;
-        while (stop > start && (text[stop - 1] == ' ' || text[stop - 1] == '\t' || text[stop - 1] == '\r'))
-            --stop;
-        if (start == stop || text[start] == '#')
-            continue;
-        if (stop - start >= sizeof(g_suffix))
-            return 0;
-        for (size_t i = start; i < stop; ++i)
-            if ((unsigned char)text[i] < 0x20 || (unsigned char)text[i] > 0x7e)
-                return 0;
-        memcpy(g_suffix, text + start, stop - start);
-        g_suffix[stop - start] = '\0';
-        return 1;
-    }
-    return 0;
+    return vitals_useragent_line(text, length, g_suffix, sizeof(g_suffix)) >= 0;
 }
 
 /* With the lock held */
