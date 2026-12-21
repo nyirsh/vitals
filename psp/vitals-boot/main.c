@@ -28,18 +28,15 @@ PSP_MODULE_INFO("vitals_boot", PSP_MODULE_KERNEL, 0, 1);
 #define NID_FIND_IMPORT 0xE6B0F656
 #define MIPS_J(target) (0x08000000 | (((u32)(target) >> 2) & 0x03FFFFFF))
 
-/* sony_size: what Sony's module takes of the utility's block, the larger of its decrypted file and
- * its loaded size (6.61's flash0) */
 typedef struct
 {
 	const char *sony;
 	const char *vitals;
-	u32 sony_size;
 } Replacement;
 
 static const Replacement replacements[] = {
-	{"flash0:/kd/libhttp.prx", "ms0:/vitals/libhttp.prx", 0x1C740},
-	{"flash0:/kd/libssl.prx", "ms0:/vitals/libssl.prx", 0x34656},
+	{"flash0:/kd/libhttp.prx", "ms0:/vitals/libhttp.prx"},
+	{"flash0:/kd/libssl.prx", "ms0:/vitals/libssl.prx"},
 };
 
 /* Appends a line straight to the log. Only called on a redirect and at start-up, which are rare */
@@ -238,12 +235,15 @@ static u32 find_word(u32 from, u32 to, u32 value)
  * left of the block, before reading it. Each group's record (24 bytes) is
  *   u16 loaded, u8 count, u8 flags, prerequisites, modules (records whose first word is the path),
  *   u32 block size, ...
- * Grows the block of vitals' module's group by what it takes beyond Sony's. `near` is an address in
- * the utility module (one of its import stubs); its strings and data are within 64 KiB after it */
+ * Grows the block of vitals' module's group only when the module doesn't fit it, to what it takes:
+ * one that fits (as vitals' release builds do) leaves the game all the memory Sony's left it (the
+ * block is the module's alone: a libssl of 0x43F62 bytes loaded into libssl's 0x44000). `near` is an
+ * address in the utility module (one of its import stubs); its strings and data are within 64 KiB
+ * after it */
 static void grow_utility_block(u32 near, const Replacement *replacement)
 {
 	u32 ours = module_size(replacement->vitals);
-	if (ours == 0 || ours <= replacement->sony_size)
+	if (ours == 0)
 		return;
 	u32 from = near & ~3u, to = from + 0x10000;
 	u32 length = strlen(replacement->sony) + 1;
@@ -266,7 +266,11 @@ static void grow_utility_block(u32 near, const Replacement *replacement)
 		return;
 	}
 	u32 before = _lw(group + 12);
-	u32 after = (before + (ours - replacement->sony_size) + 0xFFF) & ~0xFFFu;
+	if (ours <= before) {
+		log_call("  utility block kept: the module fits", before, ours, before);
+		return;
+	}
+	u32 after = (ours + 0xFFF) & ~0xFFFu;
 	_sw(after, group + 12);
 	log_call("  utility block grown", before, ours, after);
 }

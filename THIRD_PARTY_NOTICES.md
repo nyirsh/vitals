@@ -39,6 +39,12 @@ Both apps statically link libcurl (currently 8.17.0), built from the unmodified 
 
 The Sony certificate bundle (`sony-certs.pem`) and the Sony system module shipped in `psv/vitals-app/assets/` (`compat.suprx`) are Sony material, and so is `psv/vitals-app/assets/lssl.suprx`, Sony's libssl, kept in the repository as the reference vitals-ssl was written from and no longer shipped. They are not covered by any of the licenses above. When merging certificates, the app keeps the selected certificates and removes duplicates; it does not import the console's existing trust store.
 
+## PSP
+
+### Sony material
+
+The Sony certificate bundle shipped in `psp/vitals-app/assets/` (`sony-certs.pem`, the PSP's `flash0:/data/cert/CA_LIST.cer` from firmware 6.61, byte for byte) is Sony material, not covered by any of the licenses above.
+
 ## PlayStation 3
 
 ### PS3DK

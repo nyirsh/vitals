@@ -29,6 +29,9 @@ all: image
 	cp vitals-boot/vitals_boot.prx vitals-ssl/obj/debug0/libssl.prx vitals-http/obj/debug0/libhttp.prx build/
 	for level in 1 2; do cp vitals-ssl/obj/debug$$level/libssl.prx vitals-http/obj/debug$$level/libhttp.prx build/debug/$$level/; done
 	cp vitals-app/EBOOT.PBP ../CHANGELOG.md ../CREDITS.md build/vitals/
+	# Sony's CA list from 6.61, as Sony ships it, which libssl reads from ms0:/vitals/system/: flash0's
+	# is closed to it, a user module, as it is to the app
+	cp vitals-app/assets/sony-certs.pem build/vitals/
 
 # The image, when it isn't there yet
 image:

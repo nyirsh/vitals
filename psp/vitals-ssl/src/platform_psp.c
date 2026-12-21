@@ -28,9 +28,6 @@ PSP_MODULE_INFO("sceSsl_Module", 0x0006, 2, 1);
 #define VS_HANDSHAKE_STACK 0x10000
 #define VS_HANDSHAKE_STACK_NEEDED 0x6000
 
-#define VS_CA_BUNDLE VITALS_SYSTEM_DIRECTORY "/mozilla-certs.pem"
-#define VS_CA_CUSTOM VITALS_DIRECTORY "/custom-certs.pem"
-
 static SceUID g_lock = -1;
 static volatile SceUID g_lock_owner = -1;
 static int g_lock_depth;
@@ -150,55 +147,79 @@ unsigned int vs_platform_thread_id(void)
     return (unsigned int)sceKernelGetThreadId();
 }
 
-/* ---- the CA store: Mozilla's bundle the app installs, a line break, then the user's own ---- */
+/* ---- the CA store: Sony's list and Mozilla's bundle the app installs, then the user's own ---- */
 
-static uint32_t g_bundle_size;
+/* The store's parts in order, each followed by a line break, as on the Vita: Sony's CA list, which
+ * the app ships as 6.61's flash0:/data/cert/CA_LIST.cer has it (libssl, a user module, can't open
+ * flash0), Mozilla's roots, the user's. A part that isn't there is left out; the store is there
+ * while any is */
+static const char *const g_store_parts[] = {
+    VITALS_SYSTEM_DIRECTORY "/sony-certs.pem",
+    VITALS_SYSTEM_DIRECTORY "/mozilla-certs.pem",
+    VITALS_DIRECTORY "/custom-certs.pem",
+};
+#define VS_STORE_PARTS (sizeof(g_store_parts) / sizeof(g_store_parts[0]))
+/* Each part's size when an index's build started */
+static uint32_t g_part_size[VS_STORE_PARTS];
 
-static uint32_t file_size(const char *path)
+/* A part's bytes from offset, or with no buffer its size */
+static int read_part(unsigned part, uint32_t offset, void *buffer, uint32_t size)
 {
-    SceIoStat status;
-    memset(&status, 0, sizeof(status));
-    return sceIoGetstat(path, &status) >= 0 && status.st_size > 0 ? (uint32_t)status.st_size : 0;
-}
-
-static int read_file(const char *path, uint32_t offset, void *buffer, uint32_t size)
-{
-    SceUID fd = sceIoOpen(path, PSP_O_RDONLY, 0);
+    int result;
+    SceUID fd = sceIoOpen(g_store_parts[part], PSP_O_RDONLY, 0);
     if (fd < 0)
         return fd;
-    int result = sceIoLseek32(fd, (int)offset, PSP_SEEK_SET) < 0 ? -1 : sceIoRead(fd, buffer, size);
+    if (buffer == NULL)
+        result = sceIoLseek32(fd, 0, PSP_SEEK_END);
+    else if ((result = sceIoLseek32(fd, (int)offset, PSP_SEEK_SET)) >= 0)
+        result = sceIoRead(fd, buffer, size);
     sceIoClose(fd);
     return result;
+}
+
+static uint32_t file_size(unsigned part)
+{
+    int size = read_part(part, 0, NULL, 0);
+    return size > 0 ? (uint32_t)size : 0;
 }
 
 int vs_platform_ca_read(void *context, uint32_t offset, void *buffer, uint32_t size)
 {
     (void)context;
-    /* An index's build starts at 0: the bundle's size as it is then */
+    /* An index's build starts at 0: the parts' sizes as they are then */
     if (offset == 0) {
-        g_bundle_size = file_size(VS_CA_BUNDLE);
-        if (g_bundle_size == 0) {
-            VITALS_LOG("no CA store: %s is missing", VS_CA_BUNDLE);
+        uint32_t total = 0;
+        for (unsigned i = 0; i < VS_STORE_PARTS; i++) {
+            g_part_size[i] = file_size(i);
+            total += g_part_size[i];
+            VITALS_LOG("CA store: %s, %u bytes", g_store_parts[i], (unsigned int)g_part_size[i]);
+        }
+        if (total == 0) {
+            VITALS_LOG("no CA store: none of its files is there");
             return -1;
         }
     }
     unsigned char *out = buffer;
-    uint32_t done = 0;
-    if (offset < g_bundle_size) {
-        uint32_t part = g_bundle_size - offset < size ? g_bundle_size - offset : size;
-        int got = read_file(VS_CA_BUNDLE, offset, out, part);
-        if (got < 0)
-            return got;
-        done = (uint32_t)got;
-        if (done < part)
-            return (int)done;
-    }
-    if (done < size && offset + done == g_bundle_size)
-        out[done++] = '\n';
-    if (done < size && offset + done > g_bundle_size) {
-        int got = read_file(VS_CA_CUSTOM, offset + done - g_bundle_size - 1, out + done, size - done);
-        if (got > 0)
+    uint32_t done = 0, base = 0;
+    for (unsigned i = 0; i < VS_STORE_PARTS && done < size; i++) {
+        uint32_t part_size = g_part_size[i];
+        if (part_size == 0)
+            continue;
+        /* The part, then its line break, at [base, base + part_size + 1) */
+        uint32_t at = offset + done;
+        if (at < base + part_size) {
+            uint32_t want = base + part_size - at < size - done ? base + part_size - at : size - done;
+            int got = read_part(i, at - base, out + done, want);
+            if (got < 0)
+                return done > 0 ? (int)done : got;
             done += (uint32_t)got;
+            if ((uint32_t)got < want)
+                return (int)done;
+            at = offset + done;
+        }
+        if (done < size && at == base + part_size)
+            out[done++] = '\n';
+        base += part_size + 1;
     }
     return (int)done;
 }

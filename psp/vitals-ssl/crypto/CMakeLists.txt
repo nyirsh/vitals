@@ -61,4 +61,9 @@ foreach(target mbedtls mbedx509 tfpsacrypto)
     target_include_directories(${target} PUBLIC "${CMAKE_CURRENT_LIST_DIR}")
     target_compile_options(${target} PRIVATE -Os ${VITALS_PSP_FLAGS})
 endforeach()
-vitals_crypto_optimize(${VITALS_PSP_FLAGS})
+# With OPTIMIZE=SIZE only the big numbers and elliptic curves stay at -O2, where a handshake spends
+# its time: AES, GCM, SHA and RSA at -Os too fit libssl in the block the system sets aside for
+# Sony's (0x44000 bytes), some 7.5 KB smaller, its handshakes as fast on the PSP (with the big
+# numbers and curves at -Os too, 21.7 KB smaller, but its handshakes 20-30% slower)
+vitals_crypto_optimize(${VITALS_PSP_FLAGS}
+    HOT bignum.c bignum_core.c bignum_mod.c bignum_mod_raw.c ecp.c ecp_curves.c ecp_curves_new.c)

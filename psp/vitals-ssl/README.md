@@ -27,8 +27,10 @@ browser) gets this one.
 - **The pool**: `sceSslInit`'s size, plus 256 KiB for TLS when the partition has it (Sony's size was
   for Sony's SSL), from the user partition; `sceSslGetUsedMemoryMax` and `Current` report it.
 - **Certificates**: with a verify callback (Sony's libhttp always sets one), the callback decides, as
-  on Sony's; without one, Mbed TLS checks the server against the CA store:
-  `ms0:/vitals/system/mozilla-certs.pem`, then `ms0:/vitals/custom-certs.pem`, indexed on the first
+  on Sony's; without one, Mbed TLS checks the server against the CA store, as on the Vita:
+  `ms0:/vitals/system/sony-certs.pem` (Sony's list from 6.61's `flash0:/data/cert/CA_LIST.cer`,
+  which the app ships: libssl can't open flash0), then `ms0:/vitals/system/mozilla-certs.pem`, then
+  `ms0:/vitals/custom-certs.pem`; a file that isn't there is left out. It's indexed on the first
   connection that needs it.
 - **The host name**: from `BIO_ctrl(bio, 100, 0, host)`, as SNI and for Mbed TLS's check. Sony's
   PSP libhttp never calls it: its verify callback's argument, its connection, has the host it checks

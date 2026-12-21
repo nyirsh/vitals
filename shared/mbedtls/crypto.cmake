@@ -44,8 +44,12 @@ endfunction()
 
 # TF-PSA-Crypto's algorithms, in targets of their own (builtin and its helpers) that the console's
 # flags for mbedtls, mbedx509 and tfpsacrypto don't reach: OPTIMIZE's flags, after those given
-# (the console's own, such as no unwind tables). Call after FetchContent_MakeAvailable
+# (the console's own, such as no unwind tables). Call after FetchContent_MakeAvailable.
+# HOT <files>: with SIZE, the files kept at -O2 in place of the list below, for a console whose
+# libssl has less memory than the others give it
 function(vitals_crypto_optimize)
+    cmake_parse_arguments(PARSE_ARGV 0 arg "" "" "HOT")
+    set(flags ${arg_UNPARSED_ARGUMENTS})
     if(VITALS_OPTIMIZE_UPPER STREQUAL "SIZE")
         set(level -Os)
     else()
@@ -53,7 +57,7 @@ function(vitals_crypto_optimize)
     endif()
     foreach(target builtin everest extras p256-m platform pqcp utilities)
         if(TARGET ${target})
-            target_compile_options(${target} PRIVATE ${level} ${ARGN})
+            target_compile_options(${target} PRIVATE ${level} ${flags})
         endif()
     endforeach()
     if(VITALS_OPTIMIZE_UPPER STREQUAL "SIZE")
@@ -62,6 +66,9 @@ function(vitals_crypto_optimize)
         # target's, so its -O2 wins)
         set(hot bignum.c bignum_core.c bignum_mod.c bignum_mod_raw.c ecp.c ecp_curves.c
             ecp_curves_new.c rsa.c aes.c gcm.c sha1.c sha256.c sha512.c)
+        if(DEFINED arg_HOT)
+            set(hot ${arg_HOT})
+        endif()
         list(TRANSFORM hot PREPEND "${vitals_mbedtls_SOURCE_DIR}/tf-psa-crypto/drivers/builtin/src/")
         set_source_files_properties(${hot} TARGET_DIRECTORY builtin PROPERTIES COMPILE_OPTIONS -O2)
     endif()
