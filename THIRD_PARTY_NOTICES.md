@@ -1,12 +1,12 @@
 # Third-party notices
 
-These notices cover the third-party software and data in vitals, for the PS Vita and the PlayStation 3. Both apps' packages include this file and the [licenses](licenses/) folder. The exact versions and SHA-256 hashes of what's downloaded at build time are pinned in [shared/mbedtls/mbedtls.cmake](shared/mbedtls/mbedtls.cmake) for Mbed TLS and in [shared/curl/curl.cmake](shared/curl/curl.cmake) for curl.
+These notices cover the third-party software and data in vitals, for the PS Vita, the PlayStation 3 and the PSP. Every app's package includes this file and the [licenses](licenses/) folder. The exact versions and SHA-256 hashes of what's downloaded at build time are pinned in [shared/mbedtls/mbedtls.cmake](shared/mbedtls/mbedtls.cmake) for Mbed TLS and in [shared/curl/curl.cmake](shared/curl/curl.cmake) for curl.
 
-## Both consoles
+## Every console
 
 ### Mbed TLS
 
-vitals' libssl (`libssl.suprx` on the Vita, from `psv/vitals-ssl`; `libssl.sprx` on the PS3, from `ps3/vitals-ssl`), and the PS3's app (`ps3/vitals-app`, as libcurl's TLS), statically link `libmbedtls.a`, `libmbedx509.a` and `libtfpsacrypto.a`, built from the official Mbed TLS 4.2 source release (currently 4.2.0, which bundles TF-PSA-Crypto), downloaded from the `Mbed-TLS/mbedtls` GitHub releases. vitals modifies it with four patches, in [shared/mbedtls](shared/mbedtls/), which both consoles' builds apply:
+vitals' libssl (`libssl.suprx` on the Vita, from `psv/vitals-ssl`; `libssl.sprx` on the PS3, from `ps3/vitals-ssl`; `libssl.prx` on the PSP, from `psp/vitals-ssl`), and the apps (as libcurl's TLS), statically link `libmbedtls.a`, `libmbedx509.a` and `libtfpsacrypto.a`, built from the official Mbed TLS 4.2 source release (currently 4.2.0, which bundles TF-PSA-Crypto), downloaded from the `Mbed-TLS/mbedtls` GitHub releases. vitals modifies it with four patches, in [shared/mbedtls](shared/mbedtls/), which every console's build applies:
 
 - [rsa-client.patch](shared/mbedtls/rsa-client.patch) puts back the client side of TLS 1.2's RSA key exchange and its four AES-CBC suites, which Mbed TLS removed in 4.0 and some of Sony's servers still use. It comes from devnoname120's [tls_fixer](https://github.com/devnoname120/vita_tls_fixer) (v0.2.2, `tls13/crypto/patches/rsa-client-4.2.patch`), trimmed
 - [offer-unknown-ciphersuites.patch](shared/mbedtls/offer-unknown-ciphersuites.patch) lets a ClientHello list cipher suites Mbed TLS doesn't implement
@@ -29,7 +29,7 @@ Mbed TLS is an independent work; no endorsement by its authors is implied.
 
 ### curl
 
-Both apps statically link libcurl (currently 8.17.0), built from the unmodified official release archive from `curl.se` under the curl license (`licenses/curl-LICENSE.txt`). Source: <https://github.com/curl/curl/releases>. The build, the same for both (`shared/curl`), disables unused protocols, compression and default CA discovery, and uses Mbed TLS (above).
+Every app statically links libcurl (currently 8.17.0), built from the unmodified official release archive from `curl.se` under the curl license (`licenses/curl-LICENSE.txt`). Source: <https://github.com/curl/curl/releases>. The build, the same for all of them (`shared/curl`), disables unused protocols, compression and default CA discovery, and uses Mbed TLS (above).
 
 ### zlib
 
@@ -40,6 +40,14 @@ Both apps statically link libcurl (currently 8.17.0), built from the unmodified 
 The Sony certificate bundle (`sony-certs.pem`) and the Sony system module shipped in `psv/vitals-app/assets/` (`compat.suprx`) are Sony material, and so is `psv/vitals-app/assets/lssl.suprx`, Sony's libssl, kept in the repository as the reference vitals-ssl was written from and no longer shipped. They are not covered by any of the licenses above. When merging certificates, the app keeps the selected certificates and removes duplicates; it does not import the console's existing trust store.
 
 ## PSP
+
+### pspdev
+
+The modules and the app are built with [pspdev](https://github.com/pspdev/pspdev), in its `pspdev/pspdev` Docker image. Everything they link statically from it is under these licenses:
+
+- PSPSDK's start-up code and system library stubs, under PSPSDK's BSD license (`licenses/PSPSDK-LICENSE.txt`).
+- The app's text is drawn with FreeType (2.11.0 in the validated build), under the FreeType License (`licenses/FreeType-FTL.txt`). Portions of this software are copyright © 2021 The FreeType Project (www.freetype.org). All rights reserved.
+- FreeType's libpng (1.6.53), under the libpng license (`licenses/libpng-LICENSE.txt`), bzip2 (1.1.0), under its BSD-style license (`licenses/bzip2-LICENSE.txt`), and zlib (1.3.1), under the zlib license (`licenses/zlib-LICENSE.txt`).
 
 ### Sony material
 

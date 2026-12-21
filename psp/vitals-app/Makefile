@@ -59,6 +59,9 @@ obj/app_files.h: $(addprefix $(STAGING)/,$(APP_INSTALL_FILES)) ../tools/app_file
 
 obj/install_psp.o: obj/app_files.h
 
+# The version is built into the objects and the EBOOT's title: a new one rebuilds them
+$(OBJS) PARAM.SFO: ../../VERSION
+
 obj/%.o: %.S
 	@mkdir -p obj
 	$(CC) $(CFLAGS) -c -o $@ $<

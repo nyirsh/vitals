@@ -1,12 +1,12 @@
-# Every push: both consoles' builds, each in its SDK's Docker image, then the host tests. DOCKER= makes
+# Every push: every console's build, each in its SDK's Docker image, then the host tests. DOCKER= makes
 # the Makefiles run their build commands right here, as CI is already in the image. On a push to main,
 # once all of that passed, the release VERSION names is published when it isn't yet
 # (shared/tools/release.py): on GitLab, and on the GitHub mirror. GitLab is the project's home; the
 # GitHub repository only mirrors it (GitLab's push mirror), with no CI of its own
 #
 # Every job runs on this project's self-hosted runner, tagged vitals: a Docker executor that only
-# pulls the jobs' images (VitaSDK's, vitals-ps3-sdk), with no access to its host's Docker. Up to
-# three jobs run at once (both builds and the Vita's tests), so it has limit = 3. With the
+# pulls the jobs' images (VitaSDK's, vitals-ps3-sdk, pspdev's), with no access to its host's Docker. Up to
+# three jobs run at once, so it has limit = 3. With the
 # project's instance runners off, nothing runs on GitLab's hosted runners
 stages:
   - build
@@ -47,6 +47,19 @@ build-ps3:
       - rpcs3/build/
     expire_in: 1 week
 
+# The PSP's modules and app, in pspdev's image with what vitals' own (psp/docker) adds to it
+build-psp:
+  stage: build
+  image: pspdev/pspdev:latest
+  script:
+    # Three tries, as a runner's DNS can drop out for a minute
+    - for try in 1 2 3; do apk add --no-cache patch python3 && break; [ $try = 3 ] && exit 1; sleep 20; done
+    - make -C psp DOCKER=
+  artifacts:
+    paths:
+      - psp/build/vitals/
+    expire_in: 1 week
+
 # The host tests, each console's on its own; vitals-http's (both consoles') link this machine's zlib,
 # and the image only has the Vita's
 test-psv:
@@ -69,19 +82,28 @@ test-ps3:
     - for try in 1 2 3; do apt-get -o Acquire::Retries=3 update && apt-get install -y zlib1g-dev && break; [ $try = 3 ] && exit 1; sleep 20; done
     - make -C ps3 test
 
+test-psp:
+  stage: test
+  image: vitasdk/vitasdk:latest
+  needs: []
+  script:
+    - make -C psp test
+
 .release:
   stage: release
   image: vitasdk/vitasdk:latest
   needs:
     - build-psv
     - build-ps3
+    - build-psp
     - test-psv
     - test-ps3
+    - test-psp
   # A publish already running finishes
   interruptible: false
   variables:
     RELEASE_FILES: >-
-      dist/psv-vitals-app.vpk dist/ps3-vitals-app.pkg
+      dist/psv-vitals-app.vpk dist/ps3-vitals-app.pkg dist/psp-vitals-app.zip
       rpcs3/build/rpcs3-linux-install.sh rpcs3/build/rpcs3-macos-install.sh rpcs3/build/rpcs3-windows-install.bat
       vita3k/build/vita3k-linux-install.sh vita3k/build/vita3k-macos-install.sh vita3k/build/vita3k-windows-install.bat
   before_script:
@@ -89,6 +111,8 @@ test-ps3:
     - mkdir -p dist
     - cp psv/build/vitals-app/vitals-app.vpk dist/psv-vitals-app.vpk
     - cp ps3/build/vitals-app/vitals-app.pkg dist/ps3-vitals-app.pkg
+    # The PSP's app is its folder, vitals/, zipped to unpack into ms0:/PSP/GAME/
+    - (cd psp/build && python3 -m zipfile -c ../../dist/psp-vitals-app.zip vitals)
 
 release:
   extends: .release

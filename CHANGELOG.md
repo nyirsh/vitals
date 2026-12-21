@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.6
+
+- (PSP) Brought vitals to the PSP (firmware 6.61 with ARK-5)
+
 ## 2.5
 
 - (Vita) The upload part of the Wi-Fi connection test in Settings works again

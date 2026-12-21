@@ -12,6 +12,7 @@
 # consoles (../shared/mbedtls/crypto.mk); the PSP's LITE also leaves out P-521
 # (vitals-ssl/crypto/psa_lite_config.h)
 IMAGE ?= vitals-pspdev
+# DOCKER= runs the build commands right here, as CI does, already in pspdev's image
 DOCKER = docker run --rm --platform linux/amd64 -v $(abspath ..):/vitals -w /vitals/psp $(IMAGE)
 MODULES = vitals-boot vitals-dns vitals-ssl vitals-http vitals-app
 include ../shared/mbedtls/crypto.mk
@@ -32,11 +33,16 @@ all: image
 	mkdir -p build/vitals build/debug/1 build/debug/2
 	cp vitals-boot/vitals_boot.prx vitals-dns/vitals_dns.prx vitals-ssl/obj/debug0/libssl.prx vitals-http/obj/debug0/libhttp.prx build/
 	for level in 1 2; do cp vitals-ssl/obj/debug$$level/libssl.prx vitals-http/obj/debug$$level/libhttp.prx build/debug/$$level/; done
-	cp vitals-app/EBOOT.PBP ../CHANGELOG.md ../CREDITS.md build/vitals/
+	cp vitals-app/EBOOT.PBP ../CHANGELOG.md ../CREDITS.md ../THIRD_PARTY_NOTICES.md build/vitals/
+	@# The third-party notices and the licenses they refer to, as the other apps carry them
+	mkdir -p build/vitals/licenses
+	cp ../licenses/*.txt build/vitals/licenses/
 
-# The image, when it isn't there yet
+# The image, when it isn't there yet; none with DOCKER= (CI's)
 image:
+ifneq ($(DOCKER),)
 	@docker image inspect $(IMAGE) >/dev/null 2>&1 || docker build --platform linux/amd64 -t $(IMAGE) docker
+endif
 
 clean: image
 	$(DOCKER) sh -c 'for m in $(MODULES); do make -C $$m clean; done'
