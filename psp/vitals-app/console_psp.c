@@ -102,10 +102,19 @@ static const ConsoleSwitchState dns_states[] = {
     {"On", "vitals DNS rules enabled", CONSOLE_TONE_USUAL, 0},
     {"Off", "vitals DNS rules disabled", CONSOLE_TONE_RED, 1},
 };
+/* How TLS sessions are resumed (shared/include/vitals/session_cache.h): Safe, TLS 1.3's with a
+ * fresh key exchange, as browsers; Fast also without one, and TLS 1.2's (resumption.fast); Off, none
+ * (resumption.off). libssl reads them as a game starts its TLS */
+static const ConsoleSwitchState resumption_states[] = {
+    {"Safe", "TLS 1.3 sessions resumed with a fresh key exchange", CONSOLE_TONE_USUAL, 0},
+    {"Fast", "Also TLS 1.2 sessions, and TLS 1.3 without a key exchange", CONSOLE_TONE_ORANGE, 2},
+    {"Off", "No session resumed: every handshake a full one", CONSOLE_TONE_RED, 1},
+};
 static const ConsoleSwitch switches[] = {
     {"TLS", {VITALS_TLS_OFF, NULL, NULL}, tls_states, 2},
     {"HTTP", {VITALS_HTTP_OFF, VITALS_REDIRECTS_OFF, NULL}, http_states, 3},
     {"DNS rules", {VITALS_DNS_OFF, NULL, NULL}, dns_states, 2},
+    {"Resumption", {VITALS_RESUMPTION_OFF, VITALS_RESUMPTION_FAST, NULL}, resumption_states, 3},
 };
 
 unsigned console_switch_count(void)

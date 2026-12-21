@@ -5,8 +5,10 @@
 
 #include "vitals/log.h"
 #include "vitals/path.h"
+#include "vitals/switches.h" /* VITALS_TLS_OPTION_*: its paths are the Vita's */
 #include "vitals_psp.h"
 
+#include <pspiofilemgr.h>
 #include <pspkernel.h>
 #include <pspnet_inet.h>
 #include <pspthreadman.h>
@@ -231,9 +233,16 @@ int vs_platform_ca_saved_read(void *context, uint32_t offset, void *buffer, uint
     return -1;
 }
 
+/* The Options' Resumption switch: flags/resumption.off, else flags/resumption.fast, read at
+ * sceSslInit, so from the game's next start of its TLS. A user module, libssl looks for them itself,
+ * where the Vita's asks its kernel plugin */
 int vs_platform_tls_options(void)
 {
-    return 0;
+    SceIoStat status;
+    if (sceIoGetstat(VITALS_DIRECTORY "/flags/resumption.off", &status) >= 0)
+        return VITALS_TLS_OPTION_NO_RESUMPTION;
+    return sceIoGetstat(VITALS_DIRECTORY "/flags/resumption.fast", &status) >= 0 ? VITALS_TLS_OPTION_FAST_RESUMPTION
+                                                                                 : 0;
 }
 
 /* Sony's PSP libhttp gives its connection as the argument (6.61's: its callback reads the check's

@@ -9,11 +9,15 @@
 #define VITALS_LOGS_DIRECTORY VITALS_DIRECTORY "/logs"
 #define VITALS_FLAGS_DIRECTORY VITALS_DIRECTORY "/flags"
 /* The Options' switches: each .off leaves Sony's part, or turns vitals' off, from the next start
- * (vitals-boot reads tls.off and http.off as it starts, libhttp redirects.off, the DNS rules dns.off) */
+ * (vitals-boot reads tls.off and http.off as it starts, libhttp redirects.off, the DNS rules dns.off,
+ * libssl the resumption ones) */
 #define VITALS_TLS_OFF VITALS_FLAGS_DIRECTORY "/tls.off"
 #define VITALS_HTTP_OFF VITALS_FLAGS_DIRECTORY "/http.off"
 #define VITALS_REDIRECTS_OFF VITALS_FLAGS_DIRECTORY "/redirects.off"
 #define VITALS_DNS_OFF VITALS_FLAGS_DIRECTORY "/dns.off"
+/* libssl's session resumption: Fast or Off, Safe with neither (vitals-ssl reads them at sceSslInit) */
+#define VITALS_RESUMPTION_FAST VITALS_FLAGS_DIRECTORY "/resumption.fast"
+#define VITALS_RESUMPTION_OFF VITALS_FLAGS_DIRECTORY "/resumption.off"
 #define VITALS_APP_LOG VITALS_LOGS_DIRECTORY "/vitals-app.log"
 /* The Mozilla CA bundle the app's own downloads would trust, next to its EBOOT.PBP. Not shipped yet:
  * without it the new-release check doesn't start the network */
