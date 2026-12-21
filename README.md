@@ -12,6 +12,7 @@ the same functions, so they work unchanged.
 |---|---|---|---|
 | PS Vita | [psv/](psv/) | firmware 3.60 or 3.65, taiHEN | the browser, apps and games |
 | PlayStation 3 | [ps3/](ps3/) | firmware 4.92 or 4.93 CEX, Cobra CFW (Evilnat's) | games and apps (the XMB, with PSN and the browser, keeps Sony's) |
+| PSP | [psp/](psp/) | firmware 6.61, ARK-5 | games (the XMB, with the browser and the Store, keeps Sony's) |
 
 Each folder's README covers installing, using and building that console's vitals.
 
@@ -53,13 +54,15 @@ need vitals' kernel plugin, which Vita3K doesn't run.
   VitaSDK's Docker image (`make` in `psv/`).
 - `ps3/`: the PS3's libssl, libhttp, boot plugin, DNS kernel plugin and app, built in the
   [vitals-ps3-sdk](https://gitlab.com/nyirsh/vitals-ps3-sdk) Docker image (`make` in `ps3/`).
+- `psp/`: the PSP's boot plugin, DNS module, libssl, libhttp and app, built in vitals' pspdev Docker
+  image (`make` in `psp/`).
 - `rpcs3/`: the RPCS3 installers for Windows, macOS and Linux, one file each with the PS3 app's
   modules inside it (`make` in `rpcs3/`, which builds the PS3 app first).
 - `vita3k/`: the Vita's libssl and libhttp built for Vita3K, which runs no kernel plugin (their
   plugin calls made in the modules, `src/user_calls.c`), and the Vita3K installers that carry them
   (`make` in `vita3k/`, in VitaSDK's Docker image as `psv/`).
 
-`make` at the top builds both consoles, then the RPCS3 and Vita3K installers. Name one to work on just that console (`make ps3`, `make psv`, `make rpcs3`, `make vita3k`), and add a command to run it: `make clean` for all of them, `make ps3 clean` or `make psv test` for one. `make art` redraws both apps' art.
+`make` at the top builds both consoles, then the RPCS3 and Vita3K installers. Name one to work on just that console (`make ps3`, `make psv`, `make rpcs3`, `make vita3k`), and add a command to run it: `make clean` for all of them, `make ps3 clean` or `make psv test` for one. `make art` redraws every app's art, the PSP's included.
 
 Both consoles share one version and one changelog, at the root: [VERSION](VERSION), which
 [version.cmake](version.cmake) turns into each build's version numbers, and

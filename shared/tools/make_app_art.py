@@ -3,10 +3,11 @@
 shared/assets/fonts: the PS3's PIC1.PNG (1920x1080, the XMB's background), PIC0.PNG (1000x560) and PIC2.PNG (310x250),
 fully transparent, ICON0.PNG and ICON0-wide.PNG (320x176), and the
 Vita's icon0.png (128x128), pic0.png (960x544, shown while it loads), and livearea/contents/bg.png
-(840x500) and startup.png (280x158, the gate). The PS3's ICON0.PNG is the Vita's icon, whole, on a
+(840x500) and startup.png (280x158, the gate), and the PSP's ICON0.PNG (144x80) and PIC1.PNG (480x272,
+the XMB's background), the PS3's drawn at its sizes. The PS3's ICON0.PNG is the Vita's icon, whole, on a
 transparent 320x176. The Vita's are 8-bit palette PNGs, which is what its LiveArea takes.
 
-    shared/tools/make_app_art.py [--pkg FOLDER] [--sce-sys FOLDER]
+    shared/tools/make_app_art.py [--pkg FOLDER] [--sce-sys FOLDER] [--psp FOLDER]
 
 make art at the top of the repository runs it; review and commit the images."""
 import argparse
@@ -838,10 +839,30 @@ def vita_gate(folder, title, subtitle):
     save_palette(canvas, folder / "livearea" / "contents" / "startup.png")
 
 
+def psp_icon(folder, title, subtitle):
+    """The XMB's icon, the PS3's wide one at the PSP's 144x80"""
+    canvas = Canvas(144, 80, ICON_TOP, ICON_BOTTOM)
+    canvas.text(title, "vitals", 42, 72, 45, WHITE, centred=True)
+    canvas.text(subtitle, "TLS Toolkit", 15, 72, 66, SUBTITLE, centred=True)
+    save_rgba(canvas, folder / "ICON0.PNG")
+
+
+def psp_background(folder, title, subtitle):
+    """The XMB's background, the PS3's at the PSP's 480x272"""
+    canvas = Canvas(480, 272, TOP, BOTTOM)
+    sx, sy = 480 / 840, 272 / 500
+    canvas.grid(40 * sx, 30 * sy, 40 * sy, 0, 1)
+    canvas.heartbeat(sx, sy, 0, 2)
+    width = canvas.text(title, "vitals", 53, 46 * sx, 458 * sy, WHITE)
+    canvas.text(subtitle, "TLS Toolkit", 16, 46 * sx + width + 7, 458 * sy, SUBTITLE)
+    save_rgba(canvas, folder / "PIC1.PNG")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--pkg", type=Path, default=REPOSITORY / "ps3" / "vitals-app" / "pkg")
     parser.add_argument("--sce-sys", type=Path, default=REPOSITORY / "psv" / "vitals-app" / "sce_sys")
+    parser.add_argument("--psp", type=Path, default=REPOSITORY / "psp" / "vitals-app" / "assets")
     args = parser.parse_args()
     title, subtitle = Font(TITLE_FONT), Font(SUBTITLE_FONT)
     ps3_background(args.pkg, title, subtitle)
@@ -851,6 +872,8 @@ def main():
     ps3_empty_overlays(args.pkg)
     vita_loading(args.sce_sys, title, subtitle)
     vita_gate(args.sce_sys, title, subtitle)
+    psp_icon(args.psp, title, subtitle)
+    psp_background(args.psp, title, subtitle)
 
 
 if __name__ == "__main__":

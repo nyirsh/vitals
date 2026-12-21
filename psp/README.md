@@ -1,0 +1,135 @@
+# vitals for PSP
+
+vitals' modern TLS for the PSP: Sony's libssl and libhttp rewritten, the TLS on Mbed TLS 4.2, so
+games get TLS 1.2 and 1.3 instead of the console's TLS 1.0, with an up-to-date certificate store,
+host redirects and DNS rules. Games keep calling the same functions, so they work unchanged.
+
+It runs on firmware 6.61 with ARK-5, and is tested on a PSP-1000. It covers games; the XMB (the
+browser, the Store and the RSS reader) keeps Sony's libraries for now.
+
+## Installation
+
+1. Copy the app's folder, `vitals`, to `ms0:/PSP/GAME/`.
+2. Start **vitals** from the XMB's Game menu and choose **Install**.
+3. Restart the PSP. vitals is used from the next game you start.
+
+Install puts everything in `ms0:/vitals/` and adds one line to ARK's plugin list,
+`ms0:/SEPLUGINS/PLUGINS.TXT`:
+
+```
+game, ms0:/vitals/vitals_boot.prx, on
+```
+
+Before it changes the list, it saves it as it was in `ms0:/SEPLUGINS/PLUGINS.TXT.vitals.bak`. The
+other lines are left as they are.
+
+**Uninstall** takes the line out again and deletes vitals' modules, certificates and logs. It
+leaves your `redirects.txt`, `dns.txt`, `custom-certs.pem`, the Options' switches and the
+connection test's reports, and keeps the list's backup.
+
+## How it works
+
+ARK loads `vitals_boot.prx` as each game starts. Whenever the firmware asks for
+`flash0:/kd/libssl.prx` or `libhttp.prx`, the plugin opens vitals' copy in `ms0:/vitals/` instead,
+so nothing in flash is changed. If vitals' file isn't there, Sony's loads as before.
+
+The system loads these libraries into a block of memory sized for Sony's. vitals' release builds
+fit Sony's blocks, so games keep all the memory they had. The debug builds are larger, and the
+plugin grows the block for them.
+
+`vitals_dns.prx` applies the DNS rules to every lookup a game makes.
+
+## Options
+
+| Switch | States | What it does |
+|---|---|---|
+| TLS | On, Off | Off loads Sony's libssl. vitals' libhttp then does its TLS through Sony's, checking certificates against Sony's list, as Sony's libhttp does. |
+| HTTP | On, Redirects off, Off | Redirects off keeps vitals' libhttp without the host redirects. Off loads Sony's libhttp, on vitals' TLS. |
+| DNS rules | On, Off | Off leaves lookups as the network answers them. |
+| Resumption | Safe, Fast, Off | How a game picks up an earlier TLS session with a server, as on the other consoles. |
+| Debug output | Off, Basic, Full | How much vitals logs. Changing it puts that level's builds in place. |
+
+Each switch is a file in `ms0:/vitals/flags/`, read as a game starts: a change applies from the next
+game. The app's own test reads them as it starts, so restart the app after a change.
+
+Sony's TLS is TLS 1.0, which most servers no longer accept, and Sony's libhttp trusts only the
+certificates in the PSP's flash, which predate nearly all of today's. So TLS Off or HTTP Off reach
+few servers: they're for comparisons, or for a game whose server still accepts them.
+
+## Certificates
+
+vitals' store is two files in `ms0:/vitals/system/`: `sony-certs.pem`, the certificates in the
+PSP's flash, and `mozilla-certs.pem`, Mozilla's, without the ones Sony's list already has.
+
+**Update certificates** in the app downloads the latest bundle from curl's site, checks it, and
+replaces `mozilla-certs.pem`. Nothing changes if any step fails. The app downloads with its own curl
+and Mbed TLS, trusting only the bundle it carries, so it works whatever the PSP's libraries are. The
+menu shows when the certificates were last updated, in red once that's more than three months ago.
+
+For your own servers, put their certificates in `ms0:/vitals/custom-certs.pem`, as on the Vita
+([Custom certificates](../psv/README.md#custom-certificates)).
+
+## Host redirects and DNS rules
+
+`ms0:/vitals/redirects.txt` sends a game's requests for one host to another, and
+`ms0:/vitals/dns.txt` answers lookups for a host with another host or an address. Both work as on
+the Vita ([Host redirects](../psv/README.md#host-redirects), [DNS rules](../psv/README.md#dns-rules)).
+Install adds an example of each, which it never overwrites.
+
+## The app
+
+- **Install**, **Reinstall** or **Uninstall**: Reinstall puts the app's modules and certificates in
+  place again, keeping your lists and switches.
+- **Update certificates**.
+- **Options**.
+- **Test connections**: what a game sees through the system's libhttp, saved as a report in
+  `ms0:/vitals/reports/`.
+- **Changelog** and **Credits**.
+
+The test and Update certificates need the WLAN switch on: while it's off, the menu says so.
+
+## Logs
+
+With Debug output at Basic or Full, vitals writes:
+
+- `ms0:/vitals/boot.txt`: what the boot plugin replaced, as each game starts.
+- `ms0:/vitals/logs/vitals-ssl.log` and `vitals-http.log`: libssl and libhttp.
+- `ms0:/vitals/logs/vitals-app.log`: the app.
+
+Off writes none of them.
+
+## Layout
+
+| Folder | What's in it |
+|---|---|
+| `vitals-boot/` | The kernel plugin ARK loads: it swaps in vitals' libssl and libhttp, and applies the DNS rules. |
+| `vitals-dns/` | The DNS rules' engine, loaded by the boot plugin. |
+| `vitals-ssl/` | libssl: the Vita's vitals-ssl under Sony's PSP functions, and the Mbed TLS build (`crypto/`), which the app's curl uses too. |
+| `vitals-http/` | libhttp, with the host redirects, and its TLS on vitals' libssl or Sony's. |
+| `vitals-app/` | The app: the shared app (`../shared/app`) over the PSP's glue, the installer and the connection test. |
+| `common/` | What the modules share: their memory pool and logging. |
+| `tools/` | The build's scripts: staging what the app installs. |
+| `docs/` | Notes on Sony's libraries. |
+| `docker/` | The build image: pspdev's, with what the build adds. |
+
+## Building
+
+Everything builds in vitals' pspdev Docker image (amd64), which `make` builds the first time:
+
+```
+make        # the modules and the app, into build/
+make test   # the host tests
+make clean
+```
+
+`build/vitals/` is the app's folder, ready for `ms0:/PSP/GAME/`, with what it installs in
+`install/`. libssl and libhttp are built at every debug level: `build/` has the release builds,
+`build/debug/1/` and `build/debug/2/` the others.
+
+`CRYPTO=LITE|FULL`, `CIPHERS=LITE|FULL` and `OPTIMIZE=SIZE|SPEED` choose how Mbed TLS is built, as
+on the other consoles. The defaults (LITE, SIZE) keep libssl inside Sony's block.
+
+## License
+
+As the rest of vitals: [LICENSE](../LICENSE), with what's under other licenses in
+[THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).

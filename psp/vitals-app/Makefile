@@ -5,8 +5,8 @@ VITALS_VERSION := $(shell cat ../../VERSION)
 
 TARGET = vitals
 PSP_EBOOT_TITLE = vitals $(VITALS_VERSION)
-# The XMB's icon and background: the PS3's art (../../ps3/vitals-app/pkg ICON0-wide.PNG and PIC1.PNG)
-# scaled to the PSP's 144x80 and 480x272
+# The XMB's icon and background, drawn with the other apps' art by ../../shared/tools/make_app_art.py
+# (make art at the top)
 PSP_EBOOT_ICON = assets/ICON0.PNG
 PSP_EBOOT_PIC1 = assets/PIC1.PNG
 BUILD_PRX = 1
