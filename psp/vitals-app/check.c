@@ -99,8 +99,8 @@ static void backend_parts(CheckParts *parts)
 	/* vitals' libhttp applies the redirect list, and vitals-boot the DNS rules, unless the Options
 	 * turned them off */
 	SceIoStat status;
-	parts->redirects_off = sceIoGetstat(VITALS_FLAGS_DIRECTORY "/redirects.off", &status) >= 0;
-	parts->dns_off = sceIoGetstat(VITALS_FLAGS_DIRECTORY "/dns.off", &status) >= 0;
+	parts->redirects_off = sceIoGetstat(VITALS_REDIRECTS_OFF, &status) >= 0;
+	parts->dns_off = sceIoGetstat(VITALS_DNS_OFF, &status) >= 0;
 	parts->vitals = parts->http == 1 && parts->tls == 1;
 	parts->http_outdated = parts->http != 1;
 	VITALS_LOG("libhttp: %s %s, libssl: %s", vitals_http == 1 ? "vitals'" : vitals_http == 0 ? "Sony's" : "unknown",

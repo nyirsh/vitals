@@ -11,7 +11,9 @@
  * The utility module loads them into a block sized for Sony's, which vitals' libssl doesn't fit:
  * at start the plugin grows the utility's size for each module whose file is there.
  *
- * ms0:/vitals/flags/libraries.txt saying "sony" turns it all off until the next restart.
+ * ms0:/vitals/flags/tls.off and http.off (the app's Options) leave Sony's libssl or libhttp, read at
+ * start, so from the next restart. tls.off leaves Sony's libhttp too: vitals' libhttp does its TLS
+ * through vitals' libssl's own functions, which Sony's doesn't have.
  *
  * It also applies the DNS rules, ms0:/vitals/dns.txt, to every lookup (dns.c) */
 
@@ -36,12 +38,16 @@ typedef struct
 {
 	const char *sony;
 	const char *vitals;
+	const char *off; /* the flag that leaves Sony's */
 } Replacement;
 
 static const Replacement replacements[] = {
-	{"flash0:/kd/libhttp.prx", "ms0:/vitals/libhttp.prx"},
-	{"flash0:/kd/libssl.prx", "ms0:/vitals/libssl.prx"},
+	{"flash0:/kd/libhttp.prx", "ms0:/vitals/libhttp.prx", "ms0:/vitals/flags/http.off"},
+	{"flash0:/kd/libssl.prx", "ms0:/vitals/libssl.prx", "ms0:/vitals/flags/tls.off"},
 };
+#define REPLACEMENT_COUNT (sizeof(replacements) / sizeof(replacements[0]))
+/* Each replacement's off flag, as read at start */
+static int sony_library[REPLACEMENT_COUNT];
 
 /* Appends a line straight to the log. Only called on a redirect and at start-up, which are rare */
 static void log_text(const char *first, const char *second)
@@ -172,29 +178,18 @@ static SceUID utility_load_to_block(const char *path, SceUID block, SceUID *new_
 	return id;
 }
 
-/* ms0:/vitals/flags/libraries.txt saying "sony": Sony's libraries load, for a run to compare with
- * (the PSP's FTP servers don't delete or rename files, so the file says which rather than being
- * there or not). Read at start: it takes a restart */
-#define LIBRARIES_PATH "ms0:/vitals/flags/libraries.txt"
-static int sony_libraries;
-
-static int read_sony_libraries(void)
+static int flag_exists(const char *path)
 {
-	char text[8] = {0};
-	SceUID fd = sceIoOpen(LIBRARIES_PATH, PSP_O_RDONLY, 0);
-	if (fd < 0)
-		return 0;
-	sceIoRead(fd, text, sizeof(text) - 1);
-	sceIoClose(fd);
-	return same_path(text, "sony") || (strncmp(text, "sony", 4) == 0 && (text[4] == '\r' || text[4] == '\n'));
+	SceIoStat status;
+	return sceIoGetstat(path, &status) >= 0;
 }
 
 /* The module manager's sceIoOpen. Runs in the loader's (kernel) context */
 static SceUID module_open(const char *path, int flags, SceMode mode)
 {
-	if (path != NULL && !sony_libraries) {
-		for (unsigned int i = 0; i < sizeof(replacements) / sizeof(replacements[0]); i++) {
-			if (!same_path(path, replacements[i].sony))
+	if (path != NULL) {
+		for (unsigned int i = 0; i < REPLACEMENT_COUNT; i++) {
+			if (!same_path(path, replacements[i].sony) || sony_library[i])
 				continue;
 			SceUID fd = sceIoOpen(replacements[i].vitals, flags, mode);
 			if (fd >= 0) {
@@ -300,9 +295,14 @@ int module_start(SceSize args, void *argp)
 		log_text("vitals-boot 0.2: SystemControl's sctrlHENFindImport was not found; nothing replaced", NULL);
 		return 0;
 	}
-	sony_libraries = read_sony_libraries();
-	if (sony_libraries)
-		log_text("vitals-boot 0.2: " LIBRARIES_PATH " says sony: Sony's libraries load", NULL);
+	for (unsigned int i = 0; i < REPLACEMENT_COUNT; i++)
+		if ((sony_library[i] = flag_exists(replacements[i].off)))
+			log_text("vitals-boot 0.2: Sony's library loads, as asked by ", replacements[i].off);
+	/* libhttp (replacements[0]) needs vitals' libssl (replacements[1]) */
+	if (sony_library[1] && !sony_library[0]) {
+		sony_library[0] = 1;
+		log_text("vitals-boot 0.2: Sony's libhttp loads too: vitals' needs vitals' libssl", NULL);
+	}
 	u32 stub = find_import("sceModuleManager", "IoFileMgrForKernel", NID_IO_OPEN);
 	if (stub == 0) {
 		log_text("vitals-boot 0.2: the module manager's sceIoOpen import was not found; nothing replaced",
@@ -337,13 +337,12 @@ int module_start(SceSize args, void *argp)
 		_sw(MIPS_J(utility_load_to_block), utility);
 		_sw(0, utility + 4);
 	}
-	if (sony_libraries)
-		;
-	else if (utility == 0)
+	if (utility == 0)
 		log_text("  the utility module was not found; its blocks are not grown", NULL);
 	else
-		for (unsigned int i = 0; i < sizeof(replacements) / sizeof(replacements[0]); i++)
-			grow_utility_block(utility, &replacements[i]);
+		for (unsigned int i = 0; i < REPLACEMENT_COUNT; i++)
+			if (!sony_library[i])
+				grow_utility_block(utility, &replacements[i]);
 	dns_start(find_import, log_parts);
 	sctrlFlushCache();
 	log_text("vitals-boot 0.2: watching module loads", NULL);

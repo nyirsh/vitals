@@ -82,17 +82,40 @@ void vitals_reboot(void)
 	sceKernelExitGame();
 }
 
-/* ---- the switches: none yet ---- */
+/* ---- the switches ---- */
+
+/* Each one's .off in ms0:/vitals/flags (vitals_paths.h), as on the other consoles: vitals-boot reads
+ * tls.off and http.off as it starts, so they apply from the next game. TLS off brings Sony's HTTP
+ * back too, whatever the HTTP switch says: vitals' libhttp does its TLS through vitals' libssl */
+static const ConsoleSwitchState tls_states[] = {
+    {"On", "vitals TLS enabled", CONSOLE_TONE_USUAL, 0},
+    {"Off", "Sony TLS and Sony HTTP enabled", CONSOLE_TONE_RED, 1},
+};
+/* The host redirects are vitals' HTTP's: On (both), Redirects off (redirects.off) and Off (Sony's,
+ * which has none: http.off) */
+static const ConsoleSwitchState http_states[] = {
+    {"On", "vitals HTTP and redirects enabled", CONSOLE_TONE_USUAL, 0},
+    {"Redirects off", "vitals HTTP enabled, redirects disabled", CONSOLE_TONE_ORANGE, 2},
+    {"Off", "Sony HTTP enabled, no redirects", CONSOLE_TONE_RED, 1},
+};
+static const ConsoleSwitchState dns_states[] = {
+    {"On", "vitals DNS rules enabled", CONSOLE_TONE_USUAL, 0},
+    {"Off", "vitals DNS rules disabled", CONSOLE_TONE_RED, 1},
+};
+static const ConsoleSwitch switches[] = {
+    {"TLS", {VITALS_TLS_OFF, NULL, NULL}, tls_states, 2},
+    {"HTTP", {VITALS_HTTP_OFF, VITALS_REDIRECTS_OFF, NULL}, http_states, 3},
+    {"DNS rules", {VITALS_DNS_OFF, NULL, NULL}, dns_states, 2},
+};
 
 unsigned console_switch_count(void)
 {
-	return 0;
+	return sizeof(switches) / sizeof(switches[0]);
 }
 
 const ConsoleSwitch *console_switch(unsigned index)
 {
-	(void)index;
-	return NULL;
+	return &switches[index];
 }
 
 static const ConsoleSwitchState log_states[] = {
