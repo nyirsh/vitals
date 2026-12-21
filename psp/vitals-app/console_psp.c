@@ -1,11 +1,10 @@
-/* The PSP's part of the shared app (console.h), in this test build: what the system is, the
- * debug output's level, the network for the connection test, where the app's files are. Install,
- * Uninstall and the certificates' update say they aren't here yet */
+/* The PSP's part of the shared app (console.h): what the system is, the network for the connection
+ * test, where the app's files are (install_psp.c installs). The certificates' update says it isn't
+ * here yet */
 
 #include "console.h"
 
 #include "http.h"
-#include "installed.h"
 #include "platform.h"
 #include "psp_app.h"
 #include "vitals_paths.h"
@@ -51,7 +50,7 @@ int console_unsupported_allowed(void)
 static const ConsoleWords words = {
     .name = "PSP",
     .made_for = "6.61 with ARK-5",
-    .install_description = "Not in this test build yet: the modules go in over FTP for now",
+    .install_description = "Installs vitals: its plugins, libraries, certificates and example lists",
 };
 
 const ConsoleWords *console_words(void)
@@ -61,51 +60,8 @@ const ConsoleWords *console_words(void)
 
 /* ---- vitals on the console ---- */
 
-/* The boot plugin in vitals' folder, however it got there */
-int vitals_install_detect(void)
-{
-	return platform_file_exists(VITALS_BOOT_PLUGIN);
-}
-
-int vitals_install_read(char *version, size_t size, int *debug_level)
-{
-	*debug_level = vitals_debug_read();
-	if (vitals_installed_read(version, size) == 0)
-		return 0;
-	/* Put in by hand: the test build's modules */
-	snprintf(version, size, "test");
-	return vitals_install_detect() ? 0 : -1;
-}
-
-static int not_yet(VitalsNote note)
-{
-	note("Not in this test build yet.");
-	note("Copy vitals_boot.prx and libhttp.prx to " VITALS_DIRECTORY " over FTP,");
-	note("and add vitals_boot.prx to SEPLUGINS/PLUGINS.TXT.");
-	return -1;
-}
-
-int vitals_install_run(int debug_level, VitalsNote note)
-{
-	(void)debug_level;
-	return not_yet(note);
-}
-
-int vitals_uninstall_run(VitalsNote note)
-{
-	return not_yet(note);
-}
-
-int vitals_install_set_debug_level(int debug_level, VitalsNote note)
-{
-	(void)platform_make_folder(VITALS_DIRECTORY);
-	if (vitals_debug_write(debug_level) < 0) {
-		note("The debug output's level couldn't be written.");
-		return -1;
-	}
-	note(debug_level == 0 ? "Debug output off." : "Debug output on: logs in " VITALS_LOGS_DIRECTORY);
-	return 0;
-}
+/* vitals_install_detect, _read, _run, vitals_uninstall_run and vitals_install_set_debug_level are
+ * install_psp.c's */
 
 int vitals_update_certificates(VitalsNote note)
 {
@@ -120,7 +76,7 @@ void vitals_certificates_date(char *text, size_t size, int *stale)
 	*stale = 0;
 }
 
-/* Back to the XMB: this test build changes nothing a reboot would apply */
+/* Back to the XMB: ARK reads PLUGINS.TXT, and the boot plugin its flags, as each game starts */
 void vitals_reboot(void)
 {
 	sceKernelExitGame();

@@ -2,9 +2,11 @@
 # pspdev's, with GNU patch for Mbed TLS's patches; amd64 only), with the repository mounted at
 # /vitals for the shared code. Mbed TLS 4.2 is built first, into build/mbedtls, for vitals-ssl (and vitals-http, until it is HTTP only).
 #   make         build/vitals_boot.prx, build/vitals_dns.prx, build/libssl.prx, build/libhttp.prx and build/vitals/ (the app's folder:
-#                EBOOT.PBP and its documents, for ms0:/PSP/GAME/vitals). libssl and libhttp are built at
+#                EBOOT.PBP, its documents and install/, what it installs (tools/stage_install.sh), for
+#                ms0:/PSP/GAME/vitals). libssl and libhttp are built at
 #                every debug level, as on the other consoles: build/ has level 0's (the release), and
 #                build/debug/<level>/ levels 1 and 2's
+#   make test    the host tests (this machine's compiler)
 #   make clean
 # CRYPTO=LITE|FULL, CIPHERS=LITE|FULL, OPTIMIZE=SIZE|SPEED: how Mbed TLS is built, as on the other
 # consoles (../shared/mbedtls/crypto.mk); the PSP's LITE also leaves out P-521
@@ -25,14 +27,12 @@ all: image
 		make -C vitals-boot; \
 		make -C vitals-dns; \
 		for m in $(LEVELED); do for level in 0 1 2; do make -C $$m DEBUG=$$level; done; done; \
+		sh tools/stage_install.sh; \
 		make -C vitals-app'
 	mkdir -p build/vitals build/debug/1 build/debug/2
 	cp vitals-boot/vitals_boot.prx vitals-dns/vitals_dns.prx vitals-ssl/obj/debug0/libssl.prx vitals-http/obj/debug0/libhttp.prx build/
 	for level in 1 2; do cp vitals-ssl/obj/debug$$level/libssl.prx vitals-http/obj/debug$$level/libhttp.prx build/debug/$$level/; done
 	cp vitals-app/EBOOT.PBP ../CHANGELOG.md ../CREDITS.md build/vitals/
-	# Sony's CA list from 6.61, as Sony ships it, which libssl reads from ms0:/vitals/system/: flash0's
-	# is closed to it, a user module, as it is to the app
-	cp vitals-app/assets/sony-certs.pem build/vitals/
 
 # The image, when it isn't there yet
 image:
@@ -42,4 +42,12 @@ clean: image
 	$(DOCKER) sh -c 'for m in $(MODULES); do make -C $$m clean; done'
 	rm -rf build
 
-.PHONY: all image clean
+# The host tests, with this machine's compiler: the app's PLUGINS.TXT editor (vitals-app/tests). The
+# DNS rules' engine is tested with the PS3's (../ps3/tests/host)
+test:
+	mkdir -p build/tests
+	cc -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ivitals-app \
+		-o build/tests/plugins_txt vitals-app/tests/test_plugins_txt.c vitals-app/plugins_txt.c
+	build/tests/plugins_txt
+
+.PHONY: all image clean test

@@ -10,11 +10,12 @@ PSP_FW_VERSION = 660
 
 APP_OBJS = app ui font model changelog switches check_run check_service check_report input \
 	release_version release_check release_fetch installed app_log
-SRC_OBJS = host_map redirect_list
-PSP_OBJS = main platform_psp files_psp font_psp app_log_psp console_psp download_psp http check check_model
+SRC_OBJS = host_map redirect_list store_certs
+PSP_OBJS = main platform_psp files_psp font_psp app_log_psp console_psp install_psp plugins_txt download_psp http check \
+	check_model
 OBJS = $(addprefix obj/,$(addsuffix .o,$(PSP_OBJS) $(APP_OBJS) $(SRC_OBJS))) obj/font_data.o obj/imports.o
 
-INCDIR = . $(SHARED)/app $(SHARED)/include $(PSPDEV)/psp/include/freetype2
+INCDIR = . obj $(SHARED)/app $(SHARED)/include $(PSPDEV)/psp/include/freetype2
 CFLAGS = -O2 -G0 -std=gnu11 -Wall -Wextra -Werror -DVITALS_VERSION='"$(VITALS_VERSION)"' \
 	-DVITALS_LOG_NAME='"vitals-app"' -DVITALS_LOG_APP
 # The stubs of each system library must be linked in one place: the C library's specs link
@@ -29,6 +30,17 @@ include $(PSPSDK)/lib/build.mak
 obj/%.o: %.c
 	@mkdir -p obj
 	$(CC) $(CFLAGS) -c -o $@ $<
+
+# What the installer copies (install_psp.c), staged by ../Makefile in the app's install/ folder, and
+# each file's size, which it checks them against before changing anything (tools/app_files.sh)
+STAGING ?= ../build/vitals/install
+APP_INSTALL_FILES = vitals_boot.prx vitals_dns.prx libssl.prx libhttp.prx libssl-debug1.prx libhttp-debug1.prx \
+	libssl-debug2.prx libhttp-debug2.prx sony-certs.pem mozilla-certs.pem redirects.txt dns.txt
+obj/app_files.h: $(addprefix $(STAGING)/,$(APP_INSTALL_FILES)) ../tools/app_files.sh
+	@mkdir -p obj
+	sh ../tools/app_files.sh $(STAGING) $(APP_INSTALL_FILES) > $@
+
+obj/install_psp.o: obj/app_files.h
 
 obj/%.o: %.S
 	@mkdir -p obj

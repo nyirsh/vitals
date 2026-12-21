@@ -7,3 +7,8 @@
 
 	IMPORT_START "VitalsHttp",0x00090011
 	IMPORT_FUNC "VitalsHttp",0x55DDAFBB,vitalsHttpGetUrl
+
+# vitals' libssl's own (VitalsSsl, vitals-ssl's exports.exp), for telling it from Sony's: under
+# Sony's the import isn't linked and the call answers 0x8002013A
+	IMPORT_START "VitalsSsl",0x00090011
+	IMPORT_FUNC "VitalsSsl",0xE0613333,vitalsSslTlsErrorIsMemory

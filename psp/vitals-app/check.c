@@ -85,22 +85,26 @@ static int backend_open(char *text, size_t size)
 	return rc;
 }
 
-static int vitals_http = -1;
+static int vitals_http = -1, vitals_ssl = -1;
 static char http_release[16];
+
+/* vitals' libssl (imports.S): 0 for an error that isn't a memory one; Sony's leaves it unlinked */
+int vitalsSslTlsErrorIsMemory(int error);
 
 static void backend_parts(CheckParts *parts)
 {
 	vitals_http = parts->http = http_library(http_release, sizeof(http_release));
-	/* vitals' libhttp carries its own TLS: Sony's libssl isn't replaced, just unused */
-	parts->tls = 0;
+	/* libssl is loaded with libhttp, which imports it: vitals' answers its own call */
+	vitals_ssl = parts->tls = vitalsSslTlsErrorIsMemory(0) == 0;
 	/* vitals' libhttp applies the redirect list, and vitals-boot the DNS rules, unless the Options
 	 * turned them off */
 	SceIoStat status;
 	parts->redirects_off = sceIoGetstat(VITALS_FLAGS_DIRECTORY "/redirects.off", &status) >= 0;
 	parts->dns_off = sceIoGetstat(VITALS_FLAGS_DIRECTORY "/dns.off", &status) >= 0;
-	parts->vitals = parts->http == 1;
+	parts->vitals = parts->http == 1 && parts->tls == 1;
 	parts->http_outdated = parts->http != 1;
-	VITALS_LOG("libhttp: %s %s", vitals_http == 1 ? "vitals'" : vitals_http == 0 ? "Sony's" : "unknown", http_release);
+	VITALS_LOG("libhttp: %s %s, libssl: %s", vitals_http == 1 ? "vitals'" : vitals_http == 0 ? "Sony's" : "unknown",
+	           http_release, vitals_ssl ? "vitals'" : "Sony's");
 }
 
 static void backend_protocol(unsigned test, char *body, CheckResult *r)
@@ -195,13 +199,13 @@ static const CheckBackend backend = {
 static void report_about(CheckReport *report, const CheckService *s)
 {
 	(void)s;
-	/* With vitals' libhttp, TLS is its own (Mbed TLS, vitals' CA store): Sony's libssl is loaded but unused */
+	/* vitals' libssl verifies against vitals' CA store (Sony's list, Mozilla's, the user's) */
 	check_report_add(report, "Certificate verification=enabled (%s)\nTimeouts are retried, up to %u attempts in all.\n",
-	                 vitals_http == 1 ? "vitals' CA store" : "the flash's CAs", HTTP_ATTEMPTS);
+	                 vitals_ssl == 1 ? "vitals' CA store" : "the flash's CAs", HTTP_ATTEMPTS);
 	check_report_add(report, "console=%s\n", console_system_text());
 	check_report_add(report, "parts=HTTP: %s %s, TLS: %s\n",
 	                 vitals_http < 0 ? "?" : vitals_http ? "vitals' libhttp" : "Sony's libhttp", http_release,
-	                 vitals_http == 1 ? "vitals' (Mbed TLS, in libhttp)" : vitals_http == 0 ? "Sony's libssl" : "?");
+	                 vitals_ssl == 1 ? "vitals' libssl (Mbed TLS)" : vitals_ssl == 0 ? "Sony's libssl" : "?");
 	if (open_notice[0] != '\0')
 		check_report_add(report, "network=%s\n", open_notice);
 }

@@ -1,0 +1,10 @@
+# vitals host redirects, for every game that uses the system's HTTP library
+# One "old-host new-host" pair per line
+# A "scheme://host[:port][/path] scheme://host[:port][/path]" line rewrites whole URLs: requests
+# under the first go to the second, its path in place of the first's when it gives one. To https
+# from http only in games that already use HTTPS; from https to http only with "downgrade" at the
+# end of the line
+#   http://api.game.example/v1    https://api.game.example
+# Changes apply the next time a game starts
+#
+# old.server.example new.server.example
