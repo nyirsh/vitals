@@ -98,6 +98,10 @@ int console_flag_set(const char *path, int present);
 /* Starts the console's network and waits for it, and whatever curl needs under it: 0, or the error.
  * stop, when given, is asked while it waits, and 1 from it ends the wait */
 int console_network_start(int (*stop)(void));
+/* Why the network can't be used now, which the user must change ("The WLAN switch is off", the
+ * PSP's), or NULL. While it isn't NULL the menu says so, and the test, the certificate update and
+ * the new-release check don't start. Asked every frame: a quick read */
+const char *console_network_blocked(void);
 /* Mbed TLS's mutexes, entropy and time set up, once, before the app's own use of it (ca_update.c):
  * 0, or -1 when they can't be (without the date, certificates can't be checked) */
 int console_crypto_start(void);

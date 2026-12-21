@@ -588,6 +588,8 @@ static void run_menu(void)
 	 * the menu is drawn again when it finds one */
 	int release_check = 0;
 	const char *shown_release = NULL;
+	/* What keeps the network off (the PSP's WLAN switch), shown as a warning while it lasts */
+	const char *network_off = console_network_blocked(), *shown_network_off = network_off;
 	int shown_searching = 1;
 	for (;;) {
 		if (refresh) {
@@ -641,7 +643,12 @@ static void run_menu(void)
 			                         operation + 1 == operation_count,
 			                         operations[operation] == ACTION_UNINSTALL ? APP_TONE_ORANGE : APP_TONE_USUAL, NULL, 0};
 		if (redraw) {
+			/* The unsupported system's warning first: it doesn't go away */
 			AppHome home = {status(), warning_title, warning_text, items, count, selected, NULL, 0};
+			if (warning_title == NULL && network_off != NULL) {
+				home.warning_title = network_off;
+				home.warning_text = "Turn it on to test connections or update certificates";
+			}
 			app_draw_home(canvas, &home);
 			platform_present(canvas);
 			redraw = 0;
@@ -657,7 +664,12 @@ static void run_menu(void)
 			platform_show_again();
 			last_shown = now;
 		}
-		if (!release_check && now - started >= 3000) {
+		network_off = console_network_blocked();
+		if (network_off != shown_network_off) {
+			shown_network_off = network_off;
+			redraw = 1;
+		}
+		if (!release_check && now - started >= 3000 && network_off == NULL) {
 			release_check_start();
 			release_check = 1;
 		}
@@ -687,6 +699,9 @@ static void run_menu(void)
 		if (pressed & confirm_button) {
 			enum Action action = actions[selected];
 			VITALS_LOG("menu: %s", action_items[action].label);
+			/* The warning above the menu says why */
+			if (network_off != NULL && (action == ACTION_TEST || action == ACTION_CERTIFICATES))
+				continue;
 			int rc = 0;
 			if (action == ACTION_EXIT)
 				break;

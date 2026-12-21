@@ -20,6 +20,8 @@ typedef struct {
 	char reached[320];
 } HttpResult;
 
+/* The WLAN switch is off: no connection can be made */
+int http_wlan_off(void);
 /* The network modules, the stack and the first connection the system settings have, waiting up to
  * 20 seconds for an IP address and asking stop (or NULL) as it waits: 0, or the error */
 int http_network_wait(int (*stop)(void));

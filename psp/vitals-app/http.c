@@ -15,6 +15,7 @@
 #include <psphttp.h>
 #include <pspssl.h>
 #include <psputility.h>
+#include <pspwlan.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -83,9 +84,19 @@ static int load_modules(void)
 	return 0;
 }
 
+int http_wlan_off(void)
+{
+	return sceWlanGetSwitchState() == 0;
+}
+
 int http_network_wait(int (*stop)(void))
 {
 	int rc;
+	/* With the switch off, Network Settings' connection would only be waited for */
+	if (http_wlan_off()) {
+		VITALS_LOG("the WLAN switch is off");
+		return (int)0x80410A05;
+	}
 	if (!modules_ready) {
 		if ((rc = load_modules()) < 0)
 			return rc;

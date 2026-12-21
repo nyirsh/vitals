@@ -114,6 +114,11 @@ int console_flag_set(const char *path, int present)
 
 /* ---- the network, for the app's own downloads ---- */
 
+const char *console_network_blocked(void)
+{
+	return NULL;
+}
+
 /* curl's TLS is Mbed TLS (vitals-app/curl), whose mutexes are liblv2's: set once, before its first use */
 int console_crypto_start(void)
 {

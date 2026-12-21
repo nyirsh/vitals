@@ -123,6 +123,11 @@ int vitals_update_certificates(VitalsNote note)
     return vitals_install_apply(VITALS_OPTION_CERTIFICATES, 0, note);
 }
 
+const char *console_network_blocked(void)
+{
+    return NULL;
+}
+
 /* Mbed TLS's mutexes, entropy and time, vitals-ssl's (../vitals-ssl/src/platform_shims.c) */
 int console_crypto_start(void)
 {

@@ -34,7 +34,7 @@ LDFLAGS = -flto=auto -Wno-error
 # libpsputility, libpsprtc, libpspnet_inet and libpspnet_resolver last, and build.mak libpspnet and
 # libpspnet_apctl, so they aren't named here
 LIBS = $(CURL)-build/lib/libcurl.a $(MBEDTLS_LIB)/library/libmbedtls.a $(MBEDTLS_LIB)/library/libmbedx509.a \
-	$(MBEDTLS_LIB)/tf-psa-crypto/core/libtfpsacrypto.a -lfreetype -lpng -lz -lbz2 -lm -lpsphttp -lpspssl -lpsppower
+	$(MBEDTLS_LIB)/tf-psa-crypto/core/libtfpsacrypto.a -lfreetype -lpng -lz -lbz2 -lm -lpsphttp -lpspssl -lpsppower -lpspwlan
 EXTRA_TARGETS = EBOOT.PBP
 
 PSPSDK = $(shell psp-config --pspsdk-path)

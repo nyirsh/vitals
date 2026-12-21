@@ -153,6 +153,11 @@ int console_network_start(int (*stop)(void))
 	return http_network_wait(stop);
 }
 
+const char *console_network_blocked(void)
+{
+	return http_wlan_off() ? "The WLAN switch is off" : NULL;
+}
+
 /* Mbed TLS's entropy, time and mutexes, for curl's TLS (../vitals-ssl/src/crypto_psp.c): the app's
  * own, so its downloads work whatever the PSP's libssl is */
 int console_crypto_start(void)
