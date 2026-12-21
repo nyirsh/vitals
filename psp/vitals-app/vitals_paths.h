@@ -40,7 +40,10 @@
 #define VITALS_BUNDLE VITALS_SYSTEM_DIRECTORY "/mozilla-certs.pem"
 /* ARK's plugin list, and the copy of it an install or uninstall keeps when it changes it */
 #define VITALS_PLUGINS_TXT "ms0:/SEPLUGINS/PLUGINS.TXT"
-#define VITALS_PLUGINS_TXT_BACKUP VITALS_SYSTEM_DIRECTORY "/PLUGINS.TXT.bak"
+/* The list as it was before vitals last changed it, next to it, so it outlasts an uninstall; where
+ * earlier builds kept it, in system/, which an install or uninstall deletes */
+#define VITALS_PLUGINS_TXT_BACKUP "ms0:/SEPLUGINS/PLUGINS.TXT.vitals.bak"
+#define VITALS_OLD_PLUGINS_TXT_BACKUP VITALS_SYSTEM_DIRECTORY "/PLUGINS.TXT.bak"
 /* Where the app keeps what it installs, in its own folder (install_psp.c) */
 #define VITALS_APP_INSTALL_FOLDER "install"
 

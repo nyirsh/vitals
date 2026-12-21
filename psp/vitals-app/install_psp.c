@@ -198,8 +198,8 @@ static int edit_plugins_txt(int add, VitalsNote note)
 	if (rc == PLUGINS_TXT_SAME)
 		note(add ? VITALS_PLUGINS_TXT " already loads vitals in games" : VITALS_PLUGINS_TXT " doesn't list vitals");
 	else if (rc > 0) {
-		if (list != NULL)
-			(void)write_through(VITALS_PLUGINS_TXT_BACKUP, list, length);
+		if (list != NULL && write_through(VITALS_PLUGINS_TXT_BACKUP, list, length) == 0)
+			note("Saved the list as it was: " VITALS_PLUGINS_TXT_BACKUP);
 		if (write_through(VITALS_PLUGINS_TXT, edited, used) < 0) {
 			note("Can't write " VITALS_PLUGINS_TXT);
 			rc = -1;
@@ -287,6 +287,7 @@ int vitals_install_run(int debug_level, VitalsNote note)
 			return -1;
 	if (edit_plugins_txt(1, note) < 0 || vitals_installed_write() < 0 || vitals_debug_write(debug_level) < 0)
 		return -1;
+	(void)platform_remove_file(VITALS_OLD_PLUGINS_TXT_BACKUP);
 	vitals_move_earlier_reports(note);
 	return 0;
 }
@@ -298,7 +299,7 @@ int vitals_uninstall_run(VitalsNote note)
 	(void)vitals_debug_write(0);
 	static const char *const files[] = {VITALS_BOOT_PLUGIN, VITALS_DNS_MODULE, VITALS_LIBSSL,   VITALS_LIBHTTP,
 	                                    VITALS_SONY_CERTS,  VITALS_BUNDLE,     VITALS_INSTALLED, VITALS_BOOT_LOG,
-	                                    VITALS_PLUGINS_TXT_BACKUP};
+	                                    VITALS_OLD_PLUGINS_TXT_BACKUP};
 	for (size_t i = 0; i < sizeof(files) / sizeof(files[0]); ++i)
 		if (platform_remove_file(files[i]) == 0)
 			notef(note, "Deleted %s", files[i]);
@@ -317,9 +318,6 @@ int vitals_uninstall_run(VitalsNote note)
 	return 0;
 }
 
-/* The level's libssl and libhttp, and the boot plugin and vitals_dns.prx again with them, the
- * app's own, so a debug level change also brings every module up to the app's (a newer app copied
- * over an older install keeps its version while it's in the works) */
 static void download_log(const char *line)
 {
 	VITALS_VERBOSE("curl: %s", line);
@@ -380,6 +378,9 @@ void vitals_certificates_date(char *text, size_t size, int *stale)
 		*stale = vitals_older_than_three_months(when.year, when.month, when.day, today.year, today.month, today.day);
 }
 
+/* The level's libssl and libhttp, and the boot plugin and vitals_dns.prx again with them, the
+ * app's own, so a debug level change also brings every module up to the app's (a newer app copied
+ * over an older install keeps its version while it's in the works) */
 int vitals_install_set_debug_level(int debug_level, VitalsNote note)
 {
 	if (debug_level < 0 || debug_level >= VITALS_DEBUG_LEVEL_COUNT)
