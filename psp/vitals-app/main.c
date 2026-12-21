@@ -1,5 +1,5 @@
 /* vitals on the PSP: the shared app (shared/app/app.c) over the PSP's console_psp.c and
- * platform_psp.c. A test build: its connection test goes through the system's libhttp, which
+ * platform_psp.c. Its connection test goes through the system's libhttp, which
  * vitals-boot swaps for vitals' */
 
 #include "app.h"
@@ -23,7 +23,7 @@ int main(int argc, char **argv)
 		psp_app_set_source(argv[0]);
 	scePowerSetClockFrequency(333, 333, 166);
 	app_log_start();
-	VITALS_LOG("vitals app %s (PSP test build) starting, %s", VITALS_VERSION, argc > 0 && argv != NULL ? argv[0] : "-");
+	VITALS_LOG("vitals app %s (PSP) starting, %s", VITALS_VERSION, argc > 0 && argv != NULL ? argv[0] : "-");
 	int exit_code = app_main(0);
 	sceKernelExitGame();
 	return exit_code;
