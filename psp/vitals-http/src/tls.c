@@ -40,6 +40,8 @@ int vitalsSslGetTlsError(void *ssl);
 int vitalsSslTlsErrorIsMemory(int error);
 const char *vitalsSslGetVersion(void *ssl);
 const char *vitalsSslGetCiphersuite(void *ssl);
+/* From sceSsl: an error before sceSslInit */
+int sceSslGetUsedMemoryCurrent(unsigned int *memory);
 
 /* BIO_ctrl's command for the server's name (SNI, and the certificate's host check) */
 #define BIO_SET_HOST 100
@@ -129,6 +131,13 @@ static int setup(VhTls *tls, const char *host, unsigned int options)
 	SSL_set_bio(tls->ssl, bio, bio);
 	SSL_set_connect_state(tls->ssl);
 	return 0;
+}
+
+int vh_tls_upgrade_ready(void)
+{
+	/* libssl's pool before sceSslInit is an error */
+	unsigned int used;
+	return sceSslGetUsedMemoryCurrent(&used) >= 0;
 }
 
 int vh_tls_start(VhTls **out, VhSocket *socket, const char *host, unsigned int options, int *ssl_error,

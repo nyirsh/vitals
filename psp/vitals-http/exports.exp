@@ -93,4 +93,9 @@ PSP_EXPORT_FUNC_NID(vh_sceHttpsLoadDefaultCert, 0x87797BDD)
 PSP_EXPORT_FUNC_NID(vh_sceHttpsSetSslCallback, 0x569A1481)
 PSP_EXPORT_END
 
+# vitals' own, as the Vita's vitals-http has it (the NID the first 4 bytes of SHA-1 of the name)
+PSP_EXPORT_START(VitalsHttp, 0x0011, 0x0001)
+PSP_EXPORT_FUNC_NID(vitalsHttpGetUrl, 0x55DDAFBB)
+PSP_EXPORT_END
+
 PSP_END_EXPORTS

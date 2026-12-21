@@ -9,6 +9,7 @@
 
 #include "console.h"
 #include "http.h"
+#include "vitals_paths.h"
 #include "vitals/log.h"
 #include "vitals/redirect_list.h"
 
@@ -91,10 +92,13 @@ static void backend_parts(CheckParts *parts)
 	vitals_http = parts->http = http_library(http_release, sizeof(http_release));
 	/* vitals' libhttp carries its own TLS: Sony's libssl isn't replaced, just unused */
 	parts->tls = 0;
-	parts->redirects_off = 1;
+	/* vitals' libhttp applies the redirect list unless the Options turned it off; the PSP has no DNS
+	 * rules */
+	SceIoStat status;
+	parts->redirects_off = sceIoGetstat(VITALS_FLAGS_DIRECTORY "/redirects.off", &status) >= 0;
 	parts->dns_off = 1;
 	parts->vitals = parts->http == 1;
-	parts->http_outdated = 1;
+	parts->http_outdated = parts->http != 1;
 	VITALS_LOG("libhttp: %s %s", vitals_http == 1 ? "vitals'" : vitals_http == 0 ? "Sony's" : "unknown", http_release);
 }
 
@@ -118,9 +122,9 @@ static int backend_fetch(const char *url, int status_only, char *body, size_t *l
 	int rc = http_get(url, body, status_only ? 0 : CHECK_BODY_MAX + 1, &h);
 	copy_result(r, &h);
 	*length = h.length;
-	/* libhttp doesn't say which host answered */
+	/* Which host answered, from vitals' libhttp ("" from Sony's) */
 	if (reached_size != 0)
-		reached[0] = '\0';
+		snprintf(reached, reached_size, "%s", h.reached);
 	if (rc < 0)
 		check_request_failure(r, "");
 	return rc;

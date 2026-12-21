@@ -11,7 +11,8 @@ endif
 LEVEL = obj/debug$(DEBUG)
 TARGET = $(LEVEL)/libhttp
 
-OBJS = $(addprefix $(LEVEL)/,http.o pool.o net.o tls.o imports.o log.o printf_small.o)
+OBJS = $(addprefix $(LEVEL)/,http.o pool.o net.o tls.o redirect.o host_map.o redirect_list.o imports.o log.o \
+	printf_small.o)
 PRX_EXPORTS = exports.exp
 
 BUILD_PRX = 1
@@ -37,6 +38,11 @@ $(LEVEL)/%.o: src/%.S
 	$(CC) $(ASFLAGS) -c -o $@ $<
 
 $(LEVEL)/%.o: ../common/src/%.c
+	@mkdir -p $(LEVEL)
+	$(CC) $(CFLAGS) -c -o $@ $<
+
+# The redirect list's parsing, shared with the other consoles
+$(LEVEL)/%.o: ../../shared/src/%.c
 	@mkdir -p $(LEVEL)
 	$(CC) $(CFLAGS) -c -o $@ $<
 

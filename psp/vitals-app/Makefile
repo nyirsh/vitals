@@ -12,7 +12,7 @@ APP_OBJS = app ui font model changelog switches check_run check_service check_re
 	release_version release_check release_fetch installed app_log
 SRC_OBJS = host_map redirect_list
 PSP_OBJS = main platform_psp files_psp font_psp app_log_psp console_psp download_psp http check check_model
-OBJS = $(addprefix obj/,$(addsuffix .o,$(PSP_OBJS) $(APP_OBJS) $(SRC_OBJS))) obj/font_data.o
+OBJS = $(addprefix obj/,$(addsuffix .o,$(PSP_OBJS) $(APP_OBJS) $(SRC_OBJS))) obj/font_data.o obj/imports.o
 
 INCDIR = . $(SHARED)/app $(SHARED)/include $(PSPDEV)/psp/include/freetype2
 CFLAGS = -O2 -G0 -std=gnu11 -Wall -Wextra -Werror -DVITALS_VERSION='"$(VITALS_VERSION)"' \
@@ -27,6 +27,10 @@ PSPSDK = $(shell psp-config --pspsdk-path)
 include $(PSPSDK)/lib/build.mak
 
 obj/%.o: %.c
+	@mkdir -p obj
+	$(CC) $(CFLAGS) -c -o $@ $<
+
+obj/%.o: %.S
 	@mkdir -p obj
 	$(CC) $(CFLAGS) -c -o $@ $<
 

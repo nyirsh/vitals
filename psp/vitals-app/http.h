@@ -15,6 +15,9 @@ typedef struct {
 	unsigned ssl_detail;
 	unsigned elapsed_ms, attempts;
 	size_t length;
+	/* The URL the request went to, the redirect list applied (vitals' libhttp's vitalsHttpGetUrl);
+	 * "" under Sony's */
+	char reached[320];
 } HttpResult;
 
 /* The network modules, the stack and the first connection the system settings have, waiting up to

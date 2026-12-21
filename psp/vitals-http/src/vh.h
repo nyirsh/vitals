@@ -113,6 +113,17 @@ int vh_tls_start(VhTls **tls, VhSocket *socket, const char *host, unsigned int o
 int vh_tls_send(VhTls *tls, const void *data, size_t size);
 int vh_tls_recv(VhTls *tls, void *data, size_t size);
 void vh_tls_close(VhTls *tls);
+/* Whether the app has set libssl up (sceSslInit), so a URL rewrite may take http to https */
+int vh_tls_upgrade_ready(void);
+
+/* ---- redirect.c: the host redirect list, ms0:/vitals/redirects.txt (as the Vita's) ---- */
+/* url as the list sends it (a URL rewrite, else a host pair): a new URL to vh_free, or NULL when
+ * none applies or memory ran out. Without the lock held */
+char *vh_redirect_url(const char *url);
+/* Whether host is one the list sends others to. Without the lock held */
+int vh_redirect_is_target(const char *host);
+/* Forgets the list, read again on the next sceHttpInit's first request */
+void vh_redirect_clear(void);
 
 /* ---- http.c: the objects and the requests ---- */
 int vh_http_init(void);

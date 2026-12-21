@@ -28,3 +28,7 @@
 	IMPORT_FUNC "VitalsSsl",0xE0613333,vitalsSslTlsErrorIsMemory
 	IMPORT_FUNC "VitalsSsl",0x184CAB4B,vitalsSslGetVersion
 	IMPORT_FUNC "VitalsSsl",0x352F91AF,vitalsSslGetCiphersuite
+
+# libssl's own library, to tell whether the app set it up (vh_tls_upgrade_ready)
+	IMPORT_START "sceSsl",0x00090011
+	IMPORT_FUNC "sceSsl",0x0EB43B06,sceSslGetUsedMemoryCurrent

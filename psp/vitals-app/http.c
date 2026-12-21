@@ -200,6 +200,9 @@ void http_reset_cancel(void)
 	unlock();
 }
 
+/* vitals' libhttp's (imports.S) */
+int vitalsHttpGetUrl(int request, char *url, unsigned int size, unsigned int *required);
+
 static int fetch_once(const char *url, char *body, size_t capacity, HttpResult *result)
 {
 	memset(result, 0, sizeof(*result));
@@ -234,6 +237,9 @@ static int fetch_once(const char *url, char *body, size_t capacity, HttpResult *
 	if (rc < 0)
 		goto done;
 	rc = sceHttpSendRequest(request, NULL, 0);
+	unsigned int required = 0;
+	if (vitalsHttpGetUrl(request, result->reached, sizeof(result->reached), &required) < 0)
+		result->reached[0] = '\0';
 	if (rc >= 0) {
 		int status = 0;
 		rc = sceHttpGetStatusCode(request, &status);

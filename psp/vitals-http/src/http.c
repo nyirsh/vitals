@@ -21,6 +21,9 @@ PSP_MODULE_INFO("SceHttp_Library", 0x0006, 0, 2);
 #define RESPONSE_HEADER_MAX (16u * 1024u)
 #define PENDING_SIZE 4096u
 #define USER_AGENT_DEFAULT "vitals-http/" VH_VERSION " (PSP)"
+/* The least a request to a host the redirect list sends others to waits for an answer, as on the
+ * Vita: community servers can be slower than the official ones a game's timeouts were made for */
+#define REDIRECT_RECV_TIMEOUT_US (30u * 1000u * 1000u)
 
 enum { KIND_FREE, KIND_TEMPLATE, KIND_CONNECTION, KIND_REQUEST };
 enum { METHOD_GET, METHOD_POST, METHOD_HEAD };
@@ -71,6 +74,8 @@ struct Object {
 	int chunk_ended;
 	unsigned char *pending;
 	unsigned int pending_offset, pending_size;
+	/* The URL of its last exchange, the redirect list applied (vitalsHttpGetUrl): NULL before one */
+	char *current_url;
 	/* Where the request went last, after redirects */
 	char reached_host[HOST_MAX];
 	unsigned short reached_port;
@@ -179,6 +184,7 @@ static void destroy(Object *object)
 	settings_free(&object->settings);
 	vh_free(object->user_agent);
 	vh_free(object->path);
+	vh_free(object->current_url);
 	vh_free(object);
 }
 
@@ -502,6 +508,7 @@ int vh_sceHttpEnd(void)
 	initialized = 0;
 	vh_unlock();
 	VH_LOG("sceHttpEnd: the pool's most in use %u of %u", peak, size);
+	vh_redirect_clear();
 	vh_pool_term();
 	return 0;
 }
@@ -741,10 +748,27 @@ int vh_sceHttpSendRequest(int id, const void *data, unsigned int size)
 	char *url = vh_strdup(request->path);
 	uint64_t started = vh_clock_us();
 	rc = url != NULL ? 0 : VH_ERROR_OUT_OF_MEMORY;
+	unsigned int recv_timeout_us = plan.settings.recv_timeout_us;
 	for (int redirects = 0; rc == 0; ++redirects) {
+		/* The URL as the list sends it: the app's, then each Location */
+		char *redirected = vh_redirect_url(url);
+		if (redirected != NULL) {
+			vh_free(url);
+			url = redirected;
+		}
+		vh_lock();
+		vh_free(request->current_url);
+		request->current_url = vh_strdup(url);
+		vh_unlock();
 		Url parts;
 		if ((rc = parse_url(url, &parts)) < 0)
 			break;
+		plan.settings.recv_timeout_us = recv_timeout_us;
+		if (recv_timeout_us != 0 && recv_timeout_us < REDIRECT_RECV_TIMEOUT_US && vh_redirect_is_target(parts.host)) {
+			VH_VERBOSE("request %d: recv timeout %u -> %u us (redirected host)", id, recv_timeout_us,
+			           REDIRECT_RECV_TIMEOUT_US);
+			plan.settings.recv_timeout_us = REDIRECT_RECV_TIMEOUT_US;
+		}
 		rc = exchange(request, &plan, &parts, data, size);
 		if (rc < 0)
 			break;
@@ -889,6 +913,39 @@ int vh_sceHttpAbortRequest(int id)
 	vh_unlock();
 	VH_LOG("sceHttpAbortRequest(%d)", id);
 	return request != NULL ? 0 : VH_ERROR_INVALID_ID;
+}
+
+/* VitalsHttp's (the Vita's vitalsHttpGetUrl, its NID too): the URL request reqId goes to, the
+ * redirect list applied, from the moment it's made, into url (size bytes, NUL-terminated), and its
+ * size with the NUL into *required; with no url or too small a one only *required, and
+ * VH_ERROR_OUT_OF_SIZE. 0, or VH_ERROR_BEFORE_INIT, VH_ERROR_INVALID_ID, VH_ERROR_INVALID_VALUE */
+int vitalsHttpGetUrl(int reqId, char *url, unsigned int size, unsigned int *required)
+{
+	REQUIRE_INIT();
+	if (required == NULL)
+		return VH_ERROR_INVALID_VALUE;
+	*required = 0;
+	vh_lock();
+	Object *request = find(reqId, KIND_REQUEST);
+	char *text = request == NULL ? NULL : vh_strdup(request->current_url != NULL ? request->current_url : request->path);
+	vh_unlock();
+	if (request == NULL)
+		return VH_ERROR_INVALID_ID;
+	if (text == NULL)
+		return VH_ERROR_OUT_OF_MEMORY;
+	/* Not sent yet: where the list will send it */
+	char *redirected = vh_redirect_url(text);
+	if (redirected != NULL) {
+		vh_free(text);
+		text = redirected;
+	}
+	size_t length = strlen(text) + 1;
+	*required = (unsigned int)length;
+	int rc = url == NULL || size < length ? VH_ERROR_OUT_OF_SIZE : 0;
+	if (rc == 0)
+		memcpy(url, text, length);
+	vh_free(text);
+	return rc;
 }
 
 int vh_sceHttpGetStatusCode(int id, int *status)
