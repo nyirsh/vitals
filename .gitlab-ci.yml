@@ -5,7 +5,7 @@
 # GitHub repository only mirrors it (GitLab's push mirror), with no CI of its own
 #
 # Every job runs on this project's self-hosted runner, tagged vitals: a Docker executor that only
-# pulls the jobs' images (VitaSDK's, vitals-ps3-sdk, pspdev's), with no access to its host's Docker. Up to
+# pulls the jobs' images (VitaSDK's, vitals-ps3-sdk, vitals-psp-sdk), with no access to its host's Docker. Up to
 # three jobs run at once, so it has limit = 3. With the
 # project's instance runners off, nothing runs on GitLab's hosted runners
 stages:
@@ -47,13 +47,11 @@ build-ps3:
       - rpcs3/build/
     expire_in: 1 week
 
-# The PSP's modules and app, in pspdev's image with what vitals' own (psp/docker) adds to it
+# The PSP's modules and app, in vitals' PSP image (pspdev's toolchain with what the build needs)
 build-psp:
   stage: build
-  image: pspdev/pspdev:latest
+  image: nyirsh/vitals-psp-sdk:latest
   script:
-    # Three tries, as a runner's DNS can drop out for a minute
-    - for try in 1 2 3; do apk add --no-cache patch python3 && break; [ $try = 3 ] && exit 1; sleep 20; done
     - make -C psp DOCKER=
   artifacts:
     paths:

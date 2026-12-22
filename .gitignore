@@ -14,6 +14,7 @@
 /vita3k/build/
 __pycache__/
 *.o
+*.d
 
 # Dot files are local (.env, editors' folders), but for these
 .*

@@ -50,6 +50,7 @@ LIBS = $(MBEDTLS_LIBS)
 
 PSPSDK = $(shell psp-config --pspsdk-path)
 include $(PSPSDK)/lib/build.mak
+include ../common/deps.mk
 
 include ../common/prx.mk
 

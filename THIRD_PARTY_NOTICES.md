@@ -48,7 +48,7 @@ The Sony certificate bundle (`sony-certs.pem`) and the Sony system module shippe
 
 ### pspdev
 
-The modules and the app are built with [pspdev](https://github.com/pspdev/pspdev), in its `pspdev/pspdev` Docker image. Everything they link statically from it is under these licenses:
+The modules and the app are built with [pspdev](https://github.com/pspdev/pspdev)'s toolchain, in vitals' `nyirsh/vitals-psp-sdk` Docker image. Everything they link statically from it is under these licenses:
 
 - PSPSDK's start-up code and system library stubs, under PSPSDK's BSD license (`licenses/PSPSDK-LICENSE.txt`).
 - The app's text is drawn with FreeType (2.11.0 in the validated build), under the FreeType License (`licenses/FreeType-FTL.txt`). Portions of this software are copyright © 2021 The FreeType Project (www.freetype.org). All rights reserved.

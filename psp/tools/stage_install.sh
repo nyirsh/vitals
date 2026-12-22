@@ -8,17 +8,17 @@
 set -e
 out=build/vitals/install
 mkdir -p "$out"
-cp vitals-boot/vitals_boot.prx vitals-dns/vitals_dns.prx "$out/"
+cp -p vitals-boot/vitals_boot.prx vitals-dns/vitals_dns.prx "$out/"
 for variant in "" pq full full-pq; do
 	for level in 0 1 2; do
 		suffix=${variant:+-$variant}
 		[ "$level" = 0 ] || suffix="$suffix-debug$level"
-		cp "vitals-ssl/obj/${variant:+$variant-}debug$level/libssl.prx" "$out/libssl$suffix.prx"
+		cp -p "vitals-ssl/obj/${variant:+$variant-}debug$level/libssl.prx" "$out/libssl$suffix.prx"
 	done
 done
-cp vitals-http/obj/debug0/libhttp.prx "$out/"
+cp -p vitals-http/obj/debug0/libhttp.prx "$out/"
 for level in 1 2; do
-	cp "vitals-http/obj/debug$level/libhttp.prx" "$out/libhttp-debug$level.prx"
+	cp -p "vitals-http/obj/debug$level/libhttp.prx" "$out/libhttp-debug$level.prx"
 done
-cp vitals-app/assets/sony-certs.pem vitals-app/assets/redirects.txt vitals-app/assets/dns.txt "$out/"
-cp ../shared/assets/mozilla-certs.pem "$out/"
+cp -p vitals-app/assets/sony-certs.pem vitals-app/assets/redirects.txt vitals-app/assets/dns.txt "$out/"
+cp -p ../shared/assets/mozilla-certs.pem "$out/"

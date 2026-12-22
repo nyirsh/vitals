@@ -14,3 +14,4 @@ LIBS = -lpspnet_inet
 
 PSPSDK = $(shell psp-config --pspsdk-path)
 include $(PSPSDK)/lib/build.mak
+include ../common/deps.mk

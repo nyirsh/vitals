@@ -118,18 +118,21 @@ Off writes none of them.
 | `vitals-ssl/` | libssl: the Vita's vitals-ssl under Sony's PSP functions, and the Mbed TLS build (`crypto/`), which the app's curl uses too. |
 | `vitals-http/` | libhttp, with the host redirects, and its TLS on vitals' libssl or Sony's. |
 | `vitals-app/` | The app: the shared app (`../shared/app`) over the PSP's glue, the installer and the connection test. |
-| `common/` | What the modules share: their memory pool and logging. |
+| `common/` | What the modules share: their memory pool and logging, and the Makefiles' PRX link (`prx.mk`) and header tracking (`deps.mk`). |
 | `tools/` | The build's scripts: staging what the app installs. |
 | `docs/` | Notes on Sony's libraries. |
-| `docker/` | The build image: pspdev's, with what the build adds. |
 
 ## Building
 
-Everything builds in vitals' pspdev Docker image (amd64), which `make` builds the first time:
+Everything builds in a Docker image of pspdev's toolchain with what the build adds,
+[nyirsh/vitals-psp-sdk](https://hub.docker.com/r/nyirsh/vitals-psp-sdk) on Docker Hub (also
+`ghcr.io/nyirsh/vitals-psp-sdk`), for arm64 and amd64, so it runs natively on Apple silicon too.
+Docker pulls it the first time it's needed:
 
 ```
 make        # the modules and the app, into build/
 make test   # the host tests
+make pull   # a newer image
 make clean
 ```
 

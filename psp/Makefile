@@ -1,6 +1,6 @@
-# The PSP build: every module and the app are built in vitals' pspdev image (docker/Dockerfile:
-# pspdev's, with GNU patch for Mbed TLS's patches; amd64 only), with the repository mounted at
-# /vitals for the shared code. Mbed TLS 4.2 is built first, once for each of libssl's crypto
+# The PSP build: every module and the app are built in vitals' PSP image, nyirsh/vitals-psp-sdk
+# (pspdev's toolchain with what the build adds, for amd64 and arm64: native on either), with the
+# repository mounted at /vitals for the shared code. Mbed TLS 4.2 is built first, once for each of libssl's crypto
 # variants (below), into build/mbedtls<suffix>; build/mbedtls, the default's, has curl on it too, for
 # the app's downloads.
 #   make         build/vitals_boot.prx, build/vitals_dns.prx, build/libssl.prx, build/libhttp.prx and build/vitals/ (the app's folder:
@@ -19,9 +19,10 @@
 #   full      FULL    OFF
 #   full-pq   FULL    ON
 # libhttp doesn't link Mbed TLS: it has only its debug levels' builds
-IMAGE ?= vitals-pspdev
-# DOCKER= runs the build commands right here, as CI does, already in pspdev's image
-DOCKER = docker run --rm --platform linux/amd64 -v $(abspath ..):/vitals -w /vitals/psp $(IMAGE)
+# The build image, as published (also ghcr.io/nyirsh/vitals-psp-sdk); IMAGE= for another tag
+IMAGE ?= nyirsh/vitals-psp-sdk:latest
+# DOCKER= runs the build commands right here, as CI does, already in the image
+DOCKER = docker run --rm -v $(abspath ..):/vitals -w /vitals/psp $(IMAGE)
 MODULES = vitals-boot vitals-dns vitals-ssl vitals-http vitals-app
 # libssl's crypto variants besides the default (vitals-ssl's VARIANT), as above
 VARIANTS = pq full full-pq
@@ -57,11 +58,15 @@ all: image
 	mkdir -p build/vitals/licenses
 	cp ../licenses/*.txt build/vitals/licenses/
 
-# The image, when it isn't there yet; none with DOCKER= (CI's)
+# The image, pulled when it isn't there yet; none with DOCKER= (CI's)
 image:
 ifneq ($(DOCKER),)
-	@docker image inspect $(IMAGE) >/dev/null 2>&1 || docker build --platform linux/amd64 -t $(IMAGE) docker
+	@docker image inspect $(IMAGE) >/dev/null 2>&1 || docker pull $(IMAGE)
 endif
+
+# A newer image
+pull:
+	docker pull $(IMAGE)
 
 clean: image
 	$(DOCKER) sh -c 'for m in $(MODULES); do make -C $$m clean; done'
@@ -79,4 +84,4 @@ test:
 		vitals-http/src/auth.c vitals-http/src/cache.c vitals-http/src/store.c vitals-http/src/https.c ../psv/vitals-http/src/md5.c
 	build/tests/browser
 
-.PHONY: all image clean test
+.PHONY: all image pull clean test

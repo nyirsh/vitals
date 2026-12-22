@@ -43,6 +43,7 @@ EXTRA_TARGETS = EBOOT.PBP
 
 PSPSDK = $(shell psp-config --pspsdk-path)
 include $(PSPSDK)/lib/build.mak
+include ../common/deps.mk
 
 obj/%.o: %.c
 	@mkdir -p obj
@@ -67,6 +68,8 @@ MEMORY_BUILDS = $(LIBSSL_BUILDS) libhttp.prx libhttp-debug1.prx libhttp-debug2.p
 obj/module_memory_table.h: $(addprefix $(STAGING)/,$(MEMORY_BUILDS)) $(SHARED)/tools/module_memory.py
 	@mkdir -p obj
 	python3 $(SHARED)/tools/module_memory.py --out $@ $(foreach b,$(MEMORY_BUILDS),$(b)=$(STAGING)/$(b))
+	@# The script leaves an unchanged table as it was: newer than its builds now, so it isn't redone
+	@touch $@
 
 obj/install_psp.o: obj/app_files.h obj/module_memory_table.h
 
