@@ -6,8 +6,9 @@ which builds the modules first):
     build/vita3k-macos-install.sh     the same script, under its macOS name
     build/vita3k-windows-install.bat  install.ps1, a .bat that runs its PowerShell
 
-What they carry: the three debug levels' libssl and libhttp built for Vita3K (build/, make modules),
-fake-signed as Vita3K and a hacked Vita load them, both apps' Mozilla bundle, the Vita app's Sony
+What they carry: the three debug levels' libhttp and libssl built for Vita3K (build/, make modules),
+libssl's in each of its four crypto builds (Lite or Full, classic or post-quantum key exchange:
+libssl-full-pq-debug1.suprx and the like, as the Options pick), fake-signed as Vita3K and a hacked Vita load them, both apps' Mozilla bundle, the Vita app's Sony
 certificates (which Mozilla's leave out) and example redirects.txt, the changelog, the credits and
 the third-party notices with their licenses. The payload follows a line __VITALS_PAYLOAD__ as base64:
 a .tar.gz for the shell script, a .zip for Windows', both the same byte for byte at every build of
@@ -27,6 +28,8 @@ HERE = Path(__file__).resolve().parent
 REPOSITORY = HERE.parent
 MARKER = "__VITALS_PAYLOAD__"
 LEVELS = ("", "-debug1", "-debug2")
+# libssl's crypto suffixes, before the debug level's (shared/app/installed.h's vitals_crypto_suffix)
+CRYPTO = ("", "-pq", "-full", "-full-pq")
 # A zip's earliest date, for builds that don't depend on when they ran
 ZIP_DATE = (1980, 1, 1, 0, 0, 0)
 
@@ -34,9 +37,11 @@ ZIP_DATE = (1980, 1, 1, 0, 0, 0)
 def collect(build):
     """(name in the payload, bytes) for everything the installers carry"""
     sources = []
-    for module, folder in (("libssl", "vitals-ssl"), ("libhttp", "vitals-http")):
+    for crypto in CRYPTO:
         for level in LEVELS:
-            sources.append((f"{module}{level}.suprx", build / f"{folder}{level}" / f"{module}.suprx"))
+            sources.append((f"libssl{crypto}{level}.suprx", build / f"vitals-ssl{crypto}{level}" / "libssl.suprx"))
+    for level in LEVELS:
+        sources.append((f"libhttp{level}.suprx", build / f"vitals-http{level}" / "libhttp.suprx"))
     sources += [
         ("cacert.pem", REPOSITORY / "shared/assets/mozilla-certs.pem"),
         ("sony-certs.pem", REPOSITORY / "psv/vitals-app/assets/sony-certs.pem"),

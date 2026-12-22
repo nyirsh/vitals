@@ -408,6 +408,7 @@ function Show-Status {
 	Say "vitals: $(Get-StatusLine)"
 	Say "TLS: $(TlsState)"
 	Say "HTTP: $(HttpState)"
+	Say "Crypto: $(CryptoName), key exchange: $(ExchangeName)"
 	$date = Get-CertificatesDate
 	if ($date) { Say "Certificates: last update $date" }
 	if (Test-NetworkOff) { Say "RPCS3's network is off (Configuration, Network, Network Status: Connected)" }

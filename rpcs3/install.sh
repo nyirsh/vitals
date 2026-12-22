@@ -140,7 +140,7 @@ debug_level() {
 
 level_name() { case $1 in 1) echo "Basic debug" ;; 2) echo "Full debug" ;; *) echo "Off" ;; esac; }
 
-build_name() { if [ "$2" = 0 ]; then echo "$1$3.sprx"; else echo "$1$3-debug$2.sprx"; fi; }
+build_name() { if [ "$2" = 0 ]; then echo "$1${3:-}.sprx"; else echo "$1${3:-}-debug$2.sprx"; fi; }
 
 # libssl's crypto, as the app's flags/crypto.full and crypto.pq: its builds' suffix ("", -pq, -full,
 # -full-pq, before the debug level's) and its name
@@ -364,6 +364,7 @@ do_status() {
 	say "vitals: $(status_line)"
 	say "TLS: $(tls_state)"
 	say "HTTP: $(http_state)"
+	say "Crypto: $(crypto_name), key exchange: $(exchange_name)"
 	local date
 	date=$(certificates_date)
 	[ -n "$date" ] && say "Certificates: last update $date"
