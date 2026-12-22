@@ -3,7 +3,7 @@ TARGET = vitals_boot
 SHARED = ../../shared
 # The DNS rules (dns.c) on the engine and parser the Vita and the PS3 apply them with
 OBJS = main.o dns.o obj/dns_rules.o obj/dns_message.o obj/host_map.o obj/redirect_list.o
-INCDIR = $(SHARED)/dns $(SHARED)/include
+INCDIR = $(SHARED)/dns $(SHARED)/include ../common/include
 PRX_EXPORTS = exports.exp
 
 BUILD_PRX = 1

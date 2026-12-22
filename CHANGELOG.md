@@ -3,6 +3,7 @@
 ## 2.6
 
 - (PSP) Brought vitals to the PSP (firmware 6.61 with ARK-5), for games and the XMB's Internet Browser
+- (PSP) On a PSP Go, vitals can also be installed on the built-in storage: it goes where its app is started from. Not tested on a PSP Go yet
 - (PSP, Vita, PS3) New Options choice, Key exchange: Post-quantum also offers X25519MLKEM768, TLS 1.3's post-quantum hybrid key exchange, which keeps connections safe from future quantum computers at the cost of larger handshakes. Classic, the default, works as before
 - (PSP, Vita, PS3) New Options choice, Crypto: Full installs libssl with every algorithm Mbed TLS has, built for speed, using more memory. Lite, the default, is the smaller build as before
 

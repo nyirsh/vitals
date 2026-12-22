@@ -1,6 +1,11 @@
 #ifndef VITALS_PSP_PATHS_H
 #define VITALS_PSP_PATHS_H
 
+/* The card's paths: an app started from the PSP Go's built-in storage uses the same ones on ef0:
+ * (storage_psp.h), which is how they're shown then */
+const char *psp_shown_path(const char *path);
+#define VITALS_SHOWN_PATH(path) psp_shown_path(path)
+
 /* Where vitals keeps its files on the PSP, next to its modules in ms0:/vitals (the boot
  * plugin's and libhttp's logs are there too): the app's reports, its log, the Options'
  * flags and what an install writes */

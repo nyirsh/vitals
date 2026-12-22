@@ -813,7 +813,7 @@ void check_draw(uint32_t *p, const CheckService *s, int page, unsigned scroll, i
 	for (unsigned i = 0; i < s->redirect_count; ++i)
 		states[i] = s->redirects[i].result.state;
 	state = summarize(states, s->redirect_count, s->complete, summary, sizeof(summary));
-	summary_row(p, 269, "Redirections", CHECK_REDIRECTS_PATH, summary, state);
+	summary_row(p, 269, "Redirections", VITALS_SHOWN_PATH(CHECK_REDIRECTS_PATH), summary, state);
 	/* The DNS rules: Off while flags/dns.off is there, and "Not applied" when every rule tested
 	 * got the server's own answer, which is what DNS rules that aren't running this boot give */
 	unsigned dns_passed = 0, dns_failed = 0;
@@ -829,7 +829,7 @@ void check_draw(uint32_t *p, const CheckService *s, int page, unsigned scroll, i
 	} else if (state == CHECK_FAIL && dns_passed == 0 && dns_failed > 1) {
 		snprintf(summary, sizeof(summary), "Not applied");
 	}
-	summary_row(p, 311, "DNS rules", CHECK_DNS_PATH, summary, state);
+	summary_row(p, 311, "DNS rules", VITALS_SHOWN_PATH(CHECK_DNS_PATH), summary, state);
 	rect(p, X(28), Y(353), X(904), 1, panel);
 	if (page == CHECK_PAGE_CIPHERS) {
 		text(p, X(28), Y(362), "Cipher suites", white, 23);
@@ -894,9 +894,10 @@ void check_draw(uint32_t *p, const CheckService *s, int page, unsigned scroll, i
 		}
 	} else if (page == CHECK_PAGE_REDIRECTS) {
 		text(p, X(28), Y(362), "Host redirects", white, 23);
-		if (s->redirect_count == 0)
-			text(p, X(28), Y(407), "No redirects listed in " CHECK_REDIRECTS_PATH ".", muted, 20);
-		else {
+		if (s->redirect_count == 0) {
+			snprintf(line, sizeof(line), "No redirects listed in %s.", VITALS_SHOWN_PATH(CHECK_REDIRECTS_PATH));
+			text(p, X(28), Y(407), line, muted, 20);
+		} else {
 			snprintf(line, sizeof(line), "%u listed / Hold arrows or stick", s->redirect_count);
 			text(p, X(932) - width(line, 16), Y(370), line, muted, 16);
 		}
@@ -938,9 +939,10 @@ void check_draw(uint32_t *p, const CheckService *s, int page, unsigned scroll, i
 		}
 	} else if (page == CHECK_PAGE_DNS) {
 		text(p, X(28), Y(362), "DNS rules", white, 23);
-		if (s->dns_count == 0)
-			text(p, X(28), Y(407), "No rules listed in " CHECK_DNS_PATH ".", muted, 20);
-		else {
+		if (s->dns_count == 0) {
+			snprintf(line, sizeof(line), "No rules listed in %s.", VITALS_SHOWN_PATH(CHECK_DNS_PATH));
+			text(p, X(28), Y(407), line, muted, 20);
+		} else {
 			snprintf(line, sizeof(line), "%u listed / Hold arrows or stick", s->dns_count);
 			text(p, X(932) - width(line, 16), Y(370), line, muted, 16);
 		}
@@ -989,7 +991,9 @@ void check_draw(uint32_t *p, const CheckService *s, int page, unsigned scroll, i
 	snprintf(line, sizeof(line), "Details %d/%d", page + 1, CHECK_PAGE_COUNT);
 	/* A finished run that wasn't cancelled can have its report saved, once */
 	const int saveable = !busy && s->started && s->complete && !s->interrupted;
-	const char *save_label = s->report_saved > 0   ? "Saved to " VITALS_REPORTS_DIRECTORY "/"
+	char saved[96];
+	snprintf(saved, sizeof(saved), "Saved to %s/", VITALS_SHOWN_PATH(VITALS_REPORTS_DIRECTORY));
+	const char *save_label = s->report_saved > 0   ? saved
 	                         : s->report_saved < 0 ? "Save failed, retry"
 	                                               : "Save report";
 	const AppHint hints[] = {

@@ -17,6 +17,7 @@
 #include "dns.h"
 
 #include "dns_rules.h"
+#include "vitals/storage.h"
 
 #include <pspkernel.h>
 #include <pspsdk.h>
@@ -25,9 +26,10 @@
 #include <systemctrl.h>
 #include <string.h>
 
-#define DNS_LIST_PATH "ms0:/vitals/dns.txt"
-#define DNS_OFF_PATH "ms0:/vitals/flags/dns.off"
-#define DNS_MODULE_PATH "ms0:/vitals/vitals_dns.prx"
+/* The card's, or the PSP Go's built-in storage's (dns_start) */
+static char g_list_path[] = "ms0:/vitals/dns.txt";
+static char g_off_path[] = "ms0:/vitals/flags/dns.off";
+static char g_module_path[] = "ms0:/vitals/vitals_dns.prx";
 #define DNS_MODULE_NAME "vitals_dns"
 #define RESOLVER_MODULE "sceNetResolver_Library"
 /* sceNetInet's, as the resolver imports them, and vitals_dns.prx's (VitalsDnsHook, the first 4
@@ -49,9 +51,9 @@ static unsigned char g_message[VITALS_DNS_MESSAGE_MAX], g_out[VITALS_DNS_MESSAGE
 static int read_list(unsigned int offset, void *buffer, unsigned int size)
 {
 	SceIoStat status;
-	if (offset == 0 && sceIoGetstat(DNS_OFF_PATH, &status) >= 0)
+	if (offset == 0 && sceIoGetstat(g_off_path, &status) >= 0)
 		return -1;
-	SceUID fd = sceIoOpen(DNS_LIST_PATH, PSP_O_RDONLY, 0);
+	SceUID fd = sceIoOpen(g_list_path, PSP_O_RDONLY, 0);
 	if (fd < 0)
 		return fd;
 	int rc = sceIoLseek32(fd, (int)offset, PSP_SEEK_SET);
@@ -145,11 +147,11 @@ static int hook_resolver(SceSize args, void *argp)
 {
 	(void)args, (void)argp;
 	if (sceKernelFindModuleByName(DNS_MODULE_NAME) == NULL) {
-		SceUID id = sceKernelLoadModule(DNS_MODULE_PATH, 0, NULL);
+		SceUID id = sceKernelLoadModule(g_module_path, 0, NULL);
 		int status = 0;
 		int rc = id < 0 ? id : sceKernelStartModule(id, 0, NULL, &status, NULL);
 		if (rc < 0) {
-			g_log("dns: " DNS_MODULE_PATH " wasn't loaded; the DNS rules don't apply", NULL, NULL, NULL);
+			g_log("dns: ", g_module_path, " wasn't loaded; the DNS rules don't apply", NULL);
 			sceKernelExitDeleteThread(0);
 			return 0;
 		}
@@ -158,7 +160,7 @@ static int hook_resolver(SceSize args, void *argp)
 	             point_import(NID_RECVFROM, NID_HOOK_RECVFROM, "recvfrom");
 	sctrlFlushCache();
 	if (hooked)
-		g_log("dns: the resolver's lookups go through the DNS rules (" DNS_LIST_PATH ")", NULL, NULL, NULL);
+		g_log("dns: the resolver's lookups go through the DNS rules (", g_list_path, ")", NULL);
 	sceKernelExitDeleteThread(0);
 	return 0;
 }
@@ -174,8 +176,11 @@ static int module_starting(SceModule *module)
 	return g_previous != NULL ? g_previous(module) : 0;
 }
 
-void dns_start(FindImport find_import, DnsLog log)
+void dns_start(FindImport find_import, DnsLog log, int storage)
 {
+	vitals_storage_move(g_list_path, storage);
+	vitals_storage_move(g_off_path, storage);
+	vitals_storage_move(g_module_path, storage);
 	g_find_import = find_import;
 	g_log = log;
 	vitals_dns_rules_init(&g_rules, read_list);

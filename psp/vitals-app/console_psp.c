@@ -8,6 +8,7 @@
 #include "http.h"
 #include "platform.h"
 #include "psp_app.h"
+#include "storage_psp.h"
 #include "vitals_paths.h"
 
 #include <pspkernel.h>
@@ -18,8 +19,13 @@
 
 static char app_folder[256] = "ms0:/PSP/GAME/vitals";
 
+/* The Logs switch's words, with the folder's name */
+static char log_meaning[64] = "Debug output goes to " VITALS_LOGS_DIRECTORY;
+
 void psp_app_set_source(const char *eboot)
 {
+	psp_storage_start(eboot);
+	psp_storage_line(log_meaning);
 	const char *slash = strrchr(eboot, '/');
 	if (slash != NULL && (size_t)(slash - eboot) < sizeof(app_folder))
 		snprintf(app_folder, sizeof(app_folder), "%.*s", (int)(slash - eboot), eboot);
@@ -123,7 +129,7 @@ const ConsoleSwitch *console_switch(unsigned index)
 }
 
 static const ConsoleSwitchState log_states[] = {
-    {"File", "Debug output goes to " VITALS_LOGS_DIRECTORY, CONSOLE_TONE_USUAL, 0},
+    {"File", log_meaning, CONSOLE_TONE_USUAL, 0},
 };
 static const ConsoleSwitch log_switch = {"Logs", {NULL, NULL, NULL}, log_states, 1, NULL};
 

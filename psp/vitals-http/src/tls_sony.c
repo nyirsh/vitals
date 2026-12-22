@@ -15,6 +15,8 @@
 
 #include "vitals/ca_scan.h"
 #include "vitals/path.h"
+#include "vitals/storage.h"
+#include "vitals_psp.h"
 
 #include <pspiofilemgr.h>
 #include <pspnet_inet.h>
@@ -417,13 +419,14 @@ static int issued_by_root(void *cert)
 	RootSearch search = {-1, cert, NULL, 0, 0, 0};
 	VitalsCaScanner *scanner = vh_alloc(VITALS_CA_SCANNER_SIZE(CA_LIST_CHUNK));
 	search.der = vh_alloc(DER_MAX);
-	search.fd = sceIoOpen(CA_LIST, PSP_O_RDONLY, 0);
+	char path[VITALS_STORAGE_PATH_MAX];
+	search.fd = sceIoOpen(vitals_psp_path(CA_LIST, path, sizeof(path)), PSP_O_RDONLY, 0);
 	int rc = -1;
 	if (scanner != NULL && search.der != NULL && search.fd >= 0) {
 		scanner->chunk_size = CA_LIST_CHUNK;
 		rc = vitals_ca_scan(scanner, CA_LIST_LIMIT, read_ca_list, &search, found_block, &search);
 	} else
-		VH_LOG("Sony's CA list: %s", search.fd < 0 ? "can't open " CA_LIST : "out of memory");
+		VH_LOG("Sony's CA list: %s", search.fd < 0 ? "can't open sony-certs.pem" : "out of memory");
 	if (search.fd >= 0)
 		sceIoClose(search.fd);
 	vh_free(search.der);

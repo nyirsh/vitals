@@ -53,6 +53,12 @@ typedef struct {
 	char ja3[65], ja4[129], alpn[96];
 } CheckHandshake;
 
+/* A path as the screens and the report name it: itself, unless the console's vitals_paths.h says
+ * otherwise (the PSP's, whose files can be on either of two storages) */
+#ifndef VITALS_SHOWN_PATH
+#define VITALS_SHOWN_PATH(path) (path)
+#endif
+
 /* Host redirects as the console's redirects.txt lists them, at most as many as vitals applies */
 #define CHECK_REDIRECTS_PATH VITALS_REDIRECTS
 #define CHECK_REDIRECT_MAX 32

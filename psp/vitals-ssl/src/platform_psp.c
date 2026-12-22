@@ -5,6 +5,7 @@
 
 #include "vitals/log.h"
 #include "vitals/path.h"
+#include "vitals/storage.h"
 #include "vitals/switches.h" /* VITALS_TLS_OPTION_*: its paths are the Vita's */
 #include "vitals_psp.h"
 
@@ -186,7 +187,8 @@ static uint32_t g_part_size[VS_STORE_PARTS];
 static int read_part(unsigned part, uint32_t offset, void *buffer, uint32_t size)
 {
     int result;
-    SceUID fd = sceIoOpen(g_store_parts[part], PSP_O_RDONLY, 0);
+    char path[VITALS_STORAGE_PATH_MAX];
+    SceUID fd = sceIoOpen(vitals_psp_path(g_store_parts[part], path, sizeof(path)), PSP_O_RDONLY, 0);
     if (fd < 0)
         return fd;
     if (buffer == NULL)
@@ -257,10 +259,12 @@ int vs_platform_ca_saved_read(void *context, uint32_t offset, void *buffer, uint
 int vs_platform_tls_options(void)
 {
     SceIoStat status;
-    if (sceIoGetstat(VITALS_DIRECTORY "/flags/resumption.off", &status) >= 0)
+    char path[VITALS_STORAGE_PATH_MAX];
+    if (sceIoGetstat(vitals_psp_path(VITALS_DIRECTORY "/flags/resumption.off", path, sizeof(path)), &status) >= 0)
         return VITALS_TLS_OPTION_NO_RESUMPTION;
-    return sceIoGetstat(VITALS_DIRECTORY "/flags/resumption.fast", &status) >= 0 ? VITALS_TLS_OPTION_FAST_RESUMPTION
-                                                                                 : 0;
+    return sceIoGetstat(vitals_psp_path(VITALS_DIRECTORY "/flags/resumption.fast", path, sizeof(path)), &status) >= 0
+               ? VITALS_TLS_OPTION_FAST_RESUMPTION
+               : 0;
 }
 
 /* Sony's PSP libhttp gives its connection as the argument (6.61's: its callback reads the check's

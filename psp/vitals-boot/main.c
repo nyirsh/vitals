@@ -19,7 +19,10 @@
  *
  * Its log, ms0:/vitals/boot.txt, follows the debug output the app sets (flags/debug.<level>), as
  * libssl's and libhttp's do: Off writes nothing, Basic what it replaced and the utility's blocks,
- * Full each of the module manager's calls on vitals' files too */
+ * Full each of the module manager's calls on vitals' files too.
+ *
+ * All of these are on the storage ARK loaded the plugin from: ms0:, or on a PSP Go also its built-in
+ * ef0: (use_storage) */
 
 #include <pspkernel.h>
 #include <pspsdk.h>
@@ -29,12 +32,14 @@
 #include <string.h>
 
 #include "dns.h"
+#include "vitals/storage.h"
 
 PSP_MODULE_INFO("vitals_boot", PSP_MODULE_KERNEL, 0, 1);
 
-#define LOG_PATH "ms0:/vitals/boot.txt"
-#define DEBUG_BASIC_PATH "ms0:/vitals/flags/debug.1"
-#define DEBUG_FULL_PATH "ms0:/vitals/flags/debug.2"
+/* The card's paths, made the built-in storage's at start when that's where vitals is (use_storage) */
+static char log_path[] = "ms0:/vitals/boot.txt";
+static char debug_basic_path[] = "ms0:/vitals/flags/debug.1";
+static char debug_full_path[] = "ms0:/vitals/flags/debug.2";
 #define NID_IO_OPEN 0x109F50BC /* IoFileMgrForKernel sceIoOpen, unchanged since 1.x */
 /* SystemCtrlForKernel's sctrlHENFindImport, as ARK-5 exports it (the hash of its name). The SDK's
  * stub imports it under 0x39DF1C8B, which ARK-5 doesn't export, so it's found at run time */
@@ -44,11 +49,11 @@ PSP_MODULE_INFO("vitals_boot", PSP_MODULE_KERNEL, 0, 1);
 typedef struct
 {
 	const char *sony;
-	const char *vitals;
-	const char *off; /* the flag that leaves Sony's */
+	char vitals[32];
+	char off[32]; /* the flag that leaves Sony's */
 } Replacement;
 
-static const Replacement replacements[] = {
+static Replacement replacements[] = {
 	{"flash0:/kd/libhttp.prx", "ms0:/vitals/libhttp.prx", "ms0:/vitals/flags/http.off"},
 	{"flash0:/kd/libssl.prx", "ms0:/vitals/libssl.prx", "ms0:/vitals/flags/tls.off"},
 };
@@ -64,7 +69,7 @@ static void log_text(const char *first, const char *second)
 {
 	if (log_level == 0)
 		return;
-	SceUID fd = sceIoOpen(LOG_PATH, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_APPEND, 0777);
+	SceUID fd = sceIoOpen(log_path, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_APPEND, 0777);
 	if (fd < 0)
 		return;
 	sceIoWrite(fd, first, strlen(first));
@@ -78,7 +83,7 @@ static void log_parts(const char *a, const char *b, const char *c, const char *d
 {
 	if (log_level == 0)
 		return;
-	SceUID fd = sceIoOpen(LOG_PATH, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_APPEND, 0777);
+	SceUID fd = sceIoOpen(log_path, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_APPEND, 0777);
 	if (fd < 0)
 		return;
 	const char *parts[4] = {a, b, c, d};
@@ -322,11 +327,27 @@ static void grow_utility_block(u32 near, const Replacement *replacement)
 	log_call("  utility block grown", before, ours, after);
 }
 
+/* Where vitals is: ARK gives a plugin its own path as it starts it. Without one, wherever the plugin's
+ * file is, as libssl and libhttp look for it (common/src/storage.c) */
+static int use_storage(SceSize args, const void *argp)
+{
+	int storage = args > 4 ? vitals_storage_of(argp) : -1;
+	if (storage < 0)
+		storage = vitals_storage_find(flag_exists);
+	vitals_storage_move(log_path, storage);
+	vitals_storage_move(debug_basic_path, storage);
+	vitals_storage_move(debug_full_path, storage);
+	for (unsigned int i = 0; i < REPLACEMENT_COUNT; i++) {
+		vitals_storage_move(replacements[i].vitals, storage);
+		vitals_storage_move(replacements[i].off, storage);
+	}
+	return storage;
+}
+
 int module_start(SceSize args, void *argp)
 {
-	(void)args;
-	(void)argp;
-	log_level = flag_exists(DEBUG_FULL_PATH) ? 2 : flag_exists(DEBUG_BASIC_PATH) ? 1 : 0;
+	int storage = use_storage(args, argp);
+	log_level = flag_exists(debug_full_path) ? 2 : flag_exists(debug_basic_path) ? 1 : 0;
 	/* sceKernelTotalFreeMemSize and sceKernelMaxFreeMemSize: the user partition's */
 	total_free = (FreeMemory)sctrlHENFindFunction("sceSystemMemoryManager", "SysMemUserForUser", 0xF919F628);
 	largest_free = (FreeMemory)sctrlHENFindFunction("sceSystemMemoryManager", "SysMemUserForUser", 0xA291F107);
@@ -386,7 +407,7 @@ int module_start(SceSize args, void *argp)
 		for (unsigned int i = 0; i < REPLACEMENT_COUNT; i++)
 			if (!sony_library[i])
 				grow_utility_block(utility, &replacements[i]);
-	dns_start(find_import, log_parts);
+	dns_start(find_import, log_parts, storage);
 	sctrlFlushCache();
 	log_text("vitals-boot 0.2: watching module loads", NULL);
 	return 0;

@@ -25,7 +25,7 @@ VITA_SSL = ../../psv/vitals-ssl
 
 OBJS = $(addprefix $(LEVEL)/,psp_ssl.o platform_psp.o crypto_psp.o assert.o imports.o \
 	core.o connection.o certificate.o vitals.o ca_index.o ca_scan.o signature_memo.o session_cache.o \
-	pool.o log.o printf_small.o)
+	pool.o storage.o log.o printf_small.o)
 PRX_EXPORTS = exports.exp
 
 BUILD_PRX = 1

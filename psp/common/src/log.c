@@ -6,6 +6,7 @@
 #include "vitals_psp.h"
 #include "vitals/log.h"
 #include "vitals/path.h"
+#include "vitals/storage.h"
 
 #include <pspiofilemgr.h>
 #include <pspkernel.h>
@@ -23,8 +24,9 @@ static int g_folder_made;
 
 void vitals_psp_log(const char *format, ...)
 {
+    char path[VITALS_STORAGE_PATH_MAX];
     if (!g_folder_made) {
-        sceIoMkdir(LOG_FOLDER, 0777);
+        sceIoMkdir(vitals_psp_path(LOG_FOLDER, path, sizeof(path)), 0777);
         g_folder_made = 1;
     }
     char line[320];
@@ -40,7 +42,7 @@ void vitals_psp_log(const char *format, ...)
     if ((size_t)used > sizeof(line) - 2)
         used = (int)sizeof(line) - 2;
     line[used++] = '\n';
-    SceUID fd = sceIoOpen(LOG_PATH, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_APPEND, 0777);
+    SceUID fd = sceIoOpen(vitals_psp_path(LOG_PATH, path, sizeof(path)), PSP_O_WRONLY | PSP_O_CREAT | PSP_O_APPEND, 0777);
     if (fd >= 0) {
         sceIoWrite(fd, line, (SceSize)used);
         sceIoClose(fd);

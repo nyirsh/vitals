@@ -9,6 +9,8 @@
 
 #include "console.h"
 #include "http.h"
+#include "platform.h"
+#include "storage_psp.h"
 #include "vitals_paths.h"
 #include "vitals/log.h"
 #include "vitals/redirect_list.h"
@@ -62,7 +64,8 @@ static int read_redirects(unsigned int offset, void *buffer, unsigned int size)
 
 static unsigned load_redirects(const char *path, CheckRedirect *list, unsigned max)
 {
-	redirect_fd = sceIoOpen(path, PSP_O_RDONLY, 0);
+	char buffer[PSP_PATH_MAX];
+	redirect_fd = sceIoOpen(psp_path(path, buffer), PSP_O_RDONLY, 0);
 	if (redirect_fd < 0)
 		return 0;
 	unsigned count = check_run_read_rules(read_redirects, list, max);
@@ -98,9 +101,8 @@ static void backend_parts(CheckParts *parts)
 	vitals_ssl = parts->tls = vitalsSslTlsErrorIsMemory(0) == 0;
 	/* vitals' libhttp applies the redirect list, and vitals-boot the DNS rules, unless the Options
 	 * turned them off */
-	SceIoStat status;
-	parts->redirects_off = sceIoGetstat(VITALS_REDIRECTS_OFF, &status) >= 0;
-	parts->dns_off = sceIoGetstat(VITALS_DNS_OFF, &status) >= 0;
+	parts->redirects_off = platform_file_exists(VITALS_REDIRECTS_OFF);
+	parts->dns_off = platform_file_exists(VITALS_DNS_OFF);
 	parts->vitals = parts->http == 1 && parts->tls == 1;
 	parts->http_outdated = parts->http != 1;
 	VITALS_LOG("libhttp: %s %s, libssl: %s", vitals_http == 1 ? "vitals'" : vitals_http == 0 ? "Sony's" : "unknown",
@@ -228,12 +230,13 @@ static int save_report(const CheckService *s, char *path, size_t path_size)
 		local = (CheckReportTime){now.year, now.month, now.day, now.hour, now.minute, now.second};
 	check_report_path(path, path_size, VITALS_REPORTS_DIRECTORY, "connection-test", have_time ? &local : NULL,
 	                  http_now_ms());
+	psp_storage_line(path);
 	CheckReport report = {malloc(REPORT_MAX), 0, REPORT_MAX};
 	if (report.data == NULL)
 		return -1;
 	check_report_write(&report_format, s, &report);
-	sceIoMkdir(VITALS_DIRECTORY, 0777);
-	sceIoMkdir(VITALS_REPORTS_DIRECTORY, 0777);
+	(void)platform_make_folder(VITALS_DIRECTORY);
+	(void)platform_make_folder(VITALS_REPORTS_DIRECTORY);
 	int rc = -1;
 	SceUID fd = sceIoOpen(path, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
 	if (fd >= 0) {

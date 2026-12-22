@@ -11,7 +11,7 @@ endif
 LEVEL = obj/debug$(DEBUG)
 TARGET = $(LEVEL)/libhttp
 
-OBJS = $(addprefix $(LEVEL)/,http.o cookie.o https.o auth.o cache.o store.o pool.o net.o tls.o tls_sony.o redirect.o host_map.o redirect_list.o ca_scan.o \
+OBJS = $(addprefix $(LEVEL)/,http.o cookie.o https.o auth.o cache.o store.o pool.o storage.o net.o tls.o tls_sony.o redirect.o host_map.o redirect_list.o ca_scan.o \
 	imports.o log.o printf_small.o)
 # tls_sony.c's dates and the stores' time
 LIBS = -lpsprtc

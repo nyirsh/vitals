@@ -10,8 +10,9 @@
  *   sony-certs.pem                       ms0:/vitals/system/, as it is (6.61's CA list)
  *   mozilla-certs.pem                    ms0:/vitals/system/, without Sony's certificates
  *   redirects.txt, dns.txt               ms0:/vitals/, only where there are none: they're the user's
- * with installed.txt, flags/debug.<level> and flags/crypto.full and crypto.pq (installed.h). Every file is checked against its size
- * before anything changes, and each is written next to its place and renamed over it, so a copy cut
+ * all on the storage the app was started from: on a PSP Go ms0: here may be its built-in ef0:
+ * (storage_psp.h). With installed.txt, flags/debug.<level> and flags/crypto.full and crypto.pq
+ * (installed.h). Every file is checked against its size before anything changes, and each is written next to its place and renamed over it, so a copy cut
  * short leaves the old one. Uninstalling leaves the user's lists, flags/, reports/ and
  * custom-certs.pem, as on the other consoles */
 
@@ -23,6 +24,7 @@
 #include "platform.h"
 #include "plugins_txt.h"
 #include "psp_app.h"
+#include "storage_psp.h"
 #include "vitals_paths.h"
 
 #include "vitals/log.h"
@@ -68,6 +70,24 @@ static const char *crypto_name(VitalsCrypto crypto)
 	return names[crypto.full ? 1 : 0][crypto.post_quantum ? 1 : 0];
 }
 
+/* The screen's note, given each line with the paths of the storage the app works on. One operation
+ * runs at a time */
+static VitalsNote screen_note;
+
+static void shown_note(const char *line)
+{
+	char text[192];
+	snprintf(text, sizeof(text), "%s", line);
+	psp_storage_line(text);
+	screen_note(text);
+}
+
+static VitalsNote note_shown(VitalsNote note)
+{
+	screen_note = note;
+	return shown_note;
+}
+
 static void notef(VitalsNote note, const char *format, ...) __attribute__((format(printf, 2, 3)));
 static void notef(VitalsNote note, const char *format, ...)
 {
@@ -76,6 +96,7 @@ static void notef(VitalsNote note, const char *format, ...)
 	va_start(arguments, format);
 	vsnprintf(line, sizeof(line), format, arguments);
 	va_end(arguments);
+	psp_storage_line(line);
 	VITALS_LOG("install: %s", line);
 	note(line);
 }
@@ -89,8 +110,9 @@ static void app_install_file(const char *name, char *path, size_t size)
 
 static long file_size(const char *path)
 {
+	char buffer[PSP_PATH_MAX];
 	SceIoStat status;
-	return sceIoGetstat(path, &status) >= 0 ? (long)status.st_size : -1;
+	return sceIoGetstat(psp_path(path, buffer), &status) >= 0 ? (long)status.st_size : -1;
 }
 
 /* A whole file of at most limit bytes, NUL-terminated (*length without it), or NULL */
@@ -294,6 +316,14 @@ int vitals_install_run(int debug_level, VitalsCrypto crypto, VitalsNote note)
 {
 	if (debug_level < 0 || debug_level >= VITALS_DEBUG_LEVEL_COUNT)
 		debug_level = 0;
+	note = note_shown(note);
+	/* One install at a time: ARK loads one boot plugin of the two, and the rest could be the other's */
+	const char *other = psp_storage_other_install();
+	if (other != NULL) {
+		notef(note, "vitals is already installed on %s", other);
+		note("Nothing was changed: uninstall it first, with the app copied there");
+		return -1;
+	}
 	if (check_release(debug_level, crypto, note) < 0)
 		return -1;
 	make_folders();
@@ -319,6 +349,7 @@ int vitals_install_run(int debug_level, VitalsCrypto crypto, VitalsNote note)
 
 int vitals_uninstall_run(VitalsNote note)
 {
+	note = note_shown(note);
 	if (edit_plugins_txt(0, note) < 0)
 		return -1;
 	(void)vitals_debug_write(0);
@@ -338,8 +369,9 @@ int vitals_uninstall_run(VitalsNote note)
 	}
 	static const char *const folders[] = {VITALS_SYSTEM_DIRECTORY, VITALS_LOGS_DIRECTORY, VITALS_FLAGS_DIRECTORY,
 	                                      VITALS_REPORTS_DIRECTORY, VITALS_DIRECTORY};
+	char buffer[PSP_PATH_MAX];
 	for (size_t i = 0; i < sizeof(folders) / sizeof(folders[0]); ++i)
-		if (sceIoRmdir(folders[i]) >= 0)
+		if (sceIoRmdir(psp_path(folders[i], buffer)) >= 0)
 			notef(note, "Deleted %s", folders[i]);
 	return 0;
 }
@@ -354,6 +386,7 @@ static void download_log(const char *line)
  * Mozilla's part of the store; nothing changes when it can't be had. Sony's list stays as installed */
 int vitals_install_update_certificates(VitalsNote note)
 {
+	note = note_shown(note);
 	if (!vitals_install_detect()) {
 		note("vitals isn't installed: Install puts the certificates in");
 		return -1;
@@ -388,15 +421,16 @@ int vitals_install_update_certificates(VitalsNote note)
 	return 0;
 }
 
-/* Mozilla's part's date, the PSP's clock's (files keep local time on the memory stick) */
+/* Mozilla's part's date, the PSP's clock's (files keep local time) */
 void vitals_certificates_date(char *text, size_t size, int *stale)
 {
 	*stale = 0;
 	if (size == 0)
 		return;
 	text[0] = '\0';
+	char buffer[PSP_PATH_MAX];
 	SceIoStat status;
-	if (sceIoGetstat(VITALS_BUNDLE, &status) < 0)
+	if (sceIoGetstat(psp_path(VITALS_BUNDLE, buffer), &status) < 0)
 		return;
 	ScePspDateTime when = status.sce_st_mtime, today;
 	snprintf(text, size, "%04u-%02u-%02u", when.year, when.month, when.day);
@@ -411,6 +445,7 @@ int vitals_install_set_builds(int debug_level, VitalsCrypto crypto, VitalsNote n
 {
 	if (debug_level < 0 || debug_level >= VITALS_DEBUG_LEVEL_COUNT)
 		return -1;
+	note = note_shown(note);
 	if (check_app_file("vitals_boot.prx", note) < 0 || check_app_file("vitals_dns.prx", note) < 0 ||
 	    check_app_file(libssl_build(debug_level, crypto), note) < 0 ||
 	    check_app_file(libhttp_builds[debug_level], note) < 0) {

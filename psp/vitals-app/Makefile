@@ -15,7 +15,7 @@ PSP_FW_VERSION = 660
 APP_OBJS = app ui font model changelog switches check_run check_service check_report input \
 	release_version release_check release_fetch installed module_memory app_log ca_update download
 SRC_OBJS = host_map redirect_list store_certs
-PSP_OBJS = main platform_psp files_psp font_psp app_log_psp console_psp install_psp plugins_txt http check \
+PSP_OBJS = main platform_psp files_psp storage_psp font_psp app_log_psp console_psp install_psp plugins_txt http check \
 	check_model crypto_psp
 OBJS = $(addprefix obj/,$(addsuffix .o,$(PSP_OBJS) $(APP_OBJS) $(SRC_OBJS))) obj/font_data.o obj/imports.o
 
@@ -26,7 +26,7 @@ MBEDTLS_SRC = $(MBEDTLS)/_deps/vitals_mbedtls-src
 MBEDTLS_LIB = $(MBEDTLS)/_deps/vitals_mbedtls-build
 CURL = $(MBEDTLS)/_deps/vitals_curl
 VITA_SSL = ../../psv/vitals-ssl
-INCDIR = . obj $(SHARED)/app $(SHARED)/include $(PSPDEV)/psp/include/freetype2 $(CURL)-src/include \
+INCDIR = . obj $(SHARED)/app $(SHARED)/include ../common/include $(PSPDEV)/psp/include/freetype2 $(CURL)-src/include \
 	../vitals-ssl/crypto $(VITA_SSL)/src $(MBEDTLS_SRC)/include $(MBEDTLS_SRC)/tf-psa-crypto/include \
 	$(MBEDTLS_SRC)/tf-psa-crypto/drivers/builtin/include $(MBEDTLS_LIB)/tf-psa-crypto/include
 CFLAGS = -O2 -G0 -std=gnu11 -Wall -Wextra -Werror -DVITALS_VERSION='"$(VITALS_VERSION)"' \

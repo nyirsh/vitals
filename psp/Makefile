@@ -72,10 +72,17 @@ clean: image
 	$(DOCKER) sh -c 'for m in $(MODULES); do make -C $$m clean; done'
 	rm -rf build
 
-# The host tests, with this machine's compiler: the app's PLUGINS.TXT editor (vitals-app/tests). The
+# The host tests, with this machine's compiler: which storage vitals is on (common/tests) and
+# the app's PLUGINS.TXT editor (vitals-app/tests). The
 # DNS rules' engine is tested with the PS3's (../ps3/tests/host)
 test:
 	mkdir -p build/tests
+	cc -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined -Icommon/include \
+		-o build/tests/storage common/tests/test_storage.c
+	build/tests/storage
+	cc -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ivitals-app/tests/stubs -Ivitals-app \
+		-I../shared/app -Icommon/include -o build/tests/storage_psp vitals-app/tests/test_storage_psp.c vitals-app/storage_psp.c
+	build/tests/storage_psp
 	cc -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ivitals-app \
 		-o build/tests/plugins_txt vitals-app/tests/test_plugins_txt.c vitals-app/plugins_txt.c
 	build/tests/plugins_txt

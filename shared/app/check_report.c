@@ -57,7 +57,7 @@ void check_report_write(const CheckReportFormat *format, const CheckService *s, 
 		add_result(format, report, &s->badssl[i]);
 	}
 
-	check_report_add(report, "\nHost redirects (" CHECK_REDIRECTS_PATH ")=%u\n", s->redirect_count);
+	check_report_add(report, "\nHost redirects (%s)=%u\n", VITALS_SHOWN_PATH(CHECK_REDIRECTS_PATH), s->redirect_count);
 	for (unsigned i = 0; i < s->redirect_count && i < CHECK_REDIRECT_MAX; ++i) {
 		const CheckRedirect *redirect = &s->redirects[i];
 		check_report_add(report, "%s -> %s\nreached=%s\n", redirect->from, redirect->to,
@@ -65,7 +65,7 @@ void check_report_write(const CheckReportFormat *format, const CheckService *s, 
 		add_result(format, report, &redirect->result);
 	}
 
-	check_report_add(report, "\nDNS rules (" CHECK_DNS_PATH ")=%u%s\n", s->dns_count,
+	check_report_add(report, "\nDNS rules (%s)=%u%s\n", VITALS_SHOWN_PATH(CHECK_DNS_PATH), s->dns_count,
 	                 s->dns_off ? ", off (flags/dns.off)" : "");
 	for (unsigned i = 0; i < s->dns_count && i < CHECK_DNS_MAX; ++i) {
 		const CheckResult *r = &s->dns[i].result;

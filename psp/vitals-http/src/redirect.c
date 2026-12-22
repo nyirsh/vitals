@@ -2,7 +2,7 @@
  * the same shared code (host_map.c, redirect_list.c): "from-host to-host" pairs, and
  * "scheme://host[:port][/prefix] scheme://host[:port][/path] [downgrade]" URL rewrites. A request's
  * URL goes through it before each exchange, a redirect's Location too: a rewrite first, else a host
- * pair. Games can open the Memory Stick, so libhttp reads the file itself. Read once per sceHttpInit,
+ * pair. Games can open the memory card, so libhttp reads the file itself. Read once per sceHttpInit,
  * on the first request, into the pool until sceHttpEnd; not read while flags/redirects.off is there */
 
 #include "vh.h"
@@ -10,6 +10,8 @@
 #include "vitals/host_map.h"
 #include "vitals/path.h"
 #include "vitals/redirect_list.h"
+#include "vitals/storage.h"
+#include "vitals_psp.h"
 
 #include <pspiofilemgr.h>
 #include <stdio.h>
@@ -129,11 +131,12 @@ static void load(void)
 		return;
 	g_loaded = 1;
 	SceIoStat status;
-	if (sceIoGetstat(REDIRECTS_OFF, &status) >= 0) {
+	char path[VITALS_STORAGE_PATH_MAX];
+	if (sceIoGetstat(vitals_psp_path(REDIRECTS_OFF, path, sizeof(path)), &status) >= 0) {
 		VH_LOG("redirects off (flags/redirects.off)");
 		return;
 	}
-	if ((g_list = sceIoOpen(REDIRECTS_PATH, PSP_O_RDONLY, 0)) < 0) {
+	if ((g_list = sceIoOpen(vitals_psp_path(REDIRECTS_PATH, path, sizeof(path)), PSP_O_RDONLY, 0)) < 0) {
 		VH_VERBOSE("no redirect list (%08X)", (unsigned)g_list);
 		g_list = -1;
 		return;

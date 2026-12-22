@@ -18,6 +18,11 @@ void *vitals_pool_alloc(size_t size);
 void *vitals_pool_calloc(size_t count, size_t size);
 void vitals_pool_free(void *pointer);
 
+/* ---- storage.c: where vitals' files are ---- */
+/* One of vitals' paths (vitals/path.h) on the storage vitals is on: path itself, or in buffer
+ * (VITALS_STORAGE_PATH_MAX, vitals/storage.h) the PSP Go's built-in storage's */
+const char *vitals_psp_path(const char *path, char *buffer, size_t size);
+
 /* ---- log.c: <name>.log in vitals' logs folder (VITALS_LOG_NAME), a line each; vitals/log.h's
  * VITALS_LOG and VITALS_VERBOSE come here at the build's level (make DEBUG=<level>) ---- */
 void vitals_psp_log(const char *format, ...) __attribute__((format(printf, 1, 2)));

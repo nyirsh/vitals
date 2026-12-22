@@ -24,6 +24,17 @@ vsh, ms0:/vitals/vitals_boot.prx, on
 Before it changes the list, it saves it as it was in `ms0:/SEPLUGINS/PLUGINS.TXT.vitals.bak`. The
 other lines are left as they are.
 
+### On a PSP Go
+
+vitals goes on the storage its app is started from. To use the Go's built-in storage, copy the app's
+folder to `ef0:/PSP/GAME/` instead: everything in this document that's under `ms0:/` is then under
+`ef0:/`, ARK's plugin list included. From a memory card it works as on the other PSPs.
+
+Keep it on one of the two. When vitals is already on the other storage, Install changes nothing and
+says so: uninstall it there first, with the app copied to that storage.
+
+This is untested: vitals hasn't been run on a PSP Go yet.
+
 ### In the XMB
 
 With the `vsh` line, the XMB's Internet Browser gets vitals' TLS and HTTP, with the same

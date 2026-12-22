@@ -2,6 +2,7 @@
  * its libhttp answers */
 
 #include "http.h"
+#include "storage_psp.h"
 #include "vitals_paths.h"
 #include "check_model.h"
 
@@ -51,12 +52,14 @@ static void unlock(void)
 }
 
 /* Diagnostic, while vitals' libhttp doesn't load through sceUtilityLoadNetModule: loads it from
- * the memory stick as a plain module, logging each step, to tell a problem of the module's from
+ * vitals' folder as a plain module, logging each step, to tell a problem of the module's from
  * one of the firmware's load path. On success the test goes on with it, as with the system's */
 static int load_vitals_directly(int utility_error)
 {
-	SceUID id = sceKernelLoadModule(VITALS_LIBHTTP, 0, NULL);
-	VITALS_LOG("diagnostic: sceKernelLoadModule(%s): 0x%08X, user memory free %u", VITALS_LIBHTTP,
+	char buffer[PSP_PATH_MAX];
+	const char *path = psp_path(VITALS_LIBHTTP, buffer);
+	SceUID id = sceKernelLoadModule(path, 0, NULL);
+	VITALS_LOG("diagnostic: sceKernelLoadModule(%s): 0x%08X, user memory free %u", path,
 	           (unsigned)id, (unsigned)sceKernelTotalFreeMemSize());
 	if (id < 0)
 		return utility_error;
