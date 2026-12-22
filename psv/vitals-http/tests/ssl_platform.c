@@ -135,3 +135,16 @@ unsigned int vs_platform_thread_id(void)
 {
     return 0;
 }
+
+/* As the Vita's libhttp lays out its check's argument: the flags, then the host name */
+uintptr_t vs_platform_verify_flags(const void *callback, const void *argument)
+{
+    (void)callback;
+    return argument != NULL ? (uintptr_t)((const void *const *)argument)[0] : 0;
+}
+
+const char *vs_platform_verify_host(const void *callback, const void *argument)
+{
+    (void)callback;
+    return argument != NULL ? ((const char *const *)argument)[1] : NULL;
+}
