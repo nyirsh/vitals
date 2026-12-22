@@ -115,6 +115,9 @@ int main(int argc, char **argv)
 	/* A newer release on GitHub and GitLab, next to the version */
 	AppHome newer = home2;
 	newer.status.latest_release = "2.2";
+	/* With the card the app shows for it */
+	newer.warning_title = "vitals 2.2 is available";
+	newer.warning_text = "Download it from github.com/nyirsh/vitals/releases";
 	app_draw_home(canvas, &newer);
 	save(out, "home-newer-release");
 

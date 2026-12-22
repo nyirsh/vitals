@@ -430,20 +430,16 @@ static void status_card(uint32_t *p, const char *label, const char *status, enum
 
 static void header(uint32_t *p, const AppStatus *s)
 {
-	char line[112];
 	rect(p, 0, 0, CHECK_WIDTH, CHECK_HEIGHT, bg);
 	text(p, X(28), Y(17), "vitals", white, 32);
 	/* The version beside the name, on its baseline */
 	int left = X(28) + width("vitals", 32) + 12;
 	text(p, left, Y(33), VITALS_VERSION, muted, 17);
-	/* After it, the check for a newer release: going, or what it found */
+	/* After it, while the check for a newer release is going; one it finds has its own card on the
+	 * home screen (app.c) */
 	left += width(VITALS_VERSION, 17) + 8;
-	if (s->latest_release != NULL) {
-		snprintf(line, sizeof(line), "(Version %s available)", s->latest_release);
-		text(p, left, Y(33), line, amber, 17);
-	} else if (s->searching_release) {
+	if (s->latest_release == NULL && s->searching_release)
 		text(p, left, Y(33), "(Looking for updates...)", muted, 17);
-	}
 	/* The console under them */
 	if (s->console != NULL && s->console[0] != '\0')
 		text(p, X(30), Y(58), s->console, muted, 17);
@@ -614,11 +610,13 @@ void app_draw_home(uint32_t *p, const AppHome *home)
 	header(p, &home->status);
 	int y = Y(97);
 	if (home->warning_title != NULL) {
-		card(p, X(28), y, X(904), Y(70), panel);
-		mark(p, X(46), y + Y(14), CHECK_WARNING);
-		text(p, X(76), y + Y(8), home->warning_title, amber, 21);
-		text(p, X(76), y + Y(40), home->warning_text != NULL ? home->warning_text : "", muted, 16);
-		y += Y(86);
+		/* Shorter above seven items, which only fit under it so */
+		int short_card = home->count > 6;
+		card(p, X(28), y, X(904), Y(short_card ? 52 : 70), panel);
+		mark(p, X(46), y + Y(short_card ? 8 : 14), CHECK_WARNING);
+		text(p, X(76), y + Y(short_card ? 2 : 8), home->warning_title, amber, 21);
+		text(p, X(76), y + Y(short_card ? 28 : 40), home->warning_text != NULL ? home->warning_text : "", muted, 16);
+		y += Y(short_card ? 60 : 86);
 	}
 	/* Six items only fit above the credits with shorter cards, and seven or more with shorter still */
 	menu(p, home->items, home->count, home->selected, y, home->count > 6 ? 2 : home->count > 5 ? 1 : 0);

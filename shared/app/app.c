@@ -814,11 +814,17 @@ static void run_menu(void)
 			                         operation + 1 == operation_count,
 			                         operations[operation] == ACTION_UNINSTALL ? APP_TONE_ORANGE : APP_TONE_USUAL, NULL, 0};
 		if (redraw) {
-			/* The unsupported system's warning first: it doesn't go away */
+			/* The unsupported system's warning first: it doesn't go away; then what keeps the network
+			 * off, then a newer release once the check finds one */
 			AppHome home = {status(), warning_title, warning_text, items, count, selected, NULL, 0};
+			static char release_title[48];
 			if (warning_title == NULL && network_off != NULL) {
 				home.warning_title = network_off;
 				home.warning_text = "Turn it on to test connections or update certificates";
+			} else if (warning_title == NULL && newer_release() != NULL) {
+				snprintf(release_title, sizeof(release_title), "vitals %s is available", newer_release());
+				home.warning_title = release_title;
+				home.warning_text = "Download it from github.com/nyirsh/vitals/releases";
 			}
 			app_draw_home(canvas, &home);
 			platform_present(canvas);
