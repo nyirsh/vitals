@@ -11,11 +11,11 @@
 #define PLUGINS_TXT_SAME 0    /* the list already said so: nothing to write */
 
 /* text (length bytes, or NULL for no list) with path's lines (compared without case, spaces around
- * each field ignored) taken out, then, with add, "game, <path>, on" at the end, in the list's own
- * line breaks. Other plugins' lines, blank lines and comments stay as they are. Into out (capacity
- * bytes; length + strlen(path) + 32 is always enough): one of PLUGINS_TXT_*, with *out_length, or -1
- * when out is too small. A list whose one line for path is already "game, <path>, on" is
- * PLUGINS_TXT_SAME */
+ * each field ignored) taken out, then, with add, "game, <path>, on" and "vsh, <path>, on" at the
+ * end, in the list's own line breaks: in games and in the XMB. Other plugins' lines, blank lines and
+ * comments stay as they are. Into out (capacity bytes; length + 2 * strlen(path) + 32 is always
+ * enough): one of PLUGINS_TXT_*, with *out_length, or -1 when out is too small. A list whose lines
+ * for path are already just those two, on, in any order, is PLUGINS_TXT_SAME */
 int plugins_txt_edit(const char *text, size_t length, const char *path, int add, char *out, size_t capacity,
                      size_t *out_length);
 

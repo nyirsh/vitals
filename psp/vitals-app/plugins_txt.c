@@ -51,13 +51,20 @@ static int fields(const char *line, const char *end, Field out[3])
 	return 1;
 }
 
-/* What a line is for path: 0 another's, 1 path's, 2 path's and on in games */
+/* What a line is for path: 0 another's, 1 path's, 2 path's and on in games, 3 path's and on in the
+ * XMB */
+#define LINE_OTHER 0
+#define LINE_PATH 1
+#define LINE_GAME_ON 2
+#define LINE_VSH_ON 3
 static int line_kind(const char *line, const char *end, const char *path)
 {
 	Field f[3];
 	if (!fields(line, end, f) || !same(f[1], path))
-		return 0;
-	return same(f[0], "game") && same(f[2], "on") ? 2 : 1;
+		return LINE_OTHER;
+	if (!same(f[2], "on"))
+		return LINE_PATH;
+	return same(f[0], "game") ? LINE_GAME_ON : same(f[0], "vsh") ? LINE_VSH_ON : LINE_PATH;
 }
 
 int plugins_txt_lists(const char *text, size_t length, const char *path)
@@ -66,7 +73,7 @@ int plugins_txt_lists(const char *text, size_t length, const char *path)
 		const char *line = text + at, *end = memchr(line, '\n', length - at);
 		if (end == NULL)
 			end = text + length;
-		if (line_kind(line, end, path) == 2)
+		if (line_kind(line, end, path) == LINE_GAME_ON)
 			return 1;
 		at = (size_t)(end - text) + 1;
 	}
@@ -76,7 +83,7 @@ int plugins_txt_lists(const char *text, size_t length, const char *path)
 int plugins_txt_edit(const char *text, size_t length, const char *path, int add, char *out, size_t capacity,
                      size_t *out_length)
 {
-	size_t used = 0, found = 0, on = 0;
+	size_t used = 0, found = 0, game_on = 0, vsh_on = 0;
 	const char *newline = "\n";
 	if (text == NULL)
 		length = 0;
@@ -88,9 +95,10 @@ int plugins_txt_edit(const char *text, size_t length, const char *path, int add,
 		else if (end > line && end[-1] == '\r')
 			newline = "\r\n";
 		int kind = line_kind(line, end, path);
-		if (kind != 0) {
+		if (kind != LINE_OTHER) {
 			++found;
-			on += kind == 2;
+			game_on += kind == LINE_GAME_ON;
+			vsh_on += kind == LINE_VSH_ON;
 		} else {
 			size_t size = (size_t)(next - line);
 			if (used + size > capacity)
@@ -100,7 +108,7 @@ int plugins_txt_edit(const char *text, size_t length, const char *path, int add,
 		}
 		at = (size_t)(next - text);
 	}
-	if (add && found == 1 && on == 1) {
+	if (add && found == 2 && game_on == 1 && vsh_on == 1) {
 		if (length > capacity)
 			return -1;
 		memcpy(out, text, length);
@@ -112,22 +120,22 @@ int plugins_txt_edit(const char *text, size_t length, const char *path, int add,
 		return found != 0 ? PLUGINS_TXT_REMOVED : PLUGINS_TXT_SAME;
 	}
 	size_t line_break = strlen(newline);
-	size_t needed = (used != 0 && out[used - 1] != '\n' ? line_break : 0) + strlen("game, ") + strlen(path) +
-	                strlen(", on") + line_break;
+	size_t needed = (used != 0 && out[used - 1] != '\n' ? line_break : 0) + strlen("game, ") + strlen("vsh, ") +
+	                2 * (strlen(path) + strlen(", on") + line_break);
 	if (used + needed > capacity)
 		return -1;
 	if (used != 0 && out[used - 1] != '\n') {
 		memcpy(out + used, newline, line_break);
 		used += line_break;
 	}
-	static const char *const parts[3] = {"game, ", NULL, ", on"};
-	for (int i = 0; i < 3; ++i) {
-		const char *part = parts[i] != NULL ? parts[i] : path;
-		memcpy(out + used, part, strlen(part));
-		used += strlen(part);
+	static const char *const whens[2] = {"game, ", "vsh, "};
+	for (int line = 0; line < 2; ++line) {
+		const char *parts[4] = {whens[line], path, ", on", newline};
+		for (int i = 0; i < 4; ++i) {
+			memcpy(out + used, parts[i], strlen(parts[i]));
+			used += strlen(parts[i]);
+		}
 	}
-	memcpy(out + used, newline, line_break);
-	used += line_break;
 	*out_length = used;
 	return PLUGINS_TXT_ADDED;
 }

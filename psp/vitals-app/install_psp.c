@@ -2,7 +2,8 @@
  * (console.h), from the
  * files the app carries in its own folder's install/ (the build puts them there, with each one's
  * size in app_files.h):
- *   vitals_boot.prx, vitals_dns.prx      ms0:/vitals/, and vitals_boot.prx's line in ARK's PLUGINS.TXT
+ *   vitals_boot.prx, vitals_dns.prx      ms0:/vitals/, and vitals_boot.prx's game and vsh lines in
+ *                                        ARK's PLUGINS.TXT (games and the XMB)
  *   libssl and libhttp, at each level    ms0:/vitals/libssl.prx and libhttp.prx: libssl of the crypto
  *                                        chosen (libssl<crypto suffix><-debugN>.prx: libssl.prx,
  *                                        libssl-pq.prx, libssl-full-debug1.prx, libssl-full-pq-debug2.prx...)
@@ -203,7 +204,7 @@ static void make_folders(void)
 		(void)platform_make_folder(folders[i]);
 }
 
-/* vitals-boot's line in ARK's PLUGINS.TXT, in or out, a copy of the list kept when it changes */
+/* vitals-boot's lines in ARK's PLUGINS.TXT (game and vsh), in or out, a copy of the list kept when it changes */
 static int edit_plugins_txt(int add, VitalsNote note)
 {
 	size_t length = 0;
@@ -212,11 +213,12 @@ static int edit_plugins_txt(int add, VitalsNote note)
 		note("Can't read " VITALS_PLUGINS_TXT);
 		return -1;
 	}
-	size_t capacity = length + strlen(VITALS_BOOT_PLUGIN) + 32, used = 0;
+	size_t capacity = length + 2 * strlen(VITALS_BOOT_PLUGIN) + 32, used = 0;
 	char *edited = malloc(capacity);
 	int rc = edited != NULL ? plugins_txt_edit(list, length, VITALS_BOOT_PLUGIN, add, edited, capacity, &used) : -1;
 	if (rc == PLUGINS_TXT_SAME)
-		note(add ? VITALS_PLUGINS_TXT " already loads vitals in games" : VITALS_PLUGINS_TXT " doesn't list vitals");
+		note(add ? VITALS_PLUGINS_TXT " already loads vitals in games and the XMB"
+		         : VITALS_PLUGINS_TXT " doesn't list vitals");
 	else if (rc > 0) {
 		if (list != NULL && write_through(VITALS_PLUGINS_TXT_BACKUP, list, length) == 0)
 			note("Saved the list as it was: " VITALS_PLUGINS_TXT_BACKUP);
@@ -224,7 +226,7 @@ static int edit_plugins_txt(int add, VitalsNote note)
 			note("Can't write " VITALS_PLUGINS_TXT);
 			rc = -1;
 		} else
-			note(add ? "Added vitals_boot.prx to " VITALS_PLUGINS_TXT " (games)"
+			note(add ? "Added vitals_boot.prx to " VITALS_PLUGINS_TXT " (games and the XMB)"
 			         : "Removed vitals_boot.prx from " VITALS_PLUGINS_TXT);
 	}
 	free(list);

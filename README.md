@@ -12,7 +12,7 @@ the same functions, so they work unchanged.
 |---|---|---|---|
 | PS Vita | [psv/](psv/) | firmware 3.60 or 3.65, taiHEN | the browser, apps and games |
 | PlayStation 3 | [ps3/](ps3/) | firmware 4.92 or 4.93 CEX, Cobra CFW (Evilnat's) | games, apps and, with the XMB option, the XMB itself |
-| PSP | [psp/](psp/) | firmware 6.61, ARK-5 | games, and the XMB's Internet Browser with one more plugin line |
+| PSP | [psp/](psp/) | firmware 6.61, ARK-5 | games and the XMB's Internet Browser |
 
 Each folder's README covers installing, using and building that console's vitals.
 

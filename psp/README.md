@@ -4,20 +4,21 @@ vitals' modern TLS for the PSP: Sony's libssl and libhttp rewritten, the TLS on 
 games get TLS 1.2 and 1.3 instead of the console's TLS 1.0, with an up-to-date certificate store,
 host redirects and DNS rules. Games keep calling the same functions, so they work unchanged.
 
-It runs on firmware 6.61 with ARK-5, and is tested on a PSP-1000. It covers games, and the XMB's
-Internet Browser when you add vitals' plugin to the XMB too ([In the XMB](#in-the-xmb)).
+It runs on firmware 6.61 with ARK-5, and is tested on a PSP-1000. It covers games and the XMB's
+Internet Browser ([In the XMB](#in-the-xmb)).
 
 ## Installation
 
 1. Copy the app's folder, `vitals`, to `ms0:/PSP/GAME/`.
 2. Start **vitals** from the XMB's Game menu and choose **Install**.
-3. Restart the PSP. vitals is used from the next game you start.
+3. Restart the PSP. vitals is used from then on, in games and in the XMB.
 
-Install puts everything in `ms0:/vitals/` and adds one line to ARK's plugin list,
-`ms0:/SEPLUGINS/PLUGINS.TXT`:
+Install puts everything in `ms0:/vitals/` and adds two lines to ARK's plugin list,
+`ms0:/SEPLUGINS/PLUGINS.TXT`, one for games and one for the XMB:
 
 ```
 game, ms0:/vitals/vitals_boot.prx, on
+vsh, ms0:/vitals/vitals_boot.prx, on
 ```
 
 Before it changes the list, it saves it as it was in `ms0:/SEPLUGINS/PLUGINS.TXT.vitals.bak`. The
@@ -25,19 +26,12 @@ other lines are left as they are.
 
 ### In the XMB
 
-The same plugin works in the XMB, where the Internet Browser then gets vitals' TLS and HTTP, with
-the same certificates, host redirects and DNS rules as games. Install doesn't do this for you: add
-a second line to `ms0:/SEPLUGINS/PLUGINS.TXT` yourself, and restart the PSP:
+With the `vsh` line, the XMB's Internet Browser gets vitals' TLS and HTTP, with the same
+certificates, host redirects and DNS rules as games. The browser is the part of the XMB tested with
+it, on a PSP-1000. To give the XMB Sony's libraries back and keep vitals in games, set the `vsh`
+line to `off` and restart the PSP: Reinstall turns it on again.
 
-```
-vsh, ms0:/vitals/vitals_boot.prx, on
-```
-
-The browser is the part of the XMB tested with it, on a PSP-1000. Set the line to `off`, or take it
-out, to give the XMB Sony's libraries back. Uninstall only takes out the `game` line: take the `vsh`
-one out yourself.
-
-**Uninstall** takes the line out again and deletes vitals' modules, certificates and logs. It
+**Uninstall** takes both lines out again and deletes vitals' modules, certificates and logs. It
 leaves your `redirects.txt`, `dns.txt`, `custom-certs.pem`, the Options' switches and the
 connection test's reports, and keeps the list's backup.
 
