@@ -3,7 +3,7 @@
  * thread and its results are shared (check_run.c, check_service.c) */
 
 #include "check.h"
-#include "check_model.h"
+#include "check_http.h"
 #include "check_report.h"
 #include "check_run.h"
 
@@ -19,23 +19,9 @@
 #include <pspnet_resolver.h>
 #include <psprtc.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
-/* The run was cancelled: http.c ends its request, and the run asks before each check */
-static volatile int stopping;
-
-static void lock(void)
-{
-	check_lock();
-}
-
-static void unlock(void)
-{
-	check_unlock();
-}
-
-static void copy_result(CheckResult *r, const HttpResult *h)
+void check_copy_result(CheckResult *r, const HttpResult *h)
 {
 	r->http_code = h->http_code;
 	r->error = h->error;
@@ -109,34 +95,6 @@ static void backend_parts(CheckParts *parts)
 	           http_release, vitals_ssl ? "vitals'" : "Sony's");
 }
 
-static void backend_protocol(unsigned test, char *body, CheckResult *r)
-{
-	/* A fresh URL each time, so no cache answers for the server */
-	char url[160];
-	const char *endpoint = check_endpoint(test);
-	snprintf(url, sizeof(url), "%s%ccheck=%llu", endpoint, strchr(endpoint, '?') != NULL ? '&' : '?',
-	         (unsigned long long)http_now_ms());
-	HttpResult h;
-	http_get(url, body, CHECK_BODY_MAX + 1, &h);
-	copy_result(r, &h);
-	check_protocol_judge(test, r);
-}
-
-static int backend_fetch(const char *url, int status_only, char *body, size_t *length, char *reached, size_t reached_size,
-                         CheckResult *r)
-{
-	HttpResult h;
-	int rc = http_get(url, body, status_only ? 0 : CHECK_BODY_MAX + 1, &h);
-	copy_result(r, &h);
-	*length = h.length;
-	/* Which host answered, from vitals' libhttp ("" from Sony's) */
-	if (reached_size != 0)
-		snprintf(reached, reached_size, "%s", h.reached);
-	if (rc < 0)
-		check_request_failure(r, "");
-	return rc;
-}
-
 /* A name looked up through sceNetResolver, as a game would: vitals-boot applies the DNS rules to its
  * query and answer. The resolver gives one address; a name that doesn't exist is 0x80410414 (6.61,
  * the answer to a block rule), and libhttp's numbers (0x804360xx) are taken in the same words */
@@ -153,7 +111,7 @@ static void backend_lookup(const char *name, CheckLookup *out)
 	}
 	/* 2 seconds a try (the timeout is in microseconds, as libhttp gives it), 3 tries */
 	struct in_addr address = {0};
-	rc = stopping ? -1 : sceNetResolverStartNtoA(resolver, name, &address, 2000000u, 3);
+	rc = check_http_stopped() ? -1 : sceNetResolverStartNtoA(resolver, name, &address, 2000000u, 3);
 	sceNetResolverDelete(resolver);
 	VITALS_LOG("lookup %s: 0x%08X", name, (unsigned)rc);
 	if (rc >= 0) {
@@ -176,23 +134,18 @@ static void backend_lookup(const char *name, CheckLookup *out)
 	}
 }
 
-static int backend_stopped(void)
-{
-	return stopping;
-}
-
 static const CheckBackend backend = {
     .open = backend_open,
     .parts = backend_parts,
     .load = load_redirects,
-    .protocol = backend_protocol,
-    .fetch = backend_fetch,
+    .protocol = check_http_protocol,
+    .fetch = check_http_fetch,
     .lookup = backend_lookup,
-    .stopped = backend_stopped,
+    .stopped = check_http_stopped,
     .policy_failed = NULL,
     .log = log_result,
-    .lock = lock,
-    .unlock = unlock,
+    .lock = check_lock,
+    .unlock = check_unlock,
     .now_ms = http_now_ms,
 };
 
@@ -219,8 +172,6 @@ static void report_result(CheckReport *report, const CheckResult *r)
 
 static const CheckReportFormat report_format = {"PSP", "sceHttp", report_about, report_result, NULL};
 
-#define REPORT_MAX (96 * 1024)
-
 static int save_report(const CheckService *s, char *path, size_t path_size)
 {
 	ScePspDateTime now;
@@ -228,38 +179,11 @@ static int save_report(const CheckService *s, char *path, size_t path_size)
 	int have_time = sceRtcGetCurrentClockLocalTime(&now) >= 0;
 	if (have_time)
 		local = (CheckReportTime){now.year, now.month, now.day, now.hour, now.minute, now.second};
-	check_report_path(path, path_size, VITALS_REPORTS_DIRECTORY, "connection-test", have_time ? &local : NULL,
-	                  http_now_ms());
+	int rc = check_report_save(&report_format, s, have_time ? &local : NULL, path, path_size);
+	/* On the storage the app works on */
 	psp_storage_line(path);
-	CheckReport report = {malloc(REPORT_MAX), 0, REPORT_MAX};
-	if (report.data == NULL)
-		return -1;
-	check_report_write(&report_format, s, &report);
-	(void)platform_make_folder(VITALS_DIRECTORY);
-	(void)platform_make_folder(VITALS_REPORTS_DIRECTORY);
-	int rc = -1;
-	SceUID fd = sceIoOpen(path, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
-	if (fd >= 0) {
-		int written = sceIoWrite(fd, report.data, report.used);
-		rc = sceIoClose(fd) >= 0 && written == (int)report.used ? 0 : -1;
-		if (rc != 0)
-			sceIoRemove(path);
-	}
-	free(report.data);
 	VITALS_LOG("report: %s, %d", path, rc);
 	return rc;
 }
 
-static void reset(void)
-{
-	stopping = 0;
-	http_reset_cancel();
-}
-
-static void cancel(void)
-{
-	stopping = 1;
-	http_cancel();
-}
-
-const CheckConsole check_console = {&backend, reset, cancel, NULL, save_report};
+const CheckConsole check_console = {&backend, check_http_reset, check_http_cancel, NULL, save_report};

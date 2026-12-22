@@ -40,7 +40,6 @@ add_executable(vitals_http_tests
     ${ROOT}/src/useragent.c
     ${ROOT}/src/tls.c
     ${ROOT}/src/tls_sony.c
-    ${ROOT}/src/md5.c
     ssl_platform.c
     ${VITALS_SSL_DIR}/src/core.c
     ${VITALS_SSL_DIR}/src/connection.c
@@ -58,6 +57,7 @@ add_executable(vitals_http_tests
     ${ROOT}/../../shared/src/redirect_rules.c
     ${ROOT}/../../shared/src/cookie_jar.c
     ${ROOT}/../../shared/src/http_date.c
+    ${ROOT}/../../shared/src/md5.c
     ${ROOT}/../../shared/src/idle_list.c
     platform_posix.c
     test_main.c

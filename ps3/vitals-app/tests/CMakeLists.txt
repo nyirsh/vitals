@@ -33,15 +33,21 @@ enable_testing()
 
 # The connection test's rules: how each result is judged and shown, the timeouts it retries, and
 # the TLS report's parser
-add_executable(vitals_app_check_model_tests test_check_model.c ${APP_DIR}/src/check_model.c ${SHARED}/app/model.c)
+add_executable(vitals_app_check_model_tests test_check_model.c ${APP_DIR}/src/check_model.c ${SHARED}/app/check_judge.c ${SHARED}/app/model.c)
 target_include_directories(vitals_app_check_model_tests PRIVATE ${APP_DIR}/src ${APP_DIR}/../common)
 add_test(NAME vitals_app_check_model COMMAND vitals_app_check_model_tests)
 
 # The connection test's run (shared with the Vita's tests), over a console that answers from a script
 add_executable(vitals_app_check_run_tests ${SHARED}/app/tests/test_check_run.c ${SHARED}/app/check_run.c
-    ${SHARED}/app/model.c ${APP_DIR}/src/check_model.c ${SHARED}/src/redirect_list.c ${SHARED}/src/host_map.c)
+    ${SHARED}/app/model.c ${APP_DIR}/src/check_model.c ${SHARED}/app/check_judge.c ${SHARED}/src/redirect_list.c ${SHARED}/src/host_map.c)
 target_include_directories(vitals_app_check_run_tests PRIVATE ${APP_DIR}/src ${APP_DIR}/../common)
 add_test(NAME vitals_app_check_run COMMAND vitals_app_check_run_tests)
+
+# The PS3's and the PSP's requests for it (check_http.c): retries, cancelling and what a result keeps
+add_executable(vitals_app_check_http_tests ${SHARED}/app/tests/test_check_http.c ${SHARED}/app/check_http.c
+    ${SHARED}/app/check_judge.c ${SHARED}/app/model.c ${APP_DIR}/src/check_model.c)
+target_include_directories(vitals_app_check_http_tests PRIVATE ${APP_DIR}/src ${APP_DIR}/../common)
+add_test(NAME vitals_app_check_http COMMAND vitals_app_check_http_tests)
 
 # The certificate update's checks and download (shared with the Vita's tests), with curl's bundle as
 # the app carries it, on the app's Mbed TLS with this machine's mutexes, entropy and time
@@ -89,7 +95,7 @@ add_test(NAME vitals_app_check_service COMMAND vitals_app_check_service_tests)
 
 # The connection test's saved report (shared with the Vita's tests), with the PS3's results
 add_executable(vitals_app_check_report_tests ${SHARED}/app/tests/test_check_report.c ${SHARED}/app/check_report.c
-    ${SHARED}/app/model.c ${APP_DIR}/src/check_model.c)
+    ${SHARED}/app/model.c ${APP_DIR}/src/check_model.c ${SHARED}/app/check_judge.c)
 target_include_directories(vitals_app_check_report_tests PRIVATE ${APP_DIR}/src ${APP_DIR}/../common)
 add_test(NAME vitals_app_check_report COMMAND vitals_app_check_report_tests)
 

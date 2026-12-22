@@ -3,7 +3,7 @@
 #include "vitals_http.h"
 
 #include "vitals/log.h"
-#include "md5.h"
+#include "vitals/md5.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -1325,12 +1325,12 @@ static int challenge_parameter(const char *value, unsigned int length, const cha
 static void md5_hex(const char *const parts[], size_t count, char out[33])
 {
     unsigned char digest[16];
-    VhMd5 context;
-    vh_md5_init(&context);
+    VitalsMd5 context;
+    vitals_md5_init(&context);
     for (size_t i = 0; i < count; ++i)
-        vh_md5_update(&context, parts[i], strlen(parts[i]));
-    vh_md5_finish(&context, digest);
-    vh_md5_hex(digest, out);
+        vitals_md5_update(&context, parts[i], strlen(parts[i]));
+    vitals_md5_finish(&context, digest);
+    vitals_md5_hex(digest, out);
 }
 
 /* The Digest answer (RFC 2617): qop auth, or auth-int over the body, or none; MD5 or MD5-sess */
@@ -1374,12 +1374,12 @@ static int digest_header(VhObject *object, const char *challenge, unsigned int l
     const char *uri = request->path[0] != '\0' ? request->path : "/";
     if (qop != NULL && strcmp(qop, "auth-int") == 0) {
         unsigned char digest[16];
-        VhMd5 context;
-        vh_md5_init(&context);
+        VitalsMd5 context;
+        vitals_md5_init(&context);
         if (body != NULL)
-            vh_md5_update(&context, body, body_size);
-        vh_md5_finish(&context, digest);
-        vh_md5_hex(digest, body_hash);
+            vitals_md5_update(&context, body, body_size);
+        vitals_md5_finish(&context, digest);
+        vitals_md5_hex(digest, body_hash);
         const char *ha2_parts[] = {request->method, ":", uri, ":", body_hash};
         md5_hex(ha2_parts, 5, ha2);
     } else {

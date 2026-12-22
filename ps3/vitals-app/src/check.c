@@ -4,7 +4,7 @@
  * check_service.c) */
 
 #include "check.h"
-#include "check_model.h"
+#include "check_http.h"
 #include "check_report.h"
 #include "check_run.h"
 
@@ -19,28 +19,12 @@
 #include <cell/rtc.h>
 #include <net/net.h>
 #include <netdb.h>
-#include <stdarg.h>
 
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 #include <sys/prx.h>
-#include <sys/sys_time.h>
 
-/* The run was cancelled: http.c ends its request, and the run asks before each check */
-static volatile int stopping;
-
-static void lock(void)
-{
-	check_lock();
-}
-
-static void unlock(void)
-{
-	check_unlock();
-}
-
-static void copy_result(CheckResult *r, const HttpResult *h)
+void check_copy_result(CheckResult *r, const HttpResult *h)
 {
 	r->http_code = h->http_code;
 	r->error = h->error;
@@ -182,56 +166,19 @@ static void backend_parts(CheckParts *parts)
 	        parts->dns_off ? ", DNS rules off" : "");
 }
 
-static void backend_protocol(unsigned test, char *body, CheckResult *r)
-{
-	/* A fresh URL each time, so no cache answers for the server */
-	char url[160];
-	const char *endpoint = check_endpoint(test);
-	snprintf(url, sizeof(url), "%s%ccheck=%llu", endpoint, strchr(endpoint, '?') != NULL ? '&' : '?',
-	         (unsigned long long)sys_time_get_system_time());
-	HttpResult h;
-	http_get(url, body, CHECK_BODY_MAX + 1, &h);
-	copy_result(r, &h);
-	check_protocol_judge(test, r);
-}
-
-static int backend_fetch(const char *url, int status_only, char *body, size_t *length, char *reached, size_t reached_size,
-                         CheckResult *r)
-{
-	HttpResult h;
-	int rc = http_get(url, body, status_only ? 0 : CHECK_BODY_MAX + 1, &h);
-	copy_result(r, &h);
-	*length = h.length;
-	snprintf(reached, reached_size, "%s", h.reached);
-	if (rc < 0)
-		check_request_failure(r, "");
-	return rc;
-}
-
-
-static int backend_stopped(void)
-{
-	return stopping;
-}
-
-static uint64_t backend_now_ms(void)
-{
-	return http_now_ms();
-}
-
 static const CheckBackend backend = {
     .open = backend_open,
     .parts = backend_parts,
     .load = load_redirects,
-    .protocol = backend_protocol,
-    .fetch = backend_fetch,
+    .protocol = check_http_protocol,
+    .fetch = check_http_fetch,
     .lookup = look_up,
-    .stopped = backend_stopped,
+    .stopped = check_http_stopped,
     .policy_failed = NULL,
     .log = log_result,
-    .lock = lock,
-    .unlock = unlock,
-    .now_ms = backend_now_ms,
+    .lock = check_lock,
+    .unlock = check_unlock,
+    .now_ms = http_now_ms,
 };
 
 /* ---- the report (check_report.c), with the PS3's parts ---- */
@@ -264,9 +211,6 @@ static void report_result(CheckReport *report, const CheckResult *r)
 
 static const CheckReportFormat report_format = {"PS3", "cellHttp", report_about, report_result, NULL};
 
-/* Room for the whole report, the longest lists included */
-#define REPORT_MAX (96 * 1024)
-
 static int save_report(const CheckService *s, char *path, size_t path_size)
 {
 	CellRtcDateTime now;
@@ -274,42 +218,9 @@ static int save_report(const CheckService *s, char *path, size_t path_size)
 	int have_time = cellRtcGetCurrentClockLocalTime(&now) == 0;
 	if (have_time)
 		local = (CheckReportTime){now.year, now.month, now.day, now.hour, now.minute, now.second};
-	check_report_path(path, path_size, VITALS_REPORTS_DIRECTORY, "connection-test", have_time ? &local : NULL,
-	                  http_now_ms());
-	CheckReport report = {malloc(REPORT_MAX), 0, REPORT_MAX};
-	if (report.data == NULL)
-		return -1;
-	check_report_write(&report_format, s, &report);
-	cellFsMkdir(VITALS_DIRECTORY, CELL_FS_S_IFDIR | 0777);
-	cellFsMkdir(VITALS_REPORTS_DIRECTORY, CELL_FS_S_IFDIR | 0777);
-	int fd, rc = cellFsOpen(path, CELL_FS_O_WRONLY | CELL_FS_O_CREAT | CELL_FS_O_TRUNC, &fd, NULL, 0);
-	if (rc == CELL_FS_SUCCEEDED) {
-		uint64_t written = 0;
-		rc = cellFsWrite(fd, report.data, report.used, &written);
-		if (rc == CELL_FS_SUCCEEDED && written != report.used)
-			rc = -1;
-		if (cellFsClose(fd) != CELL_FS_SUCCEEDED && rc == CELL_FS_SUCCEEDED)
-			rc = -1;
-		/* A partly written report isn't kept */
-		if (rc != CELL_FS_SUCCEEDED)
-			cellFsUnlink(path);
-	}
-	free(report.data);
-	VITALS_LOG("report: %s, 0x%08X", path, (unsigned)rc);
-	return rc == CELL_FS_SUCCEEDED ? 0 : -1;
+	int rc = check_report_save(&report_format, s, have_time ? &local : NULL, path, path_size);
+	VITALS_LOG("report: %s, %d", path, rc);
+	return rc;
 }
 
-/* Before each run: not cancelled */
-static void reset(void)
-{
-	stopping = 0;
-	http_reset_cancel();
-}
-
-static void cancel(void)
-{
-	stopping = 1;
-	http_cancel();
-}
-
-const CheckConsole check_console = {&backend, reset, cancel, NULL, save_report};
+const CheckConsole check_console = {&backend, check_http_reset, check_http_cancel, NULL, save_report};

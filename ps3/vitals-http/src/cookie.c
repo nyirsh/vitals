@@ -23,6 +23,7 @@
 #include "vh.h"
 
 #include "vitals/http_date.h"
+#include "vitals/md5.h"
 
 #include <cell/http.h>
 #include <stdio.h>
@@ -602,7 +603,7 @@ int cellHttpCookieExportWithClientId(void *buffer, size_t size, size_t *exported
 	data[1] = (unsigned char)(records >> 16);
 	data[2] = (unsigned char)(records >> 8);
 	data[3] = (unsigned char)records;
-	vh_md5(data + 20, records, data + 4);
+	vitals_md5(data + 20, records, data + 4);
 	if (exported != NULL)
 		*exported = records + 20;
 	if (buffer != NULL)
@@ -626,7 +627,7 @@ static void import_records(const unsigned char *data, size_t size, const void *o
 	if (records > size - 20)
 		return;
 	unsigned char digest[16];
-	vh_md5(data + 20, records, digest);
+	vitals_md5(data + 20, records, digest);
 	if (memcmp(digest, data + 4, 16) != 0)
 		return;
 	const unsigned char *at = data + 20, *end = at + records;

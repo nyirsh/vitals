@@ -73,6 +73,10 @@ add_executable(vitals-app
 	../../shared/app/check_run.c
 	../../shared/app/check_service.c
 	../../shared/app/check_report.c
+	../../shared/app/check_save.c
+	../../shared/app/check_http.c
+	../../shared/app/check_judge.c
+	../../shared/app/console_switches.c
 	../../shared/app/input.c
 	../../shared/app/release_version.c
 	../../shared/app/release_check.c

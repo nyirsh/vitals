@@ -214,7 +214,7 @@ preview:
 	mkdir -p build/preview
 	clang -std=c11 -Wall -Wextra -DVITALS_VERSION='"$(VERSION)"' -Ivitals-app/src -Icommon -I../shared/app -I../shared/include \
 		vitals-app/host/preview.c vitals-app/host/font_host.c ../shared/app/ui.c ../shared/app/font.c ../shared/app/changelog.c \
-		vitals-app/src/check_model.c ../shared/app/model.c -framework CoreText -framework CoreGraphics -framework CoreFoundation \
+		vitals-app/src/check_model.c ../shared/app/check_judge.c ../shared/app/model.c -framework CoreText -framework CoreGraphics -framework CoreFoundation \
 		-o build/preview/preview
 	build/preview/preview build/preview
 	build/preview/preview build/preview 1080

@@ -12,7 +12,8 @@ PSP_EBOOT_PIC1 = assets/PIC1.PNG
 BUILD_PRX = 1
 PSP_FW_VERSION = 660
 
-APP_OBJS = app ui font model changelog switches check_run check_service check_report input \
+APP_OBJS = app ui font model changelog switches check_run check_service check_report check_save check_http \
+	check_judge console_switches input \
 	release_version release_check release_fetch installed module_memory app_log ca_update download
 SRC_OBJS = host_map redirect_list store_certs
 PSP_OBJS = main platform_psp files_psp storage_psp font_psp app_log_psp console_psp install_psp plugins_txt http network_dialog_psp check \

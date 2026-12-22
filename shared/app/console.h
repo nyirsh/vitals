@@ -107,6 +107,17 @@ typedef struct {
 #define CONSOLE_SECTION_DNS "DNS"
 #define CONSOLE_SECTION_XMB "XMB"
 
+/* The states of the switches every console has (console_switches.c), for its own table:
+ * - TLS: tls.off
+ * - HTTP, the host redirects being vitals' HTTP's: On (both), Redirects off (vitals' HTTP without
+ *   them) and Off (Sony's, which has none): http.off, then redirects.off
+ * - DNS rules: dns.off
+ * - Resumption, how TLS sessions are resumed (vitals/session_cache.h): Safe, TLS 1.3's with a fresh
+ *   key exchange, as browsers; Fast also without one, and TLS 1.2's; Off, none: resumption.off, then
+ *   resumption.fast */
+extern const ConsoleSwitchState console_tls_states[2], console_http_states[3], console_dns_states[2],
+	console_resumption_states[3];
+
 /* How many there are (none on a console without them) */
 unsigned console_switch_count(void);
 const ConsoleSwitch *console_switch(unsigned index);

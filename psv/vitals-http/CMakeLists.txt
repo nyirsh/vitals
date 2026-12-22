@@ -48,7 +48,6 @@ add_executable(vitals_libhttp
     src/useragent.c
     src/tls.c
     src/tls_sony.c
-    src/md5.c
     src/platform_vita.c
     ${VITALS_COMMON_DIR}/runtime/user_runtime.c
     ${VITALS_COMMON_DIR}/src/error_map.c
@@ -58,6 +57,7 @@ add_executable(vitals_libhttp
     ${CMAKE_CURRENT_SOURCE_DIR}/../../shared/src/redirect_rules.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../../shared/src/cookie_jar.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../../shared/src/http_date.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../shared/src/md5.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../../shared/src/idle_list.c
 )
 # The debug builds' log lines (vitals_log_sink.h)

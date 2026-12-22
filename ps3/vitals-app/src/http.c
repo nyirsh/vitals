@@ -2,7 +2,6 @@
  * them (cellSslCertificateLoader, cellHttpsInit), then one fresh connection a request */
 
 #include "http.h"
-#include "check_model.h"
 
 #include <cell/http.h>
 #include <cell/libnetctl.h>
@@ -186,7 +185,7 @@ const char *http_protocol_name(int ssl_version, const char *cipher)
 	return ssl_version == 0 ? "TLS" : ssl_version == 1 ? "SSL 3.0" : "none";
 }
 
-static int fetch_once(const char *url, char *body, size_t capacity, HttpResult *result)
+int http_get_once(const char *url, char *body, size_t capacity, HttpResult *result)
 {
 	memset(result, 0, sizeof(*result));
 	result->ssl_version = -1;
@@ -284,23 +283,10 @@ void http_reset_cancel(void)
 	sysMutexUnlock(guard);
 }
 
-/* fetch_once, made again while it times out: servers and the network are slow at times, which says
- * nothing about TLS; the result is the last attempt's, with every attempt's time, as the Vita's */
-int http_get(const char *url, char *body, size_t capacity, HttpResult *result)
+int http_cancelled(void)
 {
-	unsigned elapsed = 0, attempts = 0;
-	int rc;
-	do {
-		rc = fetch_once(url, body, capacity, result);
-		elapsed += result->elapsed_ms;
-		++attempts;
-		sysMutexLock(guard, 0);
-		int stop = cancelled;
-		sysMutexUnlock(guard);
-		if (stop)
-			break;
-	} while (rc < 0 && check_timed_out(rc) && attempts < HTTP_ATTEMPTS);
-	result->elapsed_ms = elapsed;
-	result->attempts = attempts;
-	return rc;
+	sysMutexLock(guard, 0);
+	int stop = cancelled;
+	sysMutexUnlock(guard);
+	return stop;
 }

@@ -360,9 +360,6 @@ int vh_platform_file_read(const char *path, unsigned offset, void *buffer, unsig
 /* 0 when there's a file or directory at path, else cellFs's error */
 int vh_platform_stat(const char *path);
 
-/* ---- md5.c ---- */
-void vh_md5(const void *data, size_t size, unsigned char digest[16]);
-
 /* ---- cookie.c ---- */
 /* A response's Set-Cookie (its client's cookies on): 0, or an error for the response */
 int vh_cookie_receive(VhTransaction *t, const char *header);

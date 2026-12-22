@@ -1,12 +1,12 @@
 /* The memory of the PSP's vitals-http (vh.h): pieces of the user partition taken as they're needed,
  * from sceHttpInit to sceHttpEnd, up to the size the app asked for and a little room on top; each
- * handed out first-fit from its own list of free pieces in address order, merged with their
- * neighbours as they're freed, and given back once nothing in it is used. Sony's libhttp takes the
- * app's whole pool at once; this library uses a few KB of it, and the XMB's browser has too little
- * memory left to load its keyboard when the rest is held. TLS's memory is libssl's own pool, the one
+ * handed out from its own free list (vitals_pieces.h, as libssl's pool), and given back once nothing
+ * in it is used. Sony's libhttp takes the app's whole pool at once; this library uses a few KB of it,
+ * and the XMB's browser has too little memory left to load its keyboard when the rest is held. TLS's memory is libssl's own pool, the one
  * the app gives sceSslInit, as with Sony's libhttp */
 
 #include "vh.h"
+#include "vitals_pieces.h"
 
 #include <pspkernel.h>
 #include <pspsysmem.h>
@@ -14,16 +14,6 @@
 
 /* Room beyond the app's pool, for what this library keeps that Sony's didn't */
 #define ROOM (32u * 1024u)
-#define ALIGN 8u
-
-/* Every piece starts with its size (header included); a free one also links to the next free one */
-typedef struct Piece {
-	uint32_t size;
-	uint32_t free;
-	struct Piece *next;
-	uint32_t pad;
-} Piece;
-#define HEADER sizeof(Piece)
 
 /* What one piece of the partition is at least: a small session fits the first */
 #define CHUNK_MIN (16u * 1024u)
@@ -33,7 +23,7 @@ typedef struct {
 	SceUID block;
 	unsigned char *base;
 	uint32_t size, used;
-	Piece *free_list;
+	VitalsPiece *free_list;
 } Chunk;
 
 static Chunk chunks[CHUNK_MAX];
@@ -91,10 +81,7 @@ static Chunk *grow(uint32_t need)
 	chunk->base = sceKernelGetBlockHeadAddr(block);
 	chunk->size = size;
 	chunk->used = 0;
-	chunk->free_list = (Piece *)chunk->base;
-	chunk->free_list->size = size;
-	chunk->free_list->free = 1;
-	chunk->free_list->next = NULL;
+	chunk->free_list = vitals_pieces_start(chunk->base, size);
 	total += size;
 	++grown;
 	return chunk;
@@ -194,38 +181,24 @@ void *vh_alloc(size_t size)
 	}
 	if (!ready || size > limit)
 		return NULL;
-	uint32_t need = ((uint32_t)size + HEADER + ALIGN - 1) & ~(ALIGN - 1);
+	uint32_t need = vitals_pieces_need(size);
 	sceKernelWaitSema(pool_lock, 1, NULL);
 	Chunk *chunk = NULL;
-	Piece **link = NULL, *piece = NULL;
+	VitalsPiece *piece = NULL;
 	for (unsigned int c = 0; c <= chunk_count && piece == NULL; ++c) {
 		/* None has room: a new one */
 		if (c == chunk_count && grow(need) == NULL)
 			break;
 		chunk = &chunks[c];
-		link = &chunk->free_list;
-		for (piece = chunk->free_list; piece != NULL && piece->size < need; piece = piece->next)
-			link = &piece->next;
+		piece = vitals_pieces_take(&chunk->free_list, need);
 	}
 	void *result = NULL;
 	if (piece != NULL) {
-		if (piece->size - need >= HEADER + 16) {
-			/* The rest stays free, in the same place in the list */
-			Piece *rest = (Piece *)((unsigned char *)piece + need);
-			rest->size = piece->size - need;
-			rest->free = 1;
-			rest->next = piece->next;
-			piece->size = need;
-			*link = rest;
-		} else
-			*link = piece->next;
-		piece->free = 0;
-		piece->next = NULL;
 		chunk->used += piece->size;
 		used += piece->size;
 		if (used > peak)
 			peak = used;
-		result = (unsigned char *)piece + HEADER;
+		result = vitals_piece_memory(piece);
 	}
 	sceKernelSignalSema(pool_lock, 1);
 	log_changes();
@@ -253,7 +226,7 @@ void vh_free(void *pointer)
 		app_release(pointer);
 		return;
 	}
-	Piece *piece = (Piece *)((unsigned char *)pointer - HEADER);
+	VitalsPiece *piece = vitals_piece_of(pointer);
 	sceKernelWaitSema(pool_lock, 1, NULL);
 	Chunk *chunk = chunk_of(piece);
 	if (chunk == NULL || piece->free) {
@@ -263,26 +236,7 @@ void vh_free(void *pointer)
 	}
 	used -= piece->size;
 	chunk->used -= piece->size;
-	piece->free = 1;
-	/* Into the list in address order, merged with the free piece after it and before it */
-	Piece *before = NULL, *after = chunk->free_list;
-	while (after != NULL && after < piece) {
-		before = after;
-		after = after->next;
-	}
-	piece->next = after;
-	if (after != NULL && (unsigned char *)piece + piece->size == (unsigned char *)after) {
-		piece->size += after->size;
-		piece->next = after->next;
-	}
-	if (before != NULL) {
-		before->next = piece;
-		if ((unsigned char *)before + before->size == (unsigned char *)piece) {
-			before->size += piece->size;
-			before->next = piece->next;
-		}
-	} else
-		chunk->free_list = piece;
+	vitals_pieces_give(&chunk->free_list, piece);
 	/* Empty: back to the partition, all but the first piece, which a session keeps using */
 	if (chunk->used == 0 && chunk != &chunks[0])
 		shrink(chunk);
@@ -307,59 +261,7 @@ char *vh_strdup(const char *text)
 }
 
 /* The C library's: the pool, as a module has no heap of its own */
-void *malloc(size_t size)
-{
-	return vh_alloc(size);
-}
-
-void *calloc(size_t count, size_t size)
-{
-	return vh_calloc(count, size);
-}
-
-void free(void *pointer)
-{
-	vh_free(pointer);
-}
-
-void *realloc(void *pointer, size_t size)
-{
-	if (pointer == NULL)
-		return vh_alloc(size);
-	Piece *piece = (Piece *)((unsigned char *)pointer - HEADER);
-	size_t have = piece->size - HEADER;
-	if (size <= have)
-		return pointer;
-	void *grown = vh_alloc(size);
-	if (grown != NULL) {
-		memcpy(grown, pointer, have);
-		vh_free(pointer);
-	}
-	return grown;
-}
-
-/* newlib's reentrant ones, which its stdio calls itself: the pool too, so no sbrk heap is made */
-struct _reent;
-void *_malloc_r(struct _reent *reent, size_t size)
-{
-	(void)reent;
-	return malloc(size);
-}
-
-void *_calloc_r(struct _reent *reent, size_t count, size_t size)
-{
-	(void)reent;
-	return calloc(count, size);
-}
-
-void _free_r(struct _reent *reent, void *pointer)
-{
-	(void)reent;
-	free(pointer);
-}
-
-void *_realloc_r(struct _reent *reent, void *pointer, size_t size)
-{
-	(void)reent;
-	return realloc(pointer, size);
-}
+#define VITALS_POOL_ALLOC vh_alloc
+#define VITALS_POOL_CALLOC vh_calloc
+#define VITALS_POOL_FREE vh_free
+#include "vitals_pool_libc.h"

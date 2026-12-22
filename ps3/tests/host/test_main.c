@@ -12,6 +12,7 @@
 #include "ca_store.h"
 #include "certificate.h"
 #include "core.h"
+#include "public.h"
 #include "ssl_api.h"
 #include "vs.h"
 #include "vitals/session_cache.h"

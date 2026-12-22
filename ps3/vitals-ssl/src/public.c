@@ -7,6 +7,7 @@
 #include "certificate.h"
 #include "core.h"
 #include "pool.h"
+#include "public.h"
 #include "ssl_api.h"
 #include "vs.h"
 

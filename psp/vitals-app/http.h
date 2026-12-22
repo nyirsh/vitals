@@ -41,6 +41,9 @@ int http_library(char *version, size_t size);
  * a response came (any status), else the last attempt's error, also in result->error */
 #define HTTP_ATTEMPTS 3
 int http_get(const char *url, char *body, size_t capacity, HttpResult *result);
+/* One attempt at it, and whether http_cancel was called: what shared/app/check_http.c makes http_get of */
+int http_get_once(const char *url, char *body, size_t capacity, HttpResult *result);
+int http_cancelled(void);
 /* Ends the request in progress, and any made after it until http_reset_cancel, from another thread */
 void http_cancel(void);
 void http_reset_cancel(void);

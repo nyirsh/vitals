@@ -9,7 +9,6 @@
 #include "vitals/switches.h"
 #include "vitals_http.h"
 #include <taihen.h>
-#include <psp2/io/fcntl.h>
 #include <psp2/io/stat.h>
 #include <psp2/kernel/modulemgr.h>
 #include <psp2/kernel/processmgr.h>
@@ -20,14 +19,12 @@
 #include <psp2/rtc.h>
 #include <psp2/sysmodule.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 /* The Vita's part of the connection test (check.h): its requests, each over a fresh sceHttp
  * connection once the network and the HTTP libraries are started, its judges, its lookups through
  * sceNetResolver, which of vitals' libraries this process has, and its report's own lines. The run
  * itself, its thread and its results are shared with the PS3 (check_run.c, check_service.c) */
-#define REPORT_DIR VITALS_REPORTS_DIRECTORY
 /* VitaSDK has the stub, not the prototype: the HTTPS options of one template, connection or request */
 int sceHttpsDisableOption2(int id, unsigned int sslFlags);
 
@@ -104,9 +101,6 @@ static uint64_t request_begin;
 static uint64_t now_ms(void) { return sceKernelGetSystemTimeWide() / 1000; }
 static void lock(void) { check_lock(); }
 static void unlock(void) { check_unlock(); }
-#define REPORT_NAME "connection-test"
-/* Room for the whole report, the longest lists included */
-#define REPORT_MAX (96 * 1024)
 static int stopped(void)
 {
     lock();
@@ -490,30 +484,9 @@ static int save_report(const CheckService *s, char *path, size_t path_size)
     int have_time = sceRtcGetCurrentClockLocalTime(&now) == 0;
     if (have_time)
         local = (CheckReportTime){now.year, now.month, now.day, now.hour, now.minute, now.second};
-    check_report_path(path, path_size, REPORT_DIR, REPORT_NAME, have_time ? &local : NULL,
-                      (uint64_t)sceKernelGetSystemTimeWide());
-    CheckReport report = {malloc(REPORT_MAX), 0, REPORT_MAX};
-    int failed = report.data == NULL;
-    if (!failed)
-    {
-        check_report_write(&report_format, s, &report);
-        (void)sceIoMkdir(VITALS_DIRECTORY, 0777);
-        (void)sceIoMkdir(REPORT_DIR, 0777);
-        FILE *f = fopen(path, "w");
-        failed = f == NULL;
-        if (f != NULL)
-        {
-            failed = fwrite(report.data, 1, report.used, f) != report.used || ferror(f);
-            if (fclose(f))
-                failed = 1;
-            /* A partly written report isn't kept */
-            if (failed)
-                (void)sceIoRemove(path);
-        }
-    }
-    free(report.data);
-    VITALS_LOG("report: %s, %d", path, failed);
-    return failed ? -1 : 0;
+    int rc = check_report_save(&report_format, s, have_time ? &local : NULL, path, path_size);
+    VITALS_LOG("report: %s, %d", path, rc);
+    return rc;
 }
 
 /* Loads HTTPS and starts sceSsl and sceHttp, once: 0, or the failing call's result, with what was

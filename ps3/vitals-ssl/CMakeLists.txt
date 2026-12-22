@@ -20,7 +20,7 @@ endif()
 option(VITALS_SSL_UNVERIFIED "Connect without checking the server's certificate (testing only)" OFF)
 
 # The library (src/core.c), connections (src/connection.c), on the platform layer (src/platform/);
-# the functions not written yet say they were called (src/spike.c)
+# its start and the stand-ins for functions not written (src/spike.c)
 add_library(libssl_code OBJECT
 	src/core.c
 	src/ca_store.c
@@ -36,7 +36,7 @@ add_library(libssl_code OBJECT
 	src/exports.S
 	src/platform/crypto_platform.c
 	src/platform/gmtime.c
-	src/platform/libc.c
+	../common/libc.c
 	src/platform/platform_ps3.c
 	src/platform/pool.c)
 target_compile_definitions(libssl_code PRIVATE VITALS_DEBUG=${VITALS_DEBUG})
@@ -55,7 +55,7 @@ target_compile_options(libssl_code PRIVATE -Os -Wall -Wextra -Werror -ffunction-
 target_link_libraries(libssl_code PRIVATE mbedtls mbedx509 tfpsacrypto)
 # The module: that code, linked with the import stubs it calls
 add_executable(libssl $<TARGET_OBJECTS:libssl_code>)
-# No libc of its own: what Mbed TLS needs from one is liblv2's (src/platform/libc.c), as Sony's
+# No libc of its own: what Mbed TLS needs from one is liblv2's (../common/libc.c), as Sony's
 # libssl, so anything else it reaches for fails the link
 target_link_options(libssl PRIVATE -nodefaultlibs -Wl,--gc-sections
 	# Where each function lands, for reading a crash's address (build/vitals-ssl/libssl.map)

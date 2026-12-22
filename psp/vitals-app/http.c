@@ -4,7 +4,6 @@
 #include "http.h"
 #include "storage_psp.h"
 #include "vitals_paths.h"
-#include "check_model.h"
 
 #include "vitals/log.h"
 
@@ -247,7 +246,7 @@ void http_reset_cancel(void)
 /* vitals' libhttp's (imports.S) */
 int vitalsHttpGetUrl(int request, char *url, unsigned int size, unsigned int *required);
 
-static int fetch_once(const char *url, char *body, size_t capacity, HttpResult *result)
+int http_get_once(const char *url, char *body, size_t capacity, HttpResult *result)
 {
 	memset(result, 0, sizeof(*result));
 	if (capacity != 0)
@@ -321,6 +320,8 @@ done:
 	if (template >= 0)
 		sceHttpDeleteTemplate(template);
 	result->elapsed_ms = (unsigned)(http_now_ms() - started);
+	VITALS_VERBOSE("GET %s: rc 0x%08X, HTTP %d, ssl 0x%08X/0x%08X, %u ms", url, (unsigned)rc, result->http_code,
+	               (unsigned)result->ssl_error, result->ssl_detail, result->elapsed_ms);
 	if (rc < 0) {
 		result->error = rc;
 		return rc;
@@ -328,20 +329,7 @@ done:
 	return 0;
 }
 
-int http_get(const char *url, char *body, size_t capacity, HttpResult *result)
+int http_cancelled(void)
 {
-	unsigned elapsed = 0, attempts = 0;
-	int rc;
-	do {
-		rc = fetch_once(url, body, capacity, result);
-		elapsed += result->elapsed_ms;
-		++attempts;
-		VITALS_VERBOSE("GET %s: rc 0x%08X, HTTP %d, ssl 0x%08X/0x%08X, %u ms", url, (unsigned)rc, result->http_code,
-		               (unsigned)result->ssl_error, result->ssl_detail, result->elapsed_ms);
-		if (cancelled)
-			break;
-	} while (rc < 0 && check_timed_out(rc) && attempts < HTTP_ATTEMPTS);
-	result->elapsed_ms = elapsed;
-	result->attempts = attempts;
-	return rc;
+	return cancelled;
 }

@@ -32,47 +32,24 @@ const ConsoleWords *console_words(void)
 	return &words;
 }
 
-/* Each one's .off in /dev_hdd0/vitals/flags, which the boot plugin and vitals' libhttp read at the
- * next boot (common/vitals_paths.h), and resumption.fast and .off, which libssl reads at cellSslInit */
-static const ConsoleSwitchState tls_states[] = {
-    {"On", "vitals TLS enabled", CONSOLE_TONE_USUAL, 0},
-    {"Off", "Sony TLS enabled", CONSOLE_TONE_RED, 1},
-};
-/* The host redirects are vitals' HTTP's, so they're one of its states: On (both), Redirects off
- * (vitals' HTTP without them, redirects.off) and Off (Sony's, which has none: http.off) */
-static const ConsoleSwitchState http_states[] = {
-    {"On", "vitals HTTP and redirects enabled", CONSOLE_TONE_USUAL, 0},
-    {"Redirects off", "vitals HTTP enabled, redirects disabled", CONSOLE_TONE_ORANGE, 2},
-    {"Off", "Sony HTTP enabled, no redirects", CONSOLE_TONE_RED, 1},
-};
-static const ConsoleSwitchState dns_states[] = {
-    {"On", "vitals DNS rules enabled", CONSOLE_TONE_USUAL, 0},
-    {"Off", "vitals DNS rules disabled", CONSOLE_TONE_RED, 1},
-};
-/* How TLS sessions are resumed (shared/include/vitals/session_cache.h): Safe, TLS 1.3's with a
- * fresh key exchange, as browsers; Fast also without one, and TLS 1.2's (resumption.fast); Off, none
- * (resumption.off) */
 /* The XMB's own TLS and HTTP (the browser, PSN, the Store), written over its code at each boot
  * (vitals-xmb/src/xmb.c): both or neither, so one switch, xmb-tls.off. TLS off leaves the XMB its
- * own as well. Not in RPCS3,
- * whose XMB the boot plugin never runs in */
+ * own as well. Not in RPCS3, whose XMB the boot
+ * plugin never runs in */
 static const ConsoleSwitchState xmb_states[] = {
     {"On", "vitals TLS and HTTP for the XMB", CONSOLE_TONE_USUAL, 0},
     {"Off", "Sony TLS and HTTP for the XMB", CONSOLE_TONE_RED, 1},
 };
-static const ConsoleSwitchState resumption_states[] = {
-    {"Safe", "TLS 1.3 sessions resumed with a fresh key exchange", CONSOLE_TONE_USUAL, 0},
-    {"Fast", "Also TLS 1.2 sessions, and TLS 1.3 without a key exchange", CONSOLE_TONE_ORANGE, 2},
-    {"Off", "No session resumed: every handshake a full one", CONSOLE_TONE_RED, 1},
-};
 /* The XMB's place in switches[] */
 #define XMB_SWITCH 3u
+/* Each one's .off in /dev_hdd0/vitals/flags, which the boot plugin and vitals' libhttp read at the
+ * next boot (common/vitals_paths.h), and resumption.fast and .off, which libssl reads at cellSslInit */
 static const ConsoleSwitch switches[] = {
-    {"TLS", {VITALS_TLS_OFF, NULL, NULL}, tls_states, 2, CONSOLE_SECTION_SSL},
-    {"HTTP", {VITALS_HTTP_OFF, VITALS_REDIRECTS_OFF, NULL}, http_states, 3, CONSOLE_SECTION_HTTP},
-    {"DNS rules", {VITALS_DNS_OFF, NULL, NULL}, dns_states, 2, CONSOLE_SECTION_DNS},
+    {"TLS", {VITALS_TLS_OFF, NULL, NULL}, console_tls_states, 2, CONSOLE_SECTION_SSL},
+    {"HTTP", {VITALS_HTTP_OFF, VITALS_REDIRECTS_OFF, NULL}, console_http_states, 3, CONSOLE_SECTION_HTTP},
+    {"DNS rules", {VITALS_DNS_OFF, NULL, NULL}, console_dns_states, 2, CONSOLE_SECTION_DNS},
     {"XMB", {VITALS_XMB_TLS_OFF, NULL, NULL}, xmb_states, 2, CONSOLE_SECTION_XMB},
-    {"Resumption", {VITALS_RESUMPTION_OFF, VITALS_RESUMPTION_FAST, NULL}, resumption_states, 3, CONSOLE_SECTION_SSL},
+    {"Resumption", {VITALS_RESUMPTION_OFF, VITALS_RESUMPTION_FAST, NULL}, console_resumption_states, 3, CONSOLE_SECTION_SSL},
 };
 
 /* Only a file here: the PS3 has no way to send its lines over the network */

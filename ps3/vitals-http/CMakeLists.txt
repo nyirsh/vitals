@@ -23,7 +23,7 @@ endif()
 
 # libhttp rewritten (README, plan step 5): init and end (src/core.c), clients (src/client.c),
 # transactions (src/transaction.c), https through libssl (src/tls.c), header lists (src/headers.c), on the platform
-# layer (src/platform/); the functions not written yet still say they were called (src/spike.c).
+# layer (src/platform/); its start and the stand-ins for functions not written (src/spike.c).
 # Sony's two libraries are exported as Sony lays them out (src/exports.S)
 add_library(libhttp_code OBJECT
 	src/core.c
@@ -33,7 +33,6 @@ add_library(libhttp_code OBJECT
 	src/tls.c
 	src/proxy.c
 	src/cookie.c
-	src/md5.c
 	src/auth.c
 	src/cache.c
 	src/inflate.c
@@ -45,9 +44,10 @@ add_library(libhttp_code OBJECT
 	../../shared/src/redirect_list.c
 	../../shared/src/redirect_rules.c
 	../../shared/src/http_date.c
+	../../shared/src/md5.c
 	../../shared/src/idle_list.c
 	src/spike.c
-	src/libc.c
+	../common/libc.c
 	src/platform/platform_ps3.c
 	src/exports.S)
 target_include_directories(libhttp_code PRIVATE src ../common ../../shared/include)

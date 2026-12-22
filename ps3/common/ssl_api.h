@@ -4,8 +4,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* The cellSsl exports written so far, as their callers see them (OpenSSL 0.9.8's API, every
- * object opaque): connection.c's; core.h has the library's. The host tests call them through this */
+/* vitals' libssl's exports, as their callers see them (OpenSSL 0.9.8's API, every object opaque):
+ * vitals-ssl's connection.c and certificate.c define them, and vitals-http (ssl_imports.h) and the host
+ * tests call them through this. The library's are in vitals-ssl's core.h, and the public certificate
+ * ones, which PS3DK's cell/ssl.h declares its own way, in its public.h */
 
 /* Client methods */
 const void *TLSv1_client_method(void);
@@ -109,20 +111,5 @@ void R_time_free(void *time);
 int R_time_cmp(const void *a, const void *b);
 int R_time_import(const unsigned char *data, int length, int format, void *time);
 int R_time_export(const void *time, int format, unsigned char *buffer, int size);
-
-/* The public certificate functions and memory (public.c) */
-int cellSslCertGetSerialNumber(void *cert, const unsigned char **data, size_t *length);
-int cellSslCertGetPublicKey(void *cert, const unsigned char **data, size_t *length);
-int cellSslCertGetRsaPublicKeyModulus(void *cert, const unsigned char **data, size_t *length);
-int cellSslCertGetRsaPublicKeyExponent(void *cert, const unsigned char **data, size_t *length);
-int cellSslCertGetNotBefore(void *cert, uint64_t *tick);
-int cellSslCertGetNotAfter(void *cert, uint64_t *tick);
-int cellSslCertGetSubjectName(void *cert, void **name);
-int cellSslCertGetIssuerName(void *cert, void **name);
-int cellSslCertGetNameEntryCount(const void *name, uint32_t *count);
-int cellSslCertGetNameEntryInfo(const void *name, uint32_t index, const char **oid_name, const unsigned char **value,
-                                size_t *value_length, int short_names);
-int cellSslCertGetMd5Fingerprint(void *cert, unsigned char *buffer, uint32_t *length);
-int cellSslGetMemoryInfo(uint32_t *free_size, uint32_t *arena, uint32_t *mallinfo);
 
 #endif

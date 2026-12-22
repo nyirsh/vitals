@@ -1,9 +1,8 @@
-#include "md5.h"
+/* MD5 (vitals/md5.h) */
+
+#include "vitals/md5.h"
 
 #include <string.h>
-
-/* MD5 (RFC 1321), for HTTP Digest authentication: the only hash this library needs, so it needs no
- * crypto library (TLS is libssl's) */
 
 static const uint32_t g_sines[64] = {
     0xd76aa478, 0xe8c7b756, 0x242070db, 0xc1bdceee, 0xf57c0faf, 0x4787c62a, 0xa8304613, 0xfd469501,
@@ -24,7 +23,7 @@ static uint32_t rotate(uint32_t value, unsigned int bits)
     return value << bits | value >> (32u - bits);
 }
 
-static void block(VhMd5 *md5, const unsigned char data[64])
+static void block(VitalsMd5 *md5, const unsigned char data[64])
 {
     uint32_t words[16];
     for (int i = 0; i < 16; ++i)
@@ -64,7 +63,7 @@ static void block(VhMd5 *md5, const unsigned char data[64])
     md5->state[3] += d;
 }
 
-void vh_md5_init(VhMd5 *md5)
+void vitals_md5_init(VitalsMd5 *md5)
 {
     md5->state[0] = 0x67452301;
     md5->state[1] = 0xefcdab89;
@@ -73,7 +72,7 @@ void vh_md5_init(VhMd5 *md5)
     md5->length = 0;
 }
 
-void vh_md5_update(VhMd5 *md5, const void *data, size_t size)
+void vitals_md5_update(VitalsMd5 *md5, const void *data, size_t size)
 {
     const unsigned char *at = data;
     size_t have = (size_t)(md5->length % 64u);
@@ -92,24 +91,32 @@ void vh_md5_update(VhMd5 *md5, const void *data, size_t size)
     memcpy(md5->buffer, at, size);
 }
 
-void vh_md5_finish(VhMd5 *md5, unsigned char digest[16])
+void vitals_md5_finish(VitalsMd5 *md5, unsigned char digest[16])
 {
     /* 0x80, zeros up to 56 bytes into a block, then the length in bits, little-endian */
     uint64_t bits = md5->length * 8u;
     static const unsigned char padding[64] = {0x80};
     size_t have = (size_t)(md5->length % 64u);
-    vh_md5_update(md5, padding, have < 56u ? 56u - have : 120u - have);
+    vitals_md5_update(md5, padding, have < 56u ? 56u - have : 120u - have);
     unsigned char length[8];
     for (int i = 0; i < 8; ++i)
         length[i] = (unsigned char)(bits >> (8 * i));
-    vh_md5_update(md5, length, sizeof(length));
+    vitals_md5_update(md5, length, sizeof(length));
     for (int i = 0; i < 4; ++i)
         for (int k = 0; k < 4; ++k)
             digest[i * 4 + k] = (unsigned char)(md5->state[i] >> (8 * k));
     memset(md5, 0, sizeof(*md5));
 }
 
-void vh_md5_hex(const unsigned char digest[16], char out[33])
+void vitals_md5(const void *data, size_t size, unsigned char digest[16])
+{
+    VitalsMd5 md5;
+    vitals_md5_init(&md5);
+    vitals_md5_update(&md5, data, size);
+    vitals_md5_finish(&md5, digest);
+}
+
+void vitals_md5_hex(const unsigned char digest[16], char out[33])
 {
     static const char digits[] = "0123456789abcdef";
     for (int i = 0; i < 16; ++i) {

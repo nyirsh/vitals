@@ -41,4 +41,9 @@ typedef struct {
 void check_report_path(char *path, size_t size, const char *directory, const char *name, const CheckReportTime *time,
                        uint64_t fallback);
 
+/* The report written and saved in the console's reports folder, named after time (its local time) or,
+ * with NULL, its clock: 0 with the file's path, or -1, leaving no file (check_save.c) */
+int check_report_save(const CheckReportFormat *format, const CheckService *service, const CheckReportTime *time,
+                      char *path, size_t path_size);
+
 #endif

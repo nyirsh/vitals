@@ -12,6 +12,7 @@
  * Digest is MD5 or MD5-sess, with qop auth or none: the body isn't kept for auth-int */
 
 #include "vh.h"
+#include "vitals/md5.h"
 
 #include <cell/http.h>
 #include <stdio.h>
@@ -120,13 +121,8 @@ static void md5_hex(char joined[1100], const char *const parts[], size_t count, 
 		used += length;
 	}
 	unsigned char digest[16];
-	vh_md5(joined, used, digest);
-	static const char hex[] = "0123456789abcdef";
-	for (int i = 0; i < 16; ++i) {
-		out[i * 2] = hex[digest[i] >> 4];
-		out[i * 2 + 1] = hex[digest[i] & 15];
-	}
-	out[32] = '\0';
+	vitals_md5(joined, used, digest);
+	vitals_md5_hex(digest, out);
 }
 
 /* The Digest answer (RFC 2617) into b->header, for b->username and b->password: 0, or -1 for a

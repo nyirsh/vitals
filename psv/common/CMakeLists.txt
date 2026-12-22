@@ -49,5 +49,10 @@ add_executable(vitals_cookie_jar_tests ../../shared/tests/test_cookie_jar.c ../.
 target_link_libraries(vitals_cookie_jar_tests PRIVATE vitals_core)
 target_compile_options(vitals_cookie_jar_tests PRIVATE -Wall -Wextra -Werror -UNDEBUG)
 add_test(NAME vitals_cookie_jar COMMAND vitals_cookie_jar_tests)
+# MD5, the PS3's too
+add_executable(vitals_md5_tests ../../shared/tests/test_md5.c ../../shared/src/md5.c)
+target_link_libraries(vitals_md5_tests PRIVATE vitals_core)
+target_compile_options(vitals_md5_tests PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+add_test(NAME vitals_md5 COMMAND vitals_md5_tests)
 # The user-mode runtime, with portable stand-ins for the Vita's memory and threads
 add_subdirectory(tests/runtime)

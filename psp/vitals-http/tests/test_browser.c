@@ -5,7 +5,7 @@
 #include "vh.h"
 #include "psp_stub.h"
 
-#include "../../../psv/vitals-http/src/md5.h"
+#include "vitals/md5.h"
 
 #include <assert.h>
 #include <stdio.h>
@@ -50,25 +50,25 @@ const char *vh_method_name(int method) { return method == 1 ? "POST" : method ==
 
 int sceKernelUtilsMd5Digest(u8 *data, u32 size, u8 *digest)
 {
-	VhMd5 md5;
-	vh_md5_init(&md5);
-	vh_md5_update(&md5, data, size);
-	vh_md5_finish(&md5, digest);
+	VitalsMd5 md5;
+	vitals_md5_init(&md5);
+	vitals_md5_update(&md5, data, size);
+	vitals_md5_finish(&md5, digest);
 	return 0;
 }
 int sceKernelUtilsMd5BlockInit(SceKernelUtilsMd5Context *context)
 {
-	vh_md5_init((VhMd5 *)context);
+	vitals_md5_init((VitalsMd5 *)context);
 	return 0;
 }
 int sceKernelUtilsMd5BlockUpdate(SceKernelUtilsMd5Context *context, u8 *data, u32 size)
 {
-	vh_md5_update((VhMd5 *)context, data, size);
+	vitals_md5_update((VitalsMd5 *)context, data, size);
 	return 0;
 }
 int sceKernelUtilsMd5BlockResult(SceKernelUtilsMd5Context *context, u8 *digest)
 {
-	vh_md5_finish((VhMd5 *)context, digest);
+	vitals_md5_finish((VitalsMd5 *)context, digest);
 	return 0;
 }
 

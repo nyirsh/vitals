@@ -46,12 +46,11 @@ vitals-ssl is built first (`make` at the top does this), since this links its st
 | [src/redirect.c](src/redirect.c) | the host redirect list, `ux0:data/vitals/redirects.txt` |
 | [src/useragent.c](src/useragent.c) | the User-Agent suffix, `ux0:data/vitals/useragent.txt` |
 | [src/private.c](src/private.c) | the 23 exports nothing names, as Sony's code does them |
-| [src/md5.c](src/md5.c) | MD5 (RFC 1321), for Digest authentication |
 | [src/tls.c](src/tls.c) | TLS 1.2 and 1.3 over a connection, through the libssl module, and `sceHttpsLoadCert` |
 | [src/platform_vita.c](src/platform_vita.c) | module start, the pool's memory, the lock, SceNet |
 | [tests/](tests/) | host tests: `platform_posix.c` in place of the Vita's, against `server.py`, with vitals-ssl built in (its platform in `ssl_platform.c`) |
 
-It links no crypto library: Digest authentication's MD5 is [src/md5.c](src/md5.c). From `../common`
+It links no crypto library: Digest authentication's MD5 is [shared/src/md5.c](../../shared/src/md5.c). From `../common`
 it uses `runtime/user_runtime.c` (the heap, and the C library the module is linked without), `src/error_map.c`, and `../shared/src/host_map.c` with `../shared/src/redirect_list.c` for
 the redirect list.
 

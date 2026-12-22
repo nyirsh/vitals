@@ -190,34 +190,11 @@ void vitals_reboot(void)
 /* Each one's .off in ux0:data/vitals/flags, as the PS3's (vitals/switches.h), which the app writes
  * and deletes and the kernel plugin reads; and resumption.fast and .off, which libssl asks the kernel
  * plugin for at sceSslInit (vitals_tls_options) */
-static const ConsoleSwitchState tls_states[] = {
-    {"On", "vitals TLS enabled", CONSOLE_TONE_USUAL, 0},
-    {"Off", "Sony TLS enabled", CONSOLE_TONE_RED, 1},
-};
-/* The host redirects are vitals' HTTP's, so they're one of its states: On (both), Redirects off
- * (vitals' HTTP without them, redirects.off) and Off (Sony's, which has none: http.off) */
-static const ConsoleSwitchState http_states[] = {
-    {"On", "vitals HTTP and redirects enabled", CONSOLE_TONE_USUAL, 0},
-    {"Redirects off", "vitals HTTP enabled, redirects disabled", CONSOLE_TONE_ORANGE, 2},
-    {"Off", "Sony HTTP enabled, no redirects", CONSOLE_TONE_RED, 1},
-};
-static const ConsoleSwitchState dns_states[] = {
-    {"On", "vitals DNS rules enabled", CONSOLE_TONE_USUAL, 0},
-    {"Off", "vitals DNS rules disabled", CONSOLE_TONE_RED, 1},
-};
-/* How TLS sessions are resumed (shared/include/vitals/session_cache.h): Safe, TLS 1.3's with a
- * fresh key exchange, as browsers; Fast also without one, and TLS 1.2's (resumption.fast); Off, none
- * (resumption.off) */
-static const ConsoleSwitchState resumption_states[] = {
-    {"Safe", "TLS 1.3 sessions resumed with a fresh key exchange", CONSOLE_TONE_USUAL, 0},
-    {"Fast", "Also TLS 1.2 sessions, and TLS 1.3 without a key exchange", CONSOLE_TONE_ORANGE, 2},
-    {"Off", "No session resumed: every handshake a full one", CONSOLE_TONE_RED, 1},
-};
 static const ConsoleSwitch switches[] = {
-    {"TLS", {VITALS_TLS_OFF, NULL, NULL}, tls_states, 2, CONSOLE_SECTION_SSL},
-    {"HTTP", {VITALS_HTTP_OFF, VITALS_REDIRECTS_OFF, NULL}, http_states, 3, CONSOLE_SECTION_HTTP},
-    {"DNS rules", {VITALS_DNS_OFF, NULL, NULL}, dns_states, 2, CONSOLE_SECTION_DNS},
-    {"Resumption", {VITALS_RESUMPTION_OFF, VITALS_RESUMPTION_FAST, NULL}, resumption_states, 3, CONSOLE_SECTION_SSL},
+    {"TLS", {VITALS_TLS_OFF, NULL, NULL}, console_tls_states, 2, CONSOLE_SECTION_SSL},
+    {"HTTP", {VITALS_HTTP_OFF, VITALS_REDIRECTS_OFF, NULL}, console_http_states, 3, CONSOLE_SECTION_HTTP},
+    {"DNS rules", {VITALS_DNS_OFF, NULL, NULL}, console_dns_states, 2, CONSOLE_SECTION_DNS},
+    {"Resumption", {VITALS_RESUMPTION_OFF, VITALS_RESUMPTION_FAST, NULL}, console_resumption_states, 3, CONSOLE_SECTION_SSL},
 };
 
 /* The debug console, which a network logger (catlog) reads, or a file */

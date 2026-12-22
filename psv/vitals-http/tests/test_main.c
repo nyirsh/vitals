@@ -1,6 +1,6 @@
 /* Host tests of the engine, through the exported API, against tests/server.py */
 #include "http_extra.h"
-#include "md5.h"
+#include "vitals/md5.h"
 #include "vh.h"
 #include "vitals_ssl.h"
 #include "vitals_http.h"
@@ -1857,11 +1857,11 @@ static void test_md5(void)
     for (size_t i = 0; i < sizeof(vectors) / sizeof(vectors[0]); ++i) {
         unsigned char digest[16];
         char hex[33];
-        VhMd5 md5;
-        vh_md5_init(&md5);
-        vh_md5_update(&md5, vectors[i][0], strlen(vectors[i][0]));
-        vh_md5_finish(&md5, digest);
-        vh_md5_hex(digest, hex);
+        VitalsMd5 md5;
+        vitals_md5_init(&md5);
+        vitals_md5_update(&md5, vectors[i][0], strlen(vectors[i][0]));
+        vitals_md5_finish(&md5, digest);
+        vitals_md5_hex(digest, hex);
         CHECK(strcmp(hex, vectors[i][1]) == 0);
     }
     static unsigned char data[300];
@@ -1873,14 +1873,14 @@ static void test_md5(void)
         size_t expected_length = 0;
         /* TF-PSA-Crypto's MD5, set up by sceSslInit */
         CHECK_EQ(psa_hash_compute(PSA_ALG_MD5, data, size, expected, sizeof(expected), &expected_length), PSA_SUCCESS);
-        VhMd5 md5;
-        vh_md5_init(&md5);
-        vh_md5_update(&md5, data, size);
-        vh_md5_finish(&md5, whole);
-        vh_md5_init(&md5);
+        VitalsMd5 md5;
+        vitals_md5_init(&md5);
+        vitals_md5_update(&md5, data, size);
+        vitals_md5_finish(&md5, whole);
+        vitals_md5_init(&md5);
         for (size_t at = 0; at < size; ++at)
-            vh_md5_update(&md5, data + at, 1);
-        vh_md5_finish(&md5, split);
+            vitals_md5_update(&md5, data + at, 1);
+        vitals_md5_finish(&md5, split);
         whole_ok &= memcmp(whole, expected, 16) == 0;
         split_ok &= memcmp(split, expected, 16) == 0;
     }

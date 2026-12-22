@@ -73,7 +73,7 @@ clean: image
 	rm -rf build
 
 # The host tests, with this machine's compiler: which storage vitals is on and the
-# modules' own snprintf, string functions and division (common/tests), and
+# modules' own snprintf, string functions, division and pools' free list (common/tests), and
 # the app's PLUGINS.TXT editor (vitals-app/tests). The
 # DNS rules' engine is tested with the PS3's (../ps3/tests/host)
 test:
@@ -87,6 +87,9 @@ test:
 	cc -std=gnu11 -Wall -Wextra -Werror -fno-builtin -fsanitize=address,undefined \
 		-o build/tests/libc_small common/tests/test_libc_small.c
 	build/tests/libc_small
+	cc -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined -Icommon/include \
+		-o build/tests/pieces common/tests/test_pieces.c
+	build/tests/pieces
 	cc -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ivitals-app/tests/stubs -Ivitals-app \
 		-I../shared/app -Icommon/include -o build/tests/storage_psp vitals-app/tests/test_storage_psp.c vitals-app/storage_psp.c
 	build/tests/storage_psp
@@ -96,7 +99,7 @@ test:
 	cc -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ivitals-http/tests/stubs -Ivitals-http/src \
 		-I../shared/include -o build/tests/browser vitals-http/tests/test_browser.c vitals-http/src/cookie.c \
 		../shared/src/cookie_jar.c ../shared/src/http_date.c \
-		vitals-http/src/auth.c vitals-http/src/cache.c vitals-http/src/store.c vitals-http/src/https.c ../psv/vitals-http/src/md5.c
+		vitals-http/src/auth.c vitals-http/src/cache.c vitals-http/src/store.c vitals-http/src/https.c ../shared/src/md5.c
 	build/tests/browser
 
 .PHONY: all image pull clean test
