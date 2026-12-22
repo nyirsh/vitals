@@ -37,6 +37,15 @@
 	IMPORT_FUNC "sceSsl_lib",0xCFA2F8EB,sony_basic_constraints
 	IMPORT_FUNC "sceSsl_lib",0x05E019A4,sony_not_after
 	IMPORT_FUNC "sceSsl_lib",0x341843AB,sony_not_before
+	IMPORT_FUNC "sceSsl_lib",0xBF55C31C,SSL_CTX_set_client_cert_cb
+	IMPORT_FUNC "sceSsl_lib",0x92FA8B34,SSL_get_client_CA_count
+	IMPORT_FUNC "sceSsl_lib",0x7BDAF864,SSL_get_client_CA
+	IMPORT_FUNC "sceSsl_lib",0x58352068,BIO_new_memory
+	IMPORT_FUNC "sceSsl_lib",0x3454E622,BIO_printf
+	IMPORT_FUNC "sceSsl_lib",0x3E040FD4,BIO_free
+	IMPORT_FUNC "sceSsl_lib",0x0217E73C,PEM_ASN1_read_bio
+	IMPORT_FUNC "sceSsl_lib",0xA920B39E,d2i_PrivateKey
+	IMPORT_FUNC "sceSsl_lib",0x7317C1BC,EVP_PKEY_free
 
 	IMPORT_START "VitalsSsl",0x00090011
 	IMPORT_FUNC "VitalsSsl",0x258C6C64,vitalsSslBioNew
@@ -47,7 +56,22 @@
 	IMPORT_FUNC "VitalsSsl",0xE0613333,vitalsSslTlsErrorIsMemory
 	IMPORT_FUNC "VitalsSsl",0x184CAB4B,vitalsSslGetVersion
 	IMPORT_FUNC "VitalsSsl",0x352F91AF,vitalsSslGetCiphersuite
+	IMPORT_FUNC "VitalsSsl",0xC4BD3D69,vitalsSslGetPeerCertificate
+	IMPORT_FUNC "VitalsSsl",0xFBCA83CB,vitalsSslStoreNew
+	IMPORT_FUNC "VitalsSsl",0x5F84E0A4,vitalsSslStoreAdd
+	IMPORT_FUNC "VitalsSsl",0x8563BB9E,vitalsSslStoreRelease
+	IMPORT_FUNC "VitalsSsl",0x4AAF69E0,vitalsSslCtxSetStore
 
 # libssl's own library, to tell whether the app set it up (vh_tls_upgrade_ready)
 	IMPORT_START "sceSsl",0x00090011
 	IMPORT_FUNC "sceSsl",0x0EB43B06,sceSslGetUsedMemoryCurrent
+
+# http_storage.prx's (store.c): Sony's files of logins and cookies, as Sony's libhttp imports them,
+# weakly (the browser loads the module around its use of them; unresolved, each answers 0x8002013A)
+	IMPORT_START "sceHttpStorage",0x40090011
+	IMPORT_FUNC "sceHttpStorage",0x700AAD44,sceHttpStorageOpen
+	IMPORT_FUNC "sceHttpStorage",0xCDA3D8F6,sceHttpStorageClose
+	IMPORT_FUNC "sceHttpStorage",0xCDDF1103,sceHttpStorageRead
+	IMPORT_FUNC "sceHttpStorage",0x24AA94F4,sceHttpStorageWrite
+	IMPORT_FUNC "sceHttpStorage",0xB33389CE,sceHttpStorageLseek
+	IMPORT_FUNC "sceHttpStorage",0x2D8DAE58,sceHttpStorageGetstat

@@ -27,6 +27,7 @@
 #define METHOD_MAGIC 0x4D535356u
 #define CONTEXT_MAGIC VS_CONTEXT_MAGIC
 #define SSL_MAGIC 0x53535356u
+#define SESSION_MAGIC 0x45535356u
 #define BIO_MAGIC VS_BIO_MAGIC
 /* The option that lets SSL_shutdown run before the handshake is done (OpenSSL 0.9.8 Sony's) */
 #define VS_OPTION_SHUTDOWN_IN_HANDSHAKE 0x40000u
@@ -290,6 +291,7 @@ void sceSslInternalFree(void *handle)
     mbedtls_ssl_free(&ssl->tls);
     mbedtls_ssl_config_free(&ssl->config);
     vitals_session_free(ssl->offered);
+    vs_session_free(ssl->session);
     if (ssl->client_cert != NULL)
         (void)sceSslInternalCertFree(ssl->client_cert);
     if (ssl->client_key != NULL)
@@ -345,12 +347,136 @@ void sceSslInternalSetCallback(void *handle, void *callback, void *argument)
     }
 }
 
-/* NID 0xCEE46B33, Sony 0x8101AE2D: SSL_set_connect_state */
+/* The connection started over, as OpenSSL 0.9.8's SSL_clear: its TLS state and what the last
+ * handshake left, the BIOs, the context's settings, the client certificate and the session kept */
+static void start_over(VsSsl *ssl)
+{
+    if (!ssl->ready && !ssl->handshake_done && ssl->failure == VS_FAILED_NOTHING)
+        return;
+    mbedtls_ssl_free(&ssl->tls);
+    mbedtls_ssl_config_free(&ssl->config);
+    mbedtls_ssl_init(&ssl->tls);
+    mbedtls_ssl_config_init(&ssl->config);
+    vitals_session_free(ssl->offered);
+    ssl->offered = NULL;
+    ssl->has_session_key = 0;
+    ssl->ready = ssl->handshake_done = ssl->close_notify = ssl->close_sent = 0;
+    ssl->resumed = ssl->refused = ssl->certificate_requested = 0;
+    ssl->failure = VS_FAILED_NOTHING;
+    ssl->socket_result = ssl->tls_result = ssl->verify_result = 0;
+    ssl->ca_names = NULL;
+    ssl->ca_name_count = 0;
+}
+
+/* NID 0xCEE46B33, Sony 0x8101AE2D: SSL_set_connect_state. On a connection used before (the PSP's
+ * DNAS keeps one across requests, a new socket under it each time): started over first */
 void sceSslInternalSetConnectState(void *handle)
 {
     VsSsl *ssl = handle;
-    if (is_ssl(ssl))
-        ssl->connecting = 1;
+    if (!is_ssl(ssl))
+        return;
+    start_over(ssl);
+    ssl->connecting = 1;
+}
+
+/* SSL_clear: started over, as a client again. 1 */
+int vs_ssl_clear(void *handle)
+{
+    VsSsl *ssl = handle;
+    if (!is_ssl(ssl))
+        return 0;
+    start_over(ssl);
+    return 1;
+}
+
+/* BIO_set_cb_arg and BIO_get_cb_arg (Sony's functions for OpenSSL's macros) */
+void vs_bio_set_callback_argument(void *handle, void *argument)
+{
+    VsBio *bio = handle;
+    if (is_bio(bio))
+        bio->callback_argument = argument;
+}
+
+void *vs_bio_get_callback_argument(void *handle)
+{
+    VsBio *bio = handle;
+    return is_bio(bio) ? bio->callback_argument : NULL;
+}
+
+static int is_session(const VsSession *session)
+{
+    return session != NULL && session->magic == SESSION_MAGIC;
+}
+
+/* SSL_get_session: the connection's, no reference taken; one made once a handshake is done, NULL
+ * before (and none given with SSL_set_session) */
+void *vs_ssl_get_session(void *handle)
+{
+    VsSsl *ssl = handle;
+    if (!is_ssl(ssl))
+        return NULL;
+    if (ssl->session == NULL && ssl->handshake_done) {
+        VsSession *session = calloc(1, sizeof(*session));
+        if (session == NULL) {
+            vs_note_out_of_memory();
+            return NULL;
+        }
+        session->magic = SESSION_MAGIC;
+        session->references = 1;
+        ssl->session = session;
+    }
+    return ssl->session;
+}
+
+/* One more reference (Sony's 0x86D0771E, OpenSSL 1.1's SSL_SESSION_up_ref): the new count */
+int vs_session_reference(void *handle)
+{
+    VsSession *session = handle;
+    if (!is_session(session))
+        return 0;
+    vs_lock();
+    int count = ++session->references;
+    vs_unlock();
+    return count;
+}
+
+/* SSL_SESSION_free: one reference fewer, freed with the last; NULL is nothing */
+void vs_session_free(void *handle)
+{
+    VsSession *session = handle;
+    if (!is_session(session))
+        return;
+    vs_lock();
+    int left = --session->references;
+    vs_unlock();
+    if (left <= 0) {
+        session->magic = 0;
+        free(session);
+    }
+}
+
+/* SSL_set_session: the connection holds the session given (NULL: none). 1, as OpenSSL 0.9.8's */
+int vs_ssl_set_session(void *handle, void *session)
+{
+    VsSsl *ssl = handle;
+    if (!is_ssl(ssl))
+        return 0;
+    if (session != NULL && !is_session(session))
+        return 0;
+    if (session != ssl->session) {
+        if (session != NULL)
+            (void)vs_session_reference(session);
+        vs_session_free(ssl->session);
+        ssl->session = session;
+    }
+    return 1;
+}
+
+/* SSL_session_reused: whether the last handshake resumed a session */
+int vs_ssl_session_reused(void *handle)
+{
+    VsSsl *ssl = handle;
+    return is_ssl(ssl) && ssl->handshake_done && ssl->resumed;
 }
 
 /* The socket BIO's send and receive, as Sony's: SceNet's errno cleared first, and what the socket
@@ -492,11 +618,12 @@ static int run_verify_callback(VsSsl *ssl, mbedtls_x509_crt *certificate)
     ssl->verify_result = 0;
     /* libhttp's argument: the flags, and the host name its check compares */
     const void *argument = ssl->context->verify_argument;
-    const char *checked = vs_platform_verify_host(argument);
+    const void *callback = (const void *)ssl->context->verify_callback;
+    const char *checked = vs_platform_verify_host(callback, argument);
     VITALS_VERBOSE("ssl %p verify flags=%08X host %p %.64s", (void *)ssl,
-               (unsigned int)vs_platform_verify_flags(argument), (const void *)checked,
+               (unsigned int)vs_platform_verify_flags(callback, argument), (const void *)checked,
                checked != NULL ? checked : "-");
-    (void)argument, (void)checked;
+    (void)argument, (void)callback, (void)checked;
     int accepted = ssl->context->verify_callback(ssl, handles, count, ssl->context->verify_argument,
                                                  &ssl->verify_result);
     vs_certificate_lookups_reset();
@@ -595,7 +722,9 @@ static int make_session_key(VsSsl *ssl, const char *host)
         (uintptr_t)ssl->check,
         (uintptr_t)context->verify_callback,
         (uintptr_t)context->verify_argument,
-        ssl->check == VS_CHECK_CALLBACK ? vs_platform_verify_flags(context->verify_argument) : 0,
+        ssl->check == VS_CHECK_CALLBACK
+            ? vs_platform_verify_flags((const void *)context->verify_callback, context->verify_argument)
+            : 0,
         (uintptr_t)context->no_bundle,
         (uintptr_t)context->own_certificate,
         (uintptr_t)ssl->check_address,
@@ -695,7 +824,7 @@ static int setup(VsSsl *ssl)
     /* The firmware's libhttp gives none with BIO_ctrl (the one read for this gives its check's
      * host name, command 100): its verify callback's argument has it */
     if (host == NULL && ssl->context->verify_callback != NULL && ssl->context->verify_argument != NULL) {
-        host = vs_platform_verify_host(ssl->context->verify_argument);
+        host = vs_platform_verify_host((const void *)ssl->context->verify_callback, ssl->context->verify_argument);
         VITALS_VERBOSE("ssl %p host from the verify argument", (void *)ssl);
     }
     if (host != NULL && (strlen(host) >= 256 || host[0] == '\0'))
@@ -819,6 +948,11 @@ static int finish_handshake(VsSsl *ssl, int large_stack)
         resumed = 0;
     }
     ssl->resumed = resumed != 0;
+    /* A new session: SSL_get_session's next one is its own */
+    if (!ssl->resumed) {
+        vs_session_free(ssl->session);
+        ssl->session = NULL;
+    }
     if (ssl->resumed && ssl->check == VS_CHECK_CALLBACK) {
         Replay run = {ssl, 0};
         if (!large_stack || vs_platform_run_on_large_stack(replay, &run) != 0)

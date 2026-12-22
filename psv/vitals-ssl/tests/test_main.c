@@ -1424,6 +1424,38 @@ static void test_resumption(void)
     CHECK_EQ(sceSslInternalConnect(connection.ssl), 1);
     CHECK_EQ(((VsSsl *)connection.ssl)->resumed, 0);
     close_connection(&connection);
+    /* As the PSP's DNAS: one SSL kept across requests, its session held, a new socket each time */
+    connection = open_checked("chain.test");
+    CHECK(vs_ssl_get_session(connection.ssl) == NULL);
+    CHECK_EQ(sceSslInternalConnect(connection.ssl), 1);
+    CHECK(read_line(connection.ssl, line, sizeof(line)) > 0);
+    void *session = vs_ssl_get_session(connection.ssl);
+    CHECK(session != NULL);
+    CHECK(vs_ssl_get_session(connection.ssl) == session);
+    CHECK_EQ(vs_session_reference(session), 2);
+    CHECK_EQ(close(connection.fd), 0);
+    connection.fd = connect_to(g_port + 2, 5000);
+    void *bio = sceSslInternalBioNewSocket(connection.fd, 0);
+    CHECK_EQ(sceSslInternalBioCtrl(bio, VS_BIO_CTRL_SET_HOST, 0, (void *)"chain.test"), 1);
+    /* NP matching's argument on its BIO */
+    CHECK(vs_bio_get_callback_argument(bio) == NULL);
+    vs_bio_set_callback_argument(bio, &connection);
+    CHECK(vs_bio_get_callback_argument(bio) == &connection);
+    CHECK_EQ(vs_ssl_set_session(connection.ssl, session), 1);
+    sceSslInternalSetBio(connection.ssl, bio, bio);
+    sceSslInternalSetConnectState(connection.ssl);
+    CHECK_EQ(((VsSsl *)connection.ssl)->handshake_done, 0);
+    /* The handshake in the first write, as DNAS's: started over, and resumed */
+    CHECK_EQ(sceSslInternalWrite(connection.ssl, "x", 1), 1);
+    CHECK_EQ(vs_ssl_session_reused(connection.ssl), 1);
+    CHECK(vs_ssl_get_session(connection.ssl) == session);
+    CHECK(read_line(connection.ssl, line, sizeof(line)) > 0);
+    CHECK(strcmp(line, "sni=chain.test\n") == 0);
+    vs_session_free(session);
+    vs_session_free(NULL);
+    CHECK_EQ(vs_ssl_clear(connection.ssl), 1);
+    CHECK_EQ(vs_ssl_session_reused(connection.ssl), 0);
+    close_connection(&connection);
     /* Without a check, nothing is kept or offered */
     vitals_session_cache_clear();
     for (int i = 0; i < 2; ++i) {

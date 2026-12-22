@@ -55,5 +55,9 @@ test:
 	cc -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ivitals-app \
 		-o build/tests/plugins_txt vitals-app/tests/test_plugins_txt.c vitals-app/plugins_txt.c
 	build/tests/plugins_txt
+	cc -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ivitals-http/tests/stubs -Ivitals-http/src \
+		-I../shared/include -o build/tests/browser vitals-http/tests/test_browser.c vitals-http/src/cookie.c \
+		vitals-http/src/auth.c vitals-http/src/cache.c vitals-http/src/store.c vitals-http/src/https.c ../psv/vitals-http/src/md5.c
+	build/tests/browser
 
 .PHONY: all image clean test

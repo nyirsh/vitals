@@ -27,6 +27,26 @@ static unsigned char *base;
 static uint32_t total, used, peak;
 static Piece *free_list;
 static SceUID pool_lock = -1, object_lock = -1;
+/* The app's own allocator (sceHttpSetMallocFunction), which serves in the pool's place, as Sony's */
+static void *(*app_allocate)(SceSize size);
+static void (*app_release)(void *pointer);
+
+void vh_pool_set_functions(void *allocate, void *release)
+{
+	int both = allocate != NULL && release != NULL;
+	app_allocate = both ? (void *(*)(SceSize))allocate : NULL;
+	app_release = both ? (void (*)(void *))release : NULL;
+}
+
+int vh_pool_is_app(void)
+{
+	return app_allocate != NULL;
+}
+
+static int in_pool(const void *pointer)
+{
+	return base != NULL && (const unsigned char *)pointer >= base && (const unsigned char *)pointer < base + total;
+}
 
 int vh_lock_init(void)
 {
@@ -54,6 +74,10 @@ void vh_unlock(void)
 
 int vh_pool_init(unsigned int app_pool_size)
 {
+	if (app_allocate != NULL) {
+		VH_LOG("pool: the app's allocator");
+		return 0;
+	}
 	uint32_t size = ((uint32_t)app_pool_size + ROOM + 4095u) & ~4095u;
 	block = sceKernelAllocPartitionMemory(2, "vitals http", PSP_SMEM_Low, size, NULL);
 	if (block < 0) {
@@ -93,6 +117,12 @@ void *vh_alloc(size_t size)
 {
 	if (size == 0)
 		size = 1;
+	if (app_allocate != NULL) {
+		void *pointer = app_allocate((SceSize)size);
+		if (pointer == NULL)
+			VH_LOG("pool: the app's allocator has no %u bytes", (unsigned)size);
+		return pointer;
+	}
 	if (size > total)
 		return NULL;
 	uint32_t need = ((uint32_t)size + HEADER + ALIGN - 1) & ~(ALIGN - 1);
@@ -139,6 +169,11 @@ void vh_free(void *pointer)
 {
 	if (pointer == NULL)
 		return;
+	/* The app's, from its allocator */
+	if (!in_pool(pointer) && app_release != NULL) {
+		app_release(pointer);
+		return;
+	}
 	Piece *piece = (Piece *)((unsigned char *)pointer - HEADER);
 	sceKernelWaitSema(pool_lock, 1, NULL);
 	if (piece->free || (unsigned char *)piece < base || (unsigned char *)piece >= base + total) {

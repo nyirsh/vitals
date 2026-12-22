@@ -24,6 +24,7 @@
 #include <pspkernel.h>
 #include <pspsdk.h>
 #include <pspiofilemgr.h>
+#include <pspinit.h>
 #include <systemctrl.h>
 #include <string.h>
 
@@ -306,6 +307,10 @@ int module_start(SceSize args, void *argp)
 	(void)args;
 	(void)argp;
 	log_level = flag_exists(DEBUG_FULL_PATH) ? 2 : flag_exists(DEBUG_BASIC_PATH) ? 1 : 0;
+	/* ARK starts it in the XMB (PLUGINS.TXT's vsh line) and as each game starts (its game line) */
+	log_text(sceKernelInitKeyConfig() == PSP_INIT_KEYCONFIG_VSH ? "vitals-boot 0.2: starting in the XMB"
+	                                                            : "vitals-boot 0.2: starting in a game",
+	         NULL);
 	FindImport find_import = (FindImport)sctrlHENFindFunction("SystemControl", "SystemCtrlForKernel", NID_FIND_IMPORT);
 	if (find_import == NULL) {
 		log_text("vitals-boot 0.2: SystemControl's sctrlHENFindImport was not found; nothing replaced", NULL);

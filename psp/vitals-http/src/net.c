@@ -6,6 +6,7 @@
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <pspkernel.h>
 #include <pspnet_inet.h>
 #include <pspnet_resolver.h>
@@ -68,7 +69,7 @@ static int resolve(VhSocket *socket, const char *host, struct in_addr *address, 
 }
 
 int vh_net_connect(VhSocket *socket, const char *host, unsigned short port, unsigned int resolve_timeout_us,
-                   int resolve_retry, unsigned int connect_timeout_us)
+                   int resolve_retry, unsigned int connect_timeout_us, int nodelay)
 {
 	socket->fd = -1;
 	socket->last_errno = 0;
@@ -85,6 +86,9 @@ int vh_net_connect(VhSocket *socket, const char *host, unsigned short port, unsi
 		return VH_ERROR_NETWORK;
 	}
 	socket->fd = fd;
+	/* sceHttpEnableNagle's, as Sony's libhttp passes it */
+	if (nodelay && sceNetInetSetsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay)) < 0)
+		VH_LOG("socket %d: no TCP_NODELAY (errno %d)", fd, sceNetInetGetErrno());
 	struct sockaddr_in server;
 	memset(&server, 0, sizeof(server));
 	server.sin_len = sizeof(server);
@@ -185,6 +189,22 @@ void vh_net_abort(VhSocket *socket)
 		sceNetResolverStop(socket->resolver);
 	if (socket->fd >= 0)
 		sceNetInetShutdown(socket->fd, 2);
+}
+
+int vh_net_reusable(VhSocket *socket)
+{
+	if (socket->fd < 0)
+		return 0;
+	if (socket->send_timeout_us != 0)
+		sceNetInetSetsockopt(socket->fd, SOL_SOCKET, SO_SNDTIMEO, &socket->send_timeout_us,
+		                     sizeof(socket->send_timeout_us));
+	if (socket->recv_timeout_us != 0)
+		sceNetInetSetsockopt(socket->fd, SOL_SOCKET, SO_RCVTIMEO, &socket->recv_timeout_us,
+		                     sizeof(socket->recv_timeout_us));
+	SceNetInetPollfd poll = {socket->fd, SCE_NET_INET_POLLIN, 0};
+	int rc = sceNetInetPoll(&poll, 1, 0);
+	return rc == 0 || (rc > 0 && (poll.revents & (SCE_NET_INET_POLLIN | SCE_NET_INET_POLLERR | SCE_NET_INET_POLLHUP |
+	                                              SCE_NET_INET_POLLNVAL)) == 0);
 }
 
 void vh_net_close(VhSocket *socket)

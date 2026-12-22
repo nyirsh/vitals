@@ -29,6 +29,10 @@ int SSL_do_handshake(void *ssl);
 int SSL_read(void *ssl, void *buffer, int size);
 int SSL_write(void *ssl, const void *buffer, int size);
 long BIO_ctrl(void *bio, int command, long value, void *pointer);
+typedef int (*ClientCertCallback)(void *ssl, void **cert, void **key);
+void SSL_CTX_set_client_cert_cb(void *context, ClientCertCallback callback);
+void *d2i_X509(void **out, const unsigned char **data, long length);
+void X509_free(void *cert);
 
 /* VitalsSsl: vitals' own (psv/vitals-ssl/include/vitals_ssl.h) */
 typedef int (*VitalsSslSend)(void *context, const unsigned char *data, size_t size);
@@ -41,6 +45,8 @@ int vitalsSslGetTlsError(void *ssl);
 int vitalsSslTlsErrorIsMemory(int error);
 const char *vitalsSslGetVersion(void *ssl);
 const char *vitalsSslGetCiphersuite(void *ssl);
+int vitalsSslCtxSetStore(void *context, void *store);
+int vitalsSslGetPeerCertificate(void *ssl, int index, const unsigned char **der, size_t *size);
 /* From sceSsl: an error before sceSslInit */
 int sceSslGetUsedMemoryCurrent(unsigned int *memory);
 
@@ -114,6 +120,13 @@ static int setup(VhTls *tls, const char *host, unsigned int options)
 	SSL_CTX_set_verify(context, verify ? VERIFY_PEER : 0, NULL);
 	/* Checked after the handshake, against what options keep */
 	int rc = verify ? vitalsSslCtxSetDeferredVerify(context, 1) : 0;
+	/* The app's CAs (sceHttpsInit), trusted besides vitals' store */
+	void *store = vh_https_store();
+	if (rc == 0 && store != NULL)
+		rc = vitalsSslCtxSetStore(context, store);
+	/* Its client certificate, only with the option, as Sony's */
+	if (rc == 0 && (options & VH_HTTPS_CLIENT_VERIFY) != 0 && vh_https_has_client())
+		SSL_CTX_set_client_cert_cb(context, vh_https_client_cert);
 	if (rc == 0)
 		tls->ssl = SSL_new(context);
 	/* The connection keeps the context */
@@ -141,6 +154,33 @@ static int vitals_libssl(void)
 	return known;
 }
 
+int vh_tls_vitals_libssl(void)
+{
+	return vitals_libssl();
+}
+
+/* The app's SSL callback (sceHttpsSetSslCallback) asked about the server: the detail found and the
+ * chain the server sent, as libssl certificates. 1 when it accepts */
+static int ask_app(const VhHttpsCheck *check, void *ssl, unsigned int detail)
+{
+	enum { CHAIN = 10 };
+	void *chain[CHAIN];
+	int count = 0;
+	const unsigned char *der;
+	size_t size;
+	while (count < CHAIN && vitalsSslGetPeerCertificate(ssl, count, &der, &size) == 0) {
+		const unsigned char *at = der;
+		if ((chain[count] = d2i_X509(NULL, &at, (long)size)) == NULL)
+			break;
+		++count;
+	}
+	int answer = check->callback(detail, chain, count, check->argument);
+	for (int i = 0; i < count; ++i)
+		X509_free(chain[i]);
+	VH_LOG("the app's SSL callback: detail 0x%02X, a chain of %d: %d", detail, count, answer);
+	return answer >= 0;
+}
+
 int vh_tls_upgrade_ready(void)
 {
 	/* libssl's pool before sceSslInit is an error */
@@ -148,9 +188,10 @@ int vh_tls_upgrade_ready(void)
 	return vitals_libssl() && sceSslGetUsedMemoryCurrent(&used) >= 0;
 }
 
-int vh_tls_start(VhTls **out, VhSocket *socket, const char *host, unsigned int options, int *ssl_error,
+int vh_tls_start(VhTls **out, VhSocket *socket, const char *host, const VhHttpsCheck *check, int *ssl_error,
                  unsigned int *ssl_detail)
 {
+	unsigned int options = check->options;
 	*out = NULL;
 	*ssl_error = 0;
 	*ssl_detail = 0;
@@ -159,7 +200,7 @@ int vh_tls_start(VhTls **out, VhSocket *socket, const char *host, unsigned int o
 		return VH_ERROR_OUT_OF_MEMORY;
 	tls->socket = socket;
 	if (!vitals_libssl()) {
-		int rc = vh_sony_tls_start(&tls->sony, socket, host, options, ssl_error, ssl_detail);
+		int rc = vh_sony_tls_start(&tls->sony, socket, host, check, ssl_error, ssl_detail);
 		if (rc != 0) {
 			vh_free(tls);
 			return rc;
@@ -202,7 +243,9 @@ int vh_tls_start(VhTls **out, VhSocket *socket, const char *host, unsigned int o
 	VH_LOG("TLS with %s: %s, %s, verify flags 0x%X, certificate 0x%02X, %u ms", host,
 	       vitalsSslGetVersion(tls->ssl), vitalsSslGetCiphersuite(tls->ssl), vitalsSslGetVerifyResult(tls->ssl),
 	       found, ms);
-	if (detail != 0) {
+	/* As Sony's: the app's callback, when it has one, decides, whatever was found */
+	int refused = check->callback != NULL ? !ask_app(check, tls->ssl, detail) : detail != 0;
+	if (refused) {
 		vh_tls_close(tls);
 		*ssl_error = VH_SSL_ERROR_CERT;
 		*ssl_detail = detail;
@@ -246,6 +289,15 @@ int vh_tls_recv(VhTls *tls, void *data, size_t size)
 		return tls->io_error;
 	VH_LOG("TLS read: %d, -0x%04X", rc, (unsigned)-vitalsSslGetTlsError(tls->ssl));
 	return VH_ERROR_SSL;
+}
+
+void vh_tls_rebind(VhTls *tls, VhSocket *socket)
+{
+	if (tls == NULL)
+		return;
+	tls->socket = socket;
+	if (tls->sony != NULL)
+		vh_sony_tls_rebind(tls->sony, socket);
 }
 
 /* The connection and its BIO; the socket stays the request's */

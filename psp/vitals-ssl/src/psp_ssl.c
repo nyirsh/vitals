@@ -327,38 +327,34 @@ void psp_SSL_free(void *ssl)
     sceSslInternalFree(ssl);
 }
 
-/* 0x54A7D8F3: libhttp clears a connection only to free it next */
+/* 0x54A7D8F3: OpenSSL 0.9.8's, the BIOs and the session kept */
 int psp_SSL_clear(void *ssl)
 {
-    (void)ssl;
-    return 1;
+    return vs_ssl_clear(ssl);
 }
 
-/* 0x69F1B678: libhttp only takes its session away (NULL); sessions are the shared code's own */
+/* 0x69F1B678: DNAS gives its kept session back to the connection it reuses; libhttp gives NULL */
 int psp_SSL_set_session(void *ssl, void *session)
 {
-    (void)ssl, (void)session;
-    return 1;
+    return vs_ssl_set_session(ssl, session);
 }
 
-/* 0xEF5A4BD4, 0xBDAD0841 (DNAS and NP matching): no session objects here */
+/* 0xEF5A4BD4: the connection's session, no reference taken (DNAS takes one with 0x86D0771E) */
 void *psp_SSL_get_session(void *ssl)
 {
-    (void)ssl;
-    return NULL;
+    return vs_ssl_get_session(ssl);
 }
 
+/* 0xBDAD0841 */
 void psp_SSL_SESSION_free(void *session)
 {
-    (void)session;
+    vs_session_free(session);
 }
 
-/* 0xA8F0AD39: whether the handshake resumed a session; libhttp then keeps the connection object,
- * which it would set up again otherwise. 0: it always sets one up */
+/* 0xA8F0AD39: whether the handshake resumed a session */
 int psp_SSL_session_reused(void *ssl)
 {
-    (void)ssl;
-    return 0;
+    return vs_ssl_session_reused(ssl);
 }
 
 /* 0xB9C8CCE6 */
@@ -956,25 +952,21 @@ unsigned int psp_used_memory_max(void)
     return peak;
 }
 
-/* 0xEC4A18D7, 0xECE07B61, 0x86D0771E: DNAS's and NP matching's, not worked out */
-static int not_written(const char *nid)
+/* 0xEC4A18D7, 0xECE07B61: BIO_get_cb_arg and BIO_set_cb_arg (NID matches). NP matching keeps its
+ * connection on its socket's BIO and finds it again in its certificate check */
+void *psp_sceSsl_lib_EC4A18D7(void *bio)
 {
-    VITALS_LOG("sceSsl_lib %s called: not written", nid);
-    (void)nid;
-    return 0;
+    return vs_bio_get_callback_argument(bio);
 }
 
-int psp_sceSsl_lib_EC4A18D7(void)
+void psp_sceSsl_lib_ECE07B61(void *bio, void *argument)
 {
-    return not_written("EC4A18D7");
+    vs_bio_set_callback_argument(bio, argument);
 }
 
-int psp_sceSsl_lib_ECE07B61(void)
+/* 0x86D0771E: one more reference on a session (OpenSSL 1.1's SSL_SESSION_up_ref; DNAS keeps the
+ * one it reuses with it): the new count */
+int psp_sceSsl_lib_86D0771E(void *session)
 {
-    return not_written("ECE07B61");
-}
-
-int psp_sceSsl_lib_86D0771E(void)
-{
-    return not_written("86D0771E");
+    return vs_session_reference(session);
 }

@@ -119,7 +119,19 @@ typedef struct VsBio {
     int (*send)(void *, const unsigned char *, size_t);
     int (*receive)(void *, unsigned char *, size_t);
     void *transport;
+    /* BIO_set_cb_arg's (OpenSSL 0.9.x's cb_arg): the caller's, given back by BIO_get_cb_arg; the
+     * PSP's NP matching finds its connection with it in its certificate check */
+    void *callback_argument;
 } VsBio;
+
+/* An SSL_SESSION as the caller holds it (SSL_get_session): a reference-counted token of the
+ * connection's session. Resumption itself is the session cache's (vitals/session_cache.h), keyed
+ * by the server and the check, so a connection started again (SSL_set_session, then
+ * SSL_set_connect_state) offers the session kept for its server */
+typedef struct VsSession {
+    uint32_t magic;
+    int references;
+} VsSession;
 
 typedef struct VsSsl {
     uint32_t magic;
@@ -168,6 +180,8 @@ typedef struct VsSsl {
     VitalsSessionKey session_key;
     VitalsSession *offered;
     int resumed;
+    /* SSL_get_session's: the connection's session, one reference held by the connection */
+    VsSession *session;
     /* How the server's certificate is checked (VS_CHECK_*), and a resumed session's check
      * refused when replayed: the connection is over */
     int check;
@@ -263,9 +277,10 @@ unsigned int vs_platform_thread_id(void);
 int vs_platform_tls_options(void);
 /* What the console's libhttp gives its verify callback as the argument: its check's flags (part
  * of a session's key) and the host name it checks (the SNI when the BIO has none); NULL for no
- * argument. Each console's libhttp lays it out its own way */
-uintptr_t vs_platform_verify_flags(const void *argument);
-const char *vs_platform_verify_host(const void *argument);
+ * argument, or for a callback that isn't libhttp's (the PSP's DNAS gives its own structure). Each
+ * console's libhttp lays it out its own way */
+uintptr_t vs_platform_verify_flags(const void *callback, const void *argument);
+const char *vs_platform_verify_host(const void *callback, const void *argument);
 
 /* The SceSslInternal exports written so far (core.c, connection.c, certificate.c), with the
  * arguments Sony's libhttp passes */
@@ -291,6 +306,15 @@ void sceSslInternalSetBio(void *ssl, void *read_bio, void *write_bio);
 void sceSslInternalSetInfoCallback(void *ssl, VsInfoCallback callback);
 void sceSslInternalSetCallback(void *ssl, void *callback, void *argument);
 void sceSslInternalSetConnectState(void *ssl);
+/* Sessions and BIO arguments, as OpenSSL 0.9.8's (connection.c) */
+void vs_bio_set_callback_argument(void *bio, void *argument);
+void *vs_bio_get_callback_argument(void *bio);
+void *vs_ssl_get_session(void *ssl);
+int vs_session_reference(void *session);
+void vs_session_free(void *session);
+int vs_ssl_set_session(void *ssl, void *session);
+int vs_ssl_session_reused(void *ssl);
+int vs_ssl_clear(void *ssl);
 int sceSslInternalConnect(void *ssl);
 int sceSslInternalRead(void *ssl, void *buffer, int size);
 int sceSslInternalWrite(void *ssl, const void *buffer, int size);

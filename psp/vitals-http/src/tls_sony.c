@@ -38,6 +38,8 @@ int SSL_read(void *ssl, void *buffer, int size);
 int SSL_write(void *ssl, const void *buffer, int size);
 int SSL_get_error(void *ssl, int returned);
 void *BIO_new_socket(int fd, int close_flag);
+typedef int (*ClientCertCallback)(void *ssl, void **cert, void **key);
+void SSL_CTX_set_client_cert_cb(void *context, ClientCertCallback callback);
 void CRYPTO_free(void *pointer);
 void *d2i_X509(void **out, const unsigned char **data, long length);
 void X509_free(void *cert);
@@ -84,6 +86,7 @@ struct VhSonyTls {
 	VhSocket *socket;
 	const char *host;
 	unsigned int options;
+	VhHttpsCheck check;
 	/* What the verify callback found, and whether it refused the server */
 	unsigned int found;
 	int refused;
@@ -457,7 +460,15 @@ static unsigned int check_chain(void *certificates[], int count)
 			found |= VH_CERT_INVALID;
 		cert = certificates[next];
 	}
-	int root = issued_by_root(cert);
+	/* The app's CAs (sceHttpsInit) first, then Sony's list */
+	int loaded = 0;
+	void *const *list = vh_https_ca_list(&loaded);
+	int root = 0;
+	for (int i = 0; list != NULL && i < loaded && root <= 0; ++i)
+		if (list[i] != NULL && (root = issued_by(cert, list[i])) > 0)
+			VH_VERBOSE("  issued by the app's CA %d", i);
+	if (root <= 0)
+		root = issued_by_root(cert);
 	if (root == -2)
 		return found | VH_CERT_INTERNAL | VH_CERT_UNKNOWN_CA;
 	if (root < 0)
@@ -483,7 +494,14 @@ static int verify(void *ssl, void *certificates[], int count, void *argument, in
 		           (unsigned)((vh_clock_us() - started) / 1000u));
 	}
 	tls->found = found;
-	tls->refused = vh_tls_detail(found, tls->options) != 0;
+	unsigned int detail = vh_tls_detail(found, tls->options);
+	/* As Sony's: the app's callback, when it has one, decides, whatever was found */
+	if (tls->check.callback != NULL) {
+		int answer = tls->check.callback(detail, certificates, count, tls->check.argument);
+		VH_LOG("the app's SSL callback: detail 0x%02X, a chain of %d: %d", detail, count, answer);
+		tls->refused = answer < 0;
+	} else
+		tls->refused = detail != 0;
 	if (reason != NULL)
 		*reason = tls->refused ? REASON_REFUSED : 0;
 	return !tls->refused;
@@ -505,9 +523,10 @@ static int socket_error(VhSonyTls *tls, int error)
 	return number != 0 ? VH_ERROR_NETWORK : -1;
 }
 
-int vh_sony_tls_start(VhSonyTls **out, VhSocket *socket, const char *host, unsigned int options, int *ssl_error,
-                      unsigned int *ssl_detail)
+int vh_sony_tls_start(VhSonyTls **out, VhSocket *socket, const char *host, const VhHttpsCheck *check,
+                      int *ssl_error, unsigned int *ssl_detail)
 {
+	unsigned int options = check->options;
 	*out = NULL;
 	*ssl_error = 0;
 	*ssl_detail = 0;
@@ -517,11 +536,14 @@ int vh_sony_tls_start(VhSonyTls **out, VhSocket *socket, const char *host, unsig
 	tls->socket = socket;
 	tls->host = host;
 	tls->options = options;
+	tls->check = *check;
 	void *bio = NULL;
 	tls->context = SSL_CTX_new(TLSv1_client_method());
 	if (tls->context != NULL) {
 		SSL_CTX_set_verify(tls->context, VERIFY_MODE, NULL);
 		SSL_CTX_set_cert_verify_callback(tls->context, verify, tls);
+		if ((options & VH_HTTPS_CLIENT_VERIFY) != 0 && vh_https_has_client())
+			SSL_CTX_set_client_cert_cb(tls->context, vh_https_client_cert);
 		tls->ssl = SSL_new(tls->context);
 	}
 	if (tls->ssl != NULL)
@@ -592,6 +614,13 @@ int vh_sony_tls_recv(VhSonyTls *tls, void *data, size_t size)
 	int io = socket_error(tls, error);
 	VH_LOG("Sony's TLS read: %d, error %d", rc, error);
 	return io != -1 ? io : VH_ERROR_SSL;
+}
+
+/* Its BIO reads the descriptor, which doesn't move: only where the socket's errors go does */
+void vh_sony_tls_rebind(VhSonyTls *tls, VhSocket *socket)
+{
+	if (tls != NULL)
+		tls->socket = socket;
 }
 
 /* The connection, its BIO (SSL_free's) and its context; the socket stays the request's */

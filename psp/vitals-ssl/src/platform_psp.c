@@ -10,6 +10,7 @@
 
 #include <pspiofilemgr.h>
 #include <pspkernel.h>
+#include <pspmodulemgr.h>
 #include <pspnet_inet.h>
 #include <pspthreadman.h>
 #include <string.h>
@@ -247,22 +248,43 @@ int vs_platform_tls_options(void)
 
 /* Sony's PSP libhttp gives its connection as the argument (6.61's: its callback reads the check's
  * flags at 276 and compares the host name at 56). vitals' own libhttp gives the host with
- * BIO_ctrl, so this is only read for Sony's */
+ * BIO_ctrl, so this is only read for Sony's, known by where its callback is: DNAS and NP matching
+ * give callbacks of their own, with their own structure or none (../../docs/libssl-dnas-np.md) */
 #define SONY_ARGUMENT_HOST 56
 #define SONY_ARGUMENT_FLAGS 276
 
-uintptr_t vs_platform_verify_flags(const void *argument)
+static int sony_libhttp(const void *callback)
 {
-    if (argument == NULL)
+    static const void *known;
+    static int answer;
+    if (callback == NULL)
+        return 0;
+    if (callback == known)
+        return answer;
+    SceKernelModuleInfo info;
+    memset(&info, 0, sizeof(info));
+    info.size = sizeof(info);
+    SceUID module = sceKernelGetModuleIdByAddress(callback);
+    int found = module >= 0 && sceKernelQueryModuleInfo(module, &info) >= 0 &&
+                strcmp(info.name, "SceHttp_Library") == 0;
+    known = callback;
+    answer = found;
+    VITALS_LOG("verify callback %p: %s", callback, found ? "Sony's libhttp" : "not libhttp's: its argument isn't read");
+    return found;
+}
+
+uintptr_t vs_platform_verify_flags(const void *callback, const void *argument)
+{
+    if (argument == NULL || !sony_libhttp(callback))
         return 0;
     uint32_t flags;
     memcpy(&flags, (const unsigned char *)argument + SONY_ARGUMENT_FLAGS, sizeof(flags));
     return flags;
 }
 
-const char *vs_platform_verify_host(const void *argument)
+const char *vs_platform_verify_host(const void *callback, const void *argument)
 {
-    if (argument == NULL)
+    if (argument == NULL || !sony_libhttp(callback))
         return NULL;
     const char *host;
     memcpy(&host, (const unsigned char *)argument + SONY_ARGUMENT_HOST, sizeof(host));
