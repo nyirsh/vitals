@@ -338,7 +338,7 @@ static int run_apply_options(unsigned switch_count, const unsigned *state, const
  * the debug output's levels here only; START applies all of it and reboots (run_apply_options), and
  * Back leaves the console as it was. A choice that is the one on the console now says "(current)" */
 /* For the SSL and HTTP headings: how much memory the module the chosen options install takes once
- * loaded, and Sony's ("libssl in memory: 264 KB, Sony's 199 KB"); empty when the app doesn't know.
+ * loaded, and Sony's ("libssl in memory: 248 KB, Sony's 199 KB"); empty when the app doesn't know.
  * Sony's are read once */
 static void module_size_note(VitalsModule module, char *note, size_t size)
 {
@@ -634,24 +634,20 @@ static int run_test(int autotest)
 				scroll = 0;
 			page = running;
 			/* The running host in view: the list moves only once it's past the last line shown */
-			unsigned visible = page == CHECK_PAGE_REDIRECTS ? CHECK_VISIBLE_REDIRECTS
-			                   : page == CHECK_PAGE_DNS     ? CHECK_VISIBLE_DNS
-			                                                : CHECK_VISIBLE_BADSSL;
+			unsigned visible = check_visible(page);
 			if (item < scroll)
 				scroll = item;
 			else if (item >= scroll + visible)
 				scroll = item - visible + 1;
 		}
-		/* The cipher list, the badssl.com list, the redirects and the DNS rules scroll */
-		if (page == CHECK_PAGE_DNS)
-			scroll = check_scroll_move(scroll, steps, view.dns_count, CHECK_VISIBLE_DNS);
-		else if (page == CHECK_PAGE_REDIRECTS)
-			scroll = check_scroll_move(scroll, steps, view.redirect_count, CHECK_VISIBLE_REDIRECTS);
-		else if (page == CHECK_PAGE_CERTIFICATES)
-			scroll = check_scroll_move(scroll, steps, CHECK_BADSSL_COUNT, CHECK_VISIBLE_BADSSL);
-		else
-			scroll = check_scroll_move(scroll, page == CHECK_PAGE_CIPHERS ? steps : 0, view.handshake.cipher_count,
-			                           CHECK_VISIBLE_CIPHERS);
+		/* Every page scrolls whose list is longer than what it shows; the handshake's has none */
+		unsigned listed = page == CHECK_PAGE_DNS            ? view.dns_count
+		                  : page == CHECK_PAGE_REDIRECTS    ? view.redirect_count
+		                  : page == CHECK_PAGE_CERTIFICATES ? CHECK_BADSSL_COUNT
+		                  : page == CHECK_PAGE_CIPHERS      ? view.handshake.cipher_count
+		                  : page == CHECK_PAGE_REQUESTS     ? 4
+		                                                    : 0;
+		scroll = check_scroll_move(scroll, steps, listed, check_visible(page));
 		if (!busy && !leaving && (pressed & confirm_button) && ask_network()) {
 			vitals_check_start();
 			busy = 1;
@@ -691,7 +687,7 @@ static Document credits = {"Credits", "CREDITS.md", "The credits are missing fro
 /* In layout pixels, measured at the size it's drawn at (ui.c) */
 static int document_width(const char *text)
 {
-	return app_text_width(text, APP_CHANGELOG_TEXT_SIZE);
+	return app_text_width(text, app_document_layout().text_size);
 }
 
 static void document_load(Document *document)
@@ -705,9 +701,10 @@ static void document_load(Document *document)
 		console_app_file(document->file, path, sizeof(path));
 		length = platform_read_file(path, text, DOCUMENT_MAX_SIZE);
 	}
+	const AppDocumentLayout layout = app_document_layout();
 	if (length > 0)
-		document->count = (unsigned)vitals_changelog_layout(text, (size_t)length, document_width, APP_CHANGELOG_WIDTH,
-		                                                     APP_CHANGELOG_ITEM_WIDTH, document->lines, DOCUMENT_MAX_LINES);
+		document->count = (unsigned)vitals_changelog_layout(text, (size_t)length, document_width, layout.width,
+		                                                     layout.item_width, document->lines, DOCUMENT_MAX_LINES);
 	free(text);
 	if (document->count == 0) {
 		document->lines[0].kind = CHANGELOG_TEXT;
@@ -730,7 +727,7 @@ static int run_document(Document *document)
 			return 0;
 		int direction = check_scroll_direction(pad.buttons & PAD_UP, pad.buttons & PAD_DOWN, pad.left_y, pad.right_y);
 		scroll = check_scroll_move(scroll, check_scroll_repeat(&repeat, direction, platform_now_ms()), document->count,
-		                           APP_CHANGELOG_VISIBLE_LINES);
+		                           app_document_layout().lines);
 		if (scroll != last_scroll) {
 			AppChangelog view = {status(), document->title, document->lines, document->count, scroll};
 			app_draw_changelog(canvas, &view);
@@ -763,6 +760,8 @@ static void run_menu(void)
 	enum Action operations[4];
 	unsigned operation = 0;
 	int refresh = 1, redraw = 1;
+	/* The first item shown, where the menu doesn't all fit */
+	unsigned first = 0;
 	CheckScrollRepeat repeat = {0};
 	uint64_t started = platform_now_ms(), last_shown = started;
 	/* The new-release check starts once the menu has been up 3 seconds, past the PS3's first frames;
@@ -829,7 +828,7 @@ static void run_menu(void)
 		if (redraw) {
 			/* The unsupported system's warning first: it doesn't go away; then what keeps the network
 			 * off, then a newer release once the check finds one */
-			AppHome home = {status(), warning_title, warning_text, items, count, selected, NULL, 0};
+			AppHome home = {status(), warning_title, warning_text, items, count, selected, NULL, 0, first};
 			static char release_title[48];
 			if (warning_title == NULL && network_off != NULL) {
 				home.warning_title = network_off;
@@ -839,6 +838,7 @@ static void run_menu(void)
 				home.warning_title = release_title;
 				home.warning_text = "Download it from github.com/nyirsh/vitals/releases";
 			}
+			home.first = first = app_home_first(&home);
 			app_draw_home(canvas, &home);
 			platform_present(canvas);
 			redraw = 0;

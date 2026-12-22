@@ -14,7 +14,7 @@
 # libssl's crypto variants, all of which the app carries and can install (its Options' Crypto and Key
 # exchange), each on an Mbed TLS built as ../shared/mbedtls/crypto.mk's CRYPTO and PQ build it:
 #   variant   CRYPTO  PQ    libssl's file name has "-<variant>" after "libssl"
-#   (none)    LITE    OFF   the default; the PSP's LITE also leaves out P-521 (vitals-ssl/crypto/psa_lite_config.h)
+#   (none)    LITE    OFF   the default; the PSP's LITE also leaves out P-521 and more (vitals-ssl/crypto/psa_lite_config.h)
 #   pq        LITE    ON    with TLS 1.3's post-quantum key exchange, X25519MLKEM768
 #   full      FULL    OFF
 #   full-pq   FULL    ON
@@ -72,7 +72,8 @@ clean: image
 	$(DOCKER) sh -c 'for m in $(MODULES); do make -C $$m clean; done'
 	rm -rf build
 
-# The host tests, with this machine's compiler: which storage vitals is on (common/tests) and
+# The host tests, with this machine's compiler: which storage vitals is on and the
+# modules' own snprintf (common/tests), and
 # the app's PLUGINS.TXT editor (vitals-app/tests). The
 # DNS rules' engine is tested with the PS3's (../ps3/tests/host)
 test:
@@ -80,6 +81,9 @@ test:
 	cc -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined -Icommon/include \
 		-o build/tests/storage common/tests/test_storage.c
 	build/tests/storage
+	cc -std=gnu11 -Wall -Wextra -Werror -Wno-format -Wno-format-security -Wno-format-nonliteral -fsanitize=address,undefined \
+		-o build/tests/printf_small common/tests/test_printf_small.c
+	build/tests/printf_small
 	cc -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ivitals-app/tests/stubs -Ivitals-app \
 		-I../shared/app -Icommon/include -o build/tests/storage_psp vitals-app/tests/test_storage_psp.c vitals-app/storage_psp.c
 	build/tests/storage_psp

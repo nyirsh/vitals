@@ -53,8 +53,8 @@ ARK loads `vitals_boot.prx` as each game starts. Whenever the firmware asks for
 so nothing in flash is changed. If vitals' file isn't there, Sony's loads as before.
 
 The system loads these libraries into a block of memory sized for Sony's. vitals' libhttp fits
-Sony's block, and so does its default libssl (Lite, classic key exchange, no debug output), so
-games keep all the memory they had. The other libssl builds (Full, post-quantum, the debug ones) are
+Sony's block, and so does its default libssl (Lite, classic key exchange, at any debug level), so
+games keep all the memory they had. The other libssl builds (Full, post-quantum) are
 larger, and the plugin grows the block for them.
 
 `vitals_dns.prx` applies the DNS rules to every lookup a game makes.
@@ -164,9 +164,10 @@ the app carries all 12 so the Options can switch between them:
 | `full` | `CRYPTO=FULL`, `PQ=OFF` | `libssl-full.prx`, `libssl-full-debug1.prx`, `libssl-full-debug2.prx` |
 | `full-pq` | `CRYPTO=FULL`, `PQ=ON` | `libssl-full-pq.prx`, `libssl-full-pq-debug1.prx`, `libssl-full-pq-debug2.prx` |
 
-`CRYPTO=LITE` is `CIPHERS=LITE OPTIMIZE=SIZE` (the PSP's LITE also leaves out P-521), `FULL` is
+`CRYPTO=LITE` is `CIPHERS=LITE OPTIMIZE=SIZE` (the PSP's LITE also leaves out P-521 and
+some options no game or server needs: `vitals-ssl/crypto/psa_lite_config.h`), `FULL` is
 `CIPHERS=FULL OPTIMIZE=SPEED`, as on the other consoles; `PQ=ON` builds in X25519MLKEM768. Only the
-default variant's release build fits Sony's block (0x44000 bytes); the plugin grows it for the rest. `build/` and `build/debug/` have the default's;
+default variant's builds fit Sony's block (0x44000 bytes); the plugin grows it for the rest. `build/` and `build/debug/` have the default's;
 `build/variants/<variant>/` the others'. libhttp doesn't link Mbed TLS, so it has only its three
 debug builds. The app's own curl is on the default's Mbed TLS.
 

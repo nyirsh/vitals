@@ -54,6 +54,19 @@ static int S(int v)
 	return (int)((scaled >= 0 ? scaled + layout : scaled - layout) / (2 * layout));
 }
 
+/* A canvas smaller than the Vita's (the PSP's) has a layout of its own (ui_compact.h) */
+static int small_canvas(void)
+{
+	return check_canvas_width() < 960;
+}
+
+static void small_draw_home(uint32_t *p, const AppHome *home, const AppHint *hints, unsigned hint_count);
+static void small_draw_options(uint32_t *p, const AppOptions *options);
+static void small_draw_task(uint32_t *p, const AppTask *task, const AppHint *hints, unsigned hint_count);
+static void small_draw_document(uint32_t *p, const AppChangelog *document, const AppHint *hints, unsigned hint_count);
+static void small_draw_test(uint32_t *p, const CheckService *s, int page, unsigned scroll, const char *notice);
+static void small_footer(uint32_t *p, const AppHint *hints, unsigned count);
+
 static float SF(float v)
 {
 	return v * (float)scale_canvas() / (float)scale_layout();
@@ -114,12 +127,10 @@ static int corner_coverage(int dx, int dy, int radius)
 	return inside;
 }
 
-/* A rounded card, its corners smoothed: each corner pixel blended with what's under it by how much
+/* A rounded card in canvas pixels, its corners smoothed: each corner pixel blended with what's under it by how much
  * the curve covers it */
-static void card(uint32_t *p, int x, int y, int w, int h, uint32_t c)
+static void card_canvas(uint32_t *p, int x0, int y0, int x1, int y1, int radius, uint32_t c)
 {
-	/* In canvas pixels from here */
-	const int x0 = S(x), y0 = S(y), x1 = S(x + w), y1 = S(y + h), radius = S(13);
 	fill(p, x0 + radius, y0, x1 - radius, y1, c);
 	fill(p, x0, y0 + radius, x0 + radius, y1 - radius, c);
 	fill(p, x1 - radius, y0 + radius, x1, y1 - radius, c);
@@ -162,6 +173,12 @@ static void text(uint32_t *p, int x, int y, const char *s, uint32_t c, unsigned 
 static void text_clipped(uint32_t *p, int x, int y, const char *s, uint32_t c, unsigned size, int right)
 {
 	draw_text(p, x, y, s, F(size), c, right);
+}
+
+/* The same in layout pixels */
+static void card(uint32_t *p, int x, int y, int w, int h, uint32_t c)
+{
+	card_canvas(p, S(x), S(y), S(x + w), S(y + h), S(13), c);
 }
 
 static int width(const char *s, unsigned size)
@@ -324,7 +341,15 @@ static void glyph(uint32_t *p, int x, int y, AppGlyph symbol)
 	default:
 		return;
 	}
-	if (shape == CROSS)
+	/* Under a pixel and a half wide on a small canvas (the PSP's), the lines are smoothed instead */
+	if (shape == CROSS && small_canvas()) {
+		static const float down[][2] = {{2.5f, 2.5f}, {18.5f, 18.5f}}, up[][2] = {{18.5f, 2.5f}, {2.5f, 18.5f}};
+		stroke(p, x, y, down, 2, 1.8f, c);
+		stroke(p, x, y, up, 2, 1.8f, c);
+	} else if (shape == TRIANGLE && small_canvas()) {
+		static const float sides[][2] = {{1.5f, 18.5f}, {10.5f, 2.5f}, {19.5f, 18.5f}, {1.5f, 18.5f}};
+		stroke(p, x, y, sides, 4, 1.5f, c);
+	} else if (shape == CROSS)
 		for (int i = 0; i < 17; ++i) {
 			rect(p, x + 1 + i, y + 1 + i, 3, 3, c);
 			rect(p, x + 17 - i, y + 1 + i, 3, 3, c);
@@ -355,6 +380,10 @@ static void glyph(uint32_t *p, int x, int y, AppGlyph symbol)
 /* The bar at the bottom: each control's symbols, then what it does */
 static void footer(uint32_t *p, const AppHint *hints, unsigned count)
 {
+	if (small_canvas()) {
+		small_footer(p, hints, count);
+		return;
+	}
 	rect(p, 0, Y(509), CHECK_WIDTH, CHECK_HEIGHT - Y(509), panel);
 	int x = X(28);
 	for (unsigned i = 0; i < count; ++i) {
@@ -428,6 +457,26 @@ static void status_card(uint32_t *p, const char *label, const char *status, enum
 	text(p, icon_left + 40, Y(34), status, color, 20);
 }
 
+/* What the status card says of the installed vitals, and how */
+static enum CheckState status_shown(const AppStatus *s, char *status, size_t size, uint32_t *color)
+{
+	int known = s->installed_version != NULL && s->installed_version[0] != '\0';
+	if (s->outdated && known && strcmp(s->installed_version, VITALS_VERSION) != 0)
+		snprintf(status, size, "%s -> %s", s->installed_version, VITALS_VERSION);
+	else if (s->outdated)
+		snprintf(status, size, known ? "%s, other build" : "update available", s->installed_version);
+	else if (s->installed && s->debug_output != NULL)
+		snprintf(status, size, "%s, %s", known ? s->installed_version : "installed", s->debug_output);
+	else if (s->installed)
+		snprintf(status, size, "%s", known ? s->installed_version : "installed");
+	else
+		snprintf(status, size, "not installed");
+	enum CheckState style = s->outdated ? CHECK_WARNING : s->installed ? CHECK_PASS : CHECK_FAIL;
+	/* A working debug build keeps its checkmark, in amber so it stands out */
+	*color = style == CHECK_PASS && s->debug_output != NULL ? amber : tone(style);
+	return style;
+}
+
 static void header(uint32_t *p, const AppStatus *s)
 {
 	rect(p, 0, 0, CHECK_WIDTH, CHECK_HEIGHT, bg);
@@ -444,20 +493,9 @@ static void header(uint32_t *p, const AppStatus *s)
 	if (s->console != NULL && s->console[0] != '\0')
 		text(p, X(30), Y(58), s->console, muted, 17);
 	char status[48];
-	int known = s->installed_version != NULL && s->installed_version[0] != '\0';
-	if (s->outdated && known && strcmp(s->installed_version, VITALS_VERSION) != 0)
-		snprintf(status, sizeof(status), "%s -> %s", s->installed_version, VITALS_VERSION);
-	else if (s->outdated)
-		snprintf(status, sizeof(status), known ? "%s, other build" : "update available", s->installed_version);
-	else if (s->installed && s->debug_output != NULL)
-		snprintf(status, sizeof(status), "%s, %s", known ? s->installed_version : "installed", s->debug_output);
-	else if (s->installed)
-		snprintf(status, sizeof(status), "%s", known ? s->installed_version : "installed");
-	else
-		snprintf(status, sizeof(status), "not installed");
-	enum CheckState style = s->outdated ? CHECK_WARNING : s->installed ? CHECK_PASS : CHECK_FAIL;
-	/* A working debug build keeps its checkmark, in amber so it stands out */
-	status_card(p, "vitals:", status, style, style == CHECK_PASS && s->debug_output != NULL ? amber : tone(style));
+	uint32_t color;
+	enum CheckState style = status_shown(s, status, sizeof(status), &color);
+	status_card(p, "vitals:", status, style, color);
 }
 
 /* A choice's arrows: smaller than the choice (size 21), and drawn this much lower so they're
@@ -553,7 +591,7 @@ static int options_span(const AppOptions *o, unsigned first, unsigned last)
 	return span - (OPTIONS_STEP - 46);
 }
 
-unsigned app_options_first(const AppOptions *o)
+static unsigned options_first(const AppOptions *o)
 {
 	if (o->count == 0)
 		return 0;
@@ -607,6 +645,17 @@ static void options_list(uint32_t *p, const AppOptions *o)
 
 void app_draw_home(uint32_t *p, const AppHome *home)
 {
+	static const AppHint usual[] = {
+	    {APP_GLYPH_DPAD, APP_GLYPH_STICK, "Choose"},
+	    {APP_GLYPH_CONFIRM, APP_GLYPH_NONE, "Select"},
+	    {APP_GLYPH_BACK, APP_GLYPH_NONE, "Exit"},
+	};
+	const AppHint *hints = home->hints != NULL ? home->hints : usual;
+	const unsigned hint_count = home->hints != NULL ? home->hint_count : sizeof(usual) / sizeof(usual[0]);
+	if (small_canvas()) {
+		small_draw_home(p, home, hints, hint_count);
+		return;
+	}
 	header(p, &home->status);
 	int y = Y(97);
 	if (home->warning_title != NULL) {
@@ -620,19 +669,15 @@ void app_draw_home(uint32_t *p, const AppHome *home)
 	}
 	/* Six items only fit above the credits with shorter cards, and seven or more with shorter still */
 	menu(p, home->items, home->count, home->selected, y, home->count > 6 ? 2 : home->count > 5 ? 1 : 0);
-	static const AppHint usual[] = {
-	    {APP_GLYPH_DPAD, APP_GLYPH_STICK, "Choose"},
-	    {APP_GLYPH_CONFIRM, APP_GLYPH_NONE, "Select"},
-	    {APP_GLYPH_BACK, APP_GLYPH_NONE, "Exit"},
-	};
-	if (home->hints != NULL)
-		footer(p, home->hints, home->hint_count);
-	else
-		footer(p, usual, sizeof(usual) / sizeof(usual[0]));
+	footer(p, hints, hint_count);
 }
 
 void app_draw_options(uint32_t *p, const AppOptions *options)
 {
+	if (small_canvas()) {
+		small_draw_options(p, options);
+		return;
+	}
 	header(p, &options->status);
 	text(p, X(28), Y(97), "Options", white, 23);
 	/* On the title's line, at the right, once something is chosen that the console doesn't have:
@@ -652,6 +697,14 @@ void app_draw_options(uint32_t *p, const AppOptions *options)
 
 void app_draw_task(uint32_t *p, const AppTask *task)
 {
+	static const AppHint waiting = {APP_GLYPH_NONE, APP_GLYPH_NONE, "Please wait."};
+	static const AppHint back = {APP_GLYPH_BACK, APP_GLYPH_NONE, "Back"};
+	const AppHint *hints = task->hints != NULL ? task->hints : task->state == CHECK_RUNNING ? &waiting : &back;
+	const unsigned hint_count = task->hints != NULL ? task->hint_count : 1;
+	if (small_canvas()) {
+		small_draw_task(p, task, hints, hint_count);
+		return;
+	}
 	header(p, &task->status);
 	text(p, X(28), Y(97), task->title, white, 23);
 	card(p, X(28), Y(135), X(904), Y(306), panel);
@@ -663,21 +716,24 @@ void app_draw_task(uint32_t *p, const AppTask *task)
 	 * end 28 pixels below where the line is drawn (measured in the preview) */
 	mark(p, X(30), Y(460) + 28 - mark_bottom(task->state), task->state);
 	text(p, X(60), Y(460), task->status_line, tone(task->state), 21);
-	static const AppHint waiting = {APP_GLYPH_NONE, APP_GLYPH_NONE, "Please wait."};
-	static const AppHint back = {APP_GLYPH_BACK, APP_GLYPH_NONE, "Back"};
-	if (task->state == CHECK_RUNNING && task->hints == NULL)
-		footer(p, &waiting, 1);
-	else if (task->hints != NULL)
-		footer(p, task->hints, task->hint_count);
-	else
-		footer(p, &back, 1);
+	footer(p, hints, hint_count);
 }
 
 void app_draw_changelog(uint32_t *p, const AppChangelog *changelog)
 {
+	static const AppHint scrolling[] = {
+	    {APP_GLYPH_DPAD, APP_GLYPH_STICK, "Scroll"},
+	    {APP_GLYPH_BACK, APP_GLYPH_NONE, "Back"},
+	};
+	const int scrolls = changelog->count > app_document_layout().lines;
+	const AppHint *hints = scrolls ? scrolling : scrolling + 1;
+	const unsigned hint_count = scrolls ? 2u : 1u;
+	if (small_canvas()) {
+		small_draw_document(p, changelog, hints, hint_count);
+		return;
+	}
 	header(p, &changelog->status);
 	text(p, X(28), Y(97), changelog->title, white, 23);
-	const int scrolls = changelog->count > APP_CHANGELOG_VISIBLE_LINES;
 	if (scrolls) {
 		/* Where the visible part sits in the whole list */
 		char position[48];
@@ -709,11 +765,7 @@ void app_draw_changelog(uint32_t *p, const AppChangelog *changelog)
 			break;
 		}
 	}
-	static const AppHint scrolling[] = {
-	    {APP_GLYPH_DPAD, APP_GLYPH_STICK, "Scroll"},
-	    {APP_GLYPH_BACK, APP_GLYPH_NONE, "Back"},
-	};
-	footer(p, scrolls ? scrolling : scrolling + 1, scrolls ? 2u : 1u);
+	footer(p, hints, hint_count);
 }
 
 /* One of vitals' parts in the connection test's header: its name, then its state as the Options name
@@ -734,15 +786,23 @@ static PartState part_state(const char *name, int active, int partly)
 	return (PartState){name, "On", CHECK_PASS};
 }
 
-/* SSL, HTTP and DNS in one card at the top right, each name with its mark and state */
-static void parts_card(uint32_t *p, const CheckService *s)
+enum { PART_COUNT = 3 };
+
+static void part_states(const CheckService *s, PartState parts[PART_COUNT])
 {
 	/* DNS by its switch: known with the others, once the run read them */
 	int known = s->libhttp_active >= 0;
-	const PartState parts[] = {part_state("SSL", s->tls_active, 0),
-	                           part_state("HTTP", s->libhttp_active, s->redirects_off),
-	                           part_state("DNS", known ? !s->dns_off : -1, 0)};
-	enum { COUNT = sizeof(parts) / sizeof(parts[0]), GAP = 26, NAME_GAP = 10, MARK = 24, MARK_GAP = 12, SIZE = 18 };
+	parts[0] = part_state("SSL", s->tls_active, 0);
+	parts[1] = part_state("HTTP", s->libhttp_active, s->redirects_off);
+	parts[2] = part_state("DNS", known ? !s->dns_off : -1, 0);
+}
+
+/* SSL, HTTP and DNS in one card at the top right, each name with its mark and state */
+static void parts_card(uint32_t *p, const CheckService *s)
+{
+	PartState parts[PART_COUNT];
+	part_states(s, parts);
+	enum { COUNT = PART_COUNT, GAP = 26, NAME_GAP = 10, MARK = 24, MARK_GAP = 12, SIZE = 18 };
 	int box_width = 48 - GAP;
 	for (unsigned i = 0; i < COUNT; ++i)
 		box_width += width(parts[i].name, SIZE) + NAME_GAP + MARK + MARK_GAP + width(parts[i].state, SIZE) + GAP;
@@ -761,8 +821,130 @@ static void parts_card(uint32_t *p, const CheckService *s)
 	}
 }
 
-/* libhttp's certificate flags (CELL_HTTPS_VERIFY_ERROR_*) for the request details */
-void check_draw(uint32_t *p, const CheckService *s, int page, unsigned scroll, int busy, const char *notice)
+/* The rows under the protocol tiles: what they're about, where that's from, and how it went */
+typedef struct {
+	const char *name, *source, *label;
+	enum CheckState state;
+	/* Where label usually points */
+	char text[48];
+} TestSummary;
+
+enum { TEST_SUMMARIES = 4 };
+
+static TestSummary *summary_of(TestSummary *summary, const char *name, const char *source)
+{
+	summary->name = name;
+	summary->source = source;
+	summary->label = summary->text;
+	return summary;
+}
+
+static void test_summaries(const CheckService *s, const char *notice, TestSummary out[TEST_SUMMARIES])
+{
+	TestSummary *summary;
+	_Static_assert(CHECK_DNS_MAX <= CHECK_REDIRECT_MAX, "the DNS rules' states share the redirects' array");
+	enum CheckState states[CHECK_REDIRECT_MAX > CHECK_BADSSL_COUNT ? CHECK_REDIRECT_MAX : CHECK_BADSSL_COUNT];
+	for (unsigned i = 0; i < CHECK_BADSSL_COUNT; ++i)
+		states[i] = s->badssl[i].state;
+	summary = summary_of(&out[1], "Certificate checks", "badssl.com");
+	summary->state = summarize(states, CHECK_BADSSL_COUNT, s->complete, summary->text, sizeof(summary->text));
+	/* The TLS report, as a row like the others: what the server saw, or why there's nothing */
+	const char *report_label;
+	enum CheckState report_state = s->connection.state;
+	if (!s->started && notice && notice[0]) {
+		report_label = notice;
+		report_state = CHECK_FAIL;
+	} else if (report_state == CHECK_PASS && s->handshake.valid)
+		report_label = s->handshake.cipher.name;
+	else if (report_state == CHECK_RUNNING)
+		report_label = "Reading report";
+	else if (report_state == CHECK_FAIL || report_state == CHECK_INFO)
+		report_label = s->connection.message[0] ? s->connection.message : "Failed";
+	else {
+		report_label = "Waiting";
+		report_state = CHECK_WAIT;
+	}
+	summary = summary_of(&out[0], "TLS report", "tls.browserleaks.com");
+	summary->label = report_label;
+	summary->state = report_state;
+	for (unsigned i = 0; i < s->redirect_count; ++i)
+		states[i] = s->redirects[i].result.state;
+	summary = summary_of(&out[2], "Redirections", VITALS_SHOWN_PATH(CHECK_REDIRECTS_PATH));
+	summary->state = summarize(states, s->redirect_count, s->complete, summary->text, sizeof(summary->text));
+	/* The DNS rules: Off while flags/dns.off is there, and "Not applied" when every rule tested
+	 * got the server's own answer, which is what DNS rules that aren't running this boot give */
+	unsigned dns_passed = 0, dns_failed = 0;
+	for (unsigned i = 0; i < s->dns_count; ++i) {
+		states[i] = s->dns[i].result.state;
+		dns_passed += states[i] == CHECK_PASS;
+		dns_failed += states[i] == CHECK_FAIL;
+	}
+	summary = summary_of(&out[3], "DNS rules", VITALS_SHOWN_PATH(CHECK_DNS_PATH));
+	summary->state = summarize(states, s->dns_count, s->complete, summary->text, sizeof(summary->text));
+	if (s->dns_off && s->dns_count) {
+		summary->label = "Off";
+		summary->state = CHECK_INFO;
+	} else if (summary->state == CHECK_FAIL && dns_passed == 0 && dns_failed > 1) {
+		summary->label = "Not applied";
+	}
+}
+
+/* "badssl.com: Valid certificate, should load" */
+static void badssl_shown(const CheckBadssl *test, char *line, size_t size)
+{
+	snprintf(line, size, "%s: %s, should %s", test->host, test->label, test->refuse ? "be refused" : "load");
+}
+
+static const char *result_shown(const CheckResult *r, const char *running)
+{
+	return r->message[0] ? r->message : r->state == CHECK_RUNNING ? running : "Waiting";
+}
+
+/* What a redirect's old host gave: the host that answered, green when it's the new host and red when it
+ * isn't; before that the new host (waiting), "Testing...", or why there's no answer in the result's
+ * colour (outdated vitals in orange) */
+static const char *redirect_answer(const CheckRedirect *redirect, uint32_t *colour)
+{
+	const CheckResult *r = &redirect->result;
+	if (redirect->reached[0] != '\0' && (r->state == CHECK_PASS || r->state == CHECK_FAIL)) {
+		*colour = r->state == CHECK_PASS ? green : red;
+		return redirect->reached;
+	}
+	if (r->state == CHECK_WAIT) {
+		*colour = muted;
+		return redirect->to;
+	}
+	*colour = tone(r->state);
+	return result_shown(r, "Testing...");
+}
+
+/* The handshake page's lines, and what was offered (empty without a report) */
+enum { HANDSHAKE_LINES = 5 };
+
+typedef struct {
+	char offered[64], line[HANDSHAKE_LINES][256];
+} HandshakeLines;
+
+static void handshake_lines(const CheckService *s, HandshakeLines *out)
+{
+	const size_t size = sizeof(out->line[0]);
+	out->offered[0] = '\0';
+	if (s->handshake.valid) {
+		snprintf(out->offered, sizeof(out->offered), "%u offered groups / %u extensions", s->handshake.group_count,
+		         s->handshake.extension_count);
+		snprintf(out->line[0], size, "Negotiated   %s   /   %s   /   0x%04X", s->handshake.version.name,
+		         s->handshake.group.name[0] ? s->handshake.group.name : "Key exchange not reported",
+		         s->handshake.cipher.id);
+	} else
+		snprintf(out->line[0], size, "Negotiated   Not reported");
+	snprintf(out->line[1], size, "Signature   %s",
+	         s->handshake.signature.name[0] ? s->handshake.signature.name : "Not reported");
+	snprintf(out->line[2], size, "ALPN offered   %s", s->handshake.alpn[0] ? s->handshake.alpn : "Not reported");
+	snprintf(out->line[3], size, "JA3   %s", s->handshake.ja3[0] ? s->handshake.ja3 : "Not reported");
+	snprintf(out->line[4], size, "JA4   %s", s->handshake.ja4[0] ? s->handshake.ja4 : "Not reported");
+}
+
+static void draw_test(uint32_t *p, const CheckService *s, int page, unsigned scroll, const char *notice)
 {
 	char line[256];
 	rect(p, 0, 0, CHECK_WIDTH, CHECK_HEIGHT, bg);
@@ -786,50 +968,10 @@ void check_draw(uint32_t *p, const CheckService *s, int page, unsigned scroll, i
 			text(p, x, Y(148), display.qualifier, muted, 16);
 		}
 	}
-	_Static_assert(CHECK_DNS_MAX <= CHECK_REDIRECT_MAX, "the DNS rules' states share the redirects' array");
-	enum CheckState states[CHECK_REDIRECT_MAX > CHECK_BADSSL_COUNT ? CHECK_REDIRECT_MAX : CHECK_BADSSL_COUNT];
-	char summary[48];
-	for (unsigned i = 0; i < CHECK_BADSSL_COUNT; ++i)
-		states[i] = s->badssl[i].state;
-	enum CheckState state = summarize(states, CHECK_BADSSL_COUNT, s->complete, summary, sizeof(summary));
-	/* The TLS report, as a row like the others: what the server saw, or why there's nothing */
-	const char *report_label;
-	enum CheckState report_state = s->connection.state;
-	if (!s->started && notice && notice[0]) {
-		report_label = notice;
-		report_state = CHECK_FAIL;
-	} else if (report_state == CHECK_PASS && s->handshake.valid)
-		report_label = s->handshake.cipher.name;
-	else if (report_state == CHECK_RUNNING)
-		report_label = "Reading report";
-	else if (report_state == CHECK_FAIL || report_state == CHECK_INFO)
-		report_label = s->connection.message[0] ? s->connection.message : "Failed";
-	else {
-		report_label = "Waiting";
-		report_state = CHECK_WAIT;
-	}
-	summary_row(p, 185, "TLS report", "tls.browserleaks.com", report_label, report_state);
-	summary_row(p, 227, "Certificate checks", "badssl.com", summary, state);
-	for (unsigned i = 0; i < s->redirect_count; ++i)
-		states[i] = s->redirects[i].result.state;
-	state = summarize(states, s->redirect_count, s->complete, summary, sizeof(summary));
-	summary_row(p, 269, "Redirections", VITALS_SHOWN_PATH(CHECK_REDIRECTS_PATH), summary, state);
-	/* The DNS rules: Off while flags/dns.off is there, and "Not applied" when every rule tested
-	 * got the server's own answer, which is what DNS rules that aren't running this boot give */
-	unsigned dns_passed = 0, dns_failed = 0;
-	for (unsigned i = 0; i < s->dns_count; ++i) {
-		states[i] = s->dns[i].result.state;
-		dns_passed += states[i] == CHECK_PASS;
-		dns_failed += states[i] == CHECK_FAIL;
-	}
-	state = summarize(states, s->dns_count, s->complete, summary, sizeof(summary));
-	if (s->dns_off && s->dns_count) {
-		snprintf(summary, sizeof(summary), "Off");
-		state = CHECK_INFO;
-	} else if (state == CHECK_FAIL && dns_passed == 0 && dns_failed > 1) {
-		snprintf(summary, sizeof(summary), "Not applied");
-	}
-	summary_row(p, 311, "DNS rules", VITALS_SHOWN_PATH(CHECK_DNS_PATH), summary, state);
+	TestSummary summaries[TEST_SUMMARIES];
+	test_summaries(s, notice, summaries);
+	for (unsigned i = 0; i < TEST_SUMMARIES; ++i)
+		summary_row(p, 185 + (int)i * 42, summaries[i].name, summaries[i].source, summaries[i].label, summaries[i].state);
 	rect(p, X(28), Y(353), X(904), 1, panel);
 	if (page == CHECK_PAGE_CIPHERS) {
 		text(p, X(28), Y(362), "Cipher suites", white, 23);
@@ -881,11 +1023,9 @@ void check_draw(uint32_t *p, const CheckService *s, int page, unsigned scroll, i
 			const CheckBadssl *test = check_badssl(scroll + i);
 			const CheckResult *r = &s->badssl[scroll + i];
 			int y = Y(397 + (int)i * 21);
-			snprintf(line, sizeof(line), "%s: %s, should %s", test->host, test->label, test->refuse ? "be refused" : "load");
+			badssl_shown(test, line, sizeof(line));
 			text_clipped(p, X(30), y, line, white, 16, X(530));
-			snprintf(line, sizeof(line), "%s",
-			         r->message[0] ? r->message : r->state == CHECK_RUNNING ? "Testing..." : "Waiting");
-			text_clipped(p, X(545), y, line, tone(r->state), 16, X(840));
+			text_clipped(p, X(545), y, result_shown(r, "Testing..."), tone(r->state), 16, X(840));
 			if (r->elapsed_ms)
 				snprintf(line, sizeof(line), "%u ms", r->elapsed_ms);
 			else
@@ -901,10 +1041,8 @@ void check_draw(uint32_t *p, const CheckService *s, int page, unsigned scroll, i
 			snprintf(line, sizeof(line), "%u listed / Hold arrows or stick", s->redirect_count);
 			text(p, X(932) - width(line, 16), Y(370), line, muted, 16);
 		}
-		/* Old host -> the host that answered, green when it's the new host and red when it isn't;
-		 * before that the new host (waiting), "Testing...", or why there's no answer in the
-		 * result's colour (outdated vitals in orange). Then its HTTP status ("HTTP response: 404") and the
-		 * time, both right-aligned */
+		/* Old host -> what it gave, then its HTTP status ("HTTP response: 404") and the time, both
+		 * right-aligned */
 		for (unsigned i = 0; i < CHECK_VISIBLE_REDIRECTS && scroll + i < s->redirect_count; ++i) {
 			const CheckRedirect *redirect = &s->redirects[scroll + i];
 			const CheckResult *r = &redirect->result;
@@ -912,18 +1050,8 @@ void check_draw(uint32_t *p, const CheckService *s, int page, unsigned scroll, i
 			snprintf(line, sizeof(line), "%s  -> ", redirect->from);
 			text_clipped(p, x, y, line, white, 16, X(690));
 			x += width(line, 16);
-			const char *answer;
 			uint32_t colour;
-			if (redirect->reached[0] != '\0' && (r->state == CHECK_PASS || r->state == CHECK_FAIL)) {
-				answer = redirect->reached;
-				colour = r->state == CHECK_PASS ? green : red;
-			} else if (r->state == CHECK_WAIT) {
-				answer = redirect->to;
-				colour = muted;
-			} else {
-				answer = r->message[0] ? r->message : r->state == CHECK_RUNNING ? "Testing..." : "Waiting";
-				colour = tone(r->state);
-			}
+			const char *answer = redirect_answer(redirect, &colour);
 			if (x < X(690))
 				text_clipped(p, x, y, answer, colour, 16, X(690));
 			if (r->http_code > 0)
@@ -953,9 +1081,7 @@ void check_draw(uint32_t *p, const CheckService *s, int page, unsigned scroll, i
 			int y = Y(397 + (int)i * 21);
 			snprintf(line, sizeof(line), "%s -> %s", rule->from, rule->to);
 			text_clipped(p, X(30), y, line, white, 16, X(450));
-			snprintf(line, sizeof(line), "%s",
-			         r->message[0] ? r->message : r->state == CHECK_RUNNING ? "Looking up..." : "Waiting");
-			text_clipped(p, X(465), y, line, tone(r->state), 16, X(840));
+			text_clipped(p, X(465), y, result_shown(r, "Looking up..."), tone(r->state), 16, X(840));
 			if (r->elapsed_ms)
 				snprintf(line, sizeof(line), "%u ms", r->elapsed_ms);
 			else
@@ -964,29 +1090,22 @@ void check_draw(uint32_t *p, const CheckService *s, int page, unsigned scroll, i
 		}
 	} else {
 		text(p, X(28), Y(362), "Handshake details", white, 23);
+		HandshakeLines lines;
+		handshake_lines(s, &lines);
 		/* What was offered, in the corner like the other pages' counts */
-		if (s->handshake.valid) {
-			snprintf(line, sizeof(line), "%u offered groups / %u extensions", s->handshake.group_count,
-			         s->handshake.extension_count);
-			text(p, X(932) - width(line, 16), Y(370), line, muted, 16);
-		}
-		if (s->handshake.valid)
-			snprintf(line, sizeof(line), "Negotiated   %s   /   %s   /   0x%04X", s->handshake.version.name,
-			         s->handshake.group.name[0] ? s->handshake.group.name : "Key exchange not reported",
-			         s->handshake.cipher.id);
-		else
-			snprintf(line, sizeof(line), "Negotiated   Not reported");
-		text(p, X(28), Y(392), line, white, 18);
-		snprintf(line, sizeof(line), "Signature   %s",
-		         s->handshake.signature.name[0] ? s->handshake.signature.name : "Not reported");
-		text(p, X(28), Y(414), line, white, 18);
-		snprintf(line, sizeof(line), "ALPN offered   %s", s->handshake.alpn[0] ? s->handshake.alpn : "Not reported");
-		text(p, X(28), Y(436), line, white, 18);
-		snprintf(line, sizeof(line), "JA3   %s", s->handshake.ja3[0] ? s->handshake.ja3 : "Not reported");
-		text(p, X(28), Y(458), line, muted, 17);
-		snprintf(line, sizeof(line), "JA4   %s", s->handshake.ja4[0] ? s->handshake.ja4 : "Not reported");
-		text(p, X(28), Y(480), line, muted, 17);
+		text(p, X(932) - width(lines.offered, 16), Y(370), lines.offered, muted, 16);
+		for (unsigned i = 0; i < HANDSHAKE_LINES; ++i)
+			text(p, X(28), Y(392 + (int)i * 22), lines.line[i], i < 3 ? white : muted, i < 3 ? 18 : 17);
 	}
+}
+
+void check_draw(uint32_t *p, const CheckService *s, int page, unsigned scroll, int busy, const char *notice)
+{
+	char line[32];
+	if (small_canvas())
+		small_draw_test(p, s, page, scroll, notice);
+	else
+		draw_test(p, s, page, scroll, notice);
 	/* Which detail page this is, out of how many Square goes through */
 	snprintf(line, sizeof(line), "Details %d/%d", page + 1, CHECK_PAGE_COUNT);
 	/* A finished run that wasn't cancelled can have its report saved, once */
@@ -1004,4 +1123,52 @@ void check_draw(uint32_t *p, const CheckService *s, int page, unsigned scroll, i
 	    {APP_GLYPH_START, APP_GLYPH_NONE, save_label},
 	};
 	footer(p, hints, sizeof(hints) / sizeof(hints[0]) - (saveable ? 0u : 1u));
+}
+
+#include "ui_compact.h"
+
+/* ---- what the app needs to know of the layout ---- */
+
+AppDocumentLayout app_document_layout(void)
+{
+	if (small_canvas())
+		return (AppDocumentLayout){SMALL_DOCUMENT_LINES, SMALL_LAYOUT(SMALL_RIGHT - SMALL_LEFT - 14),
+		                           SMALL_LAYOUT(SMALL_RIGHT - SMALL_LEFT - 14 - 9), SMALL_LAYOUT(SMALL_DOCUMENT_TEXT)};
+	return (AppDocumentLayout){APP_CHANGELOG_VISIBLE_LINES, APP_CHANGELOG_WIDTH, APP_CHANGELOG_ITEM_WIDTH,
+	                           APP_CHANGELOG_TEXT_SIZE};
+}
+
+unsigned check_visible(int page)
+{
+	switch (page) {
+	case CHECK_PAGE_REQUESTS:
+		return small_canvas() ? SMALL_CHECKS : 4;
+	case CHECK_PAGE_CIPHERS:
+		return small_canvas() ? SMALL_CIPHERS : CHECK_VISIBLE_CIPHERS;
+	case CHECK_PAGE_CERTIFICATES:
+		return small_canvas() ? SMALL_CHECKS : CHECK_VISIBLE_BADSSL;
+	case CHECK_PAGE_REDIRECTS:
+		return small_canvas() ? SMALL_CHECKS : CHECK_VISIBLE_REDIRECTS;
+	case CHECK_PAGE_DNS:
+		return small_canvas() ? SMALL_CHECKS : CHECK_VISIBLE_DNS;
+	default:
+		/* The handshake's page doesn't scroll */
+		return HANDSHAKE_LINES;
+	}
+}
+
+unsigned app_home_first(const AppHome *home)
+{
+	if (!small_canvas())
+		return 0;
+	const SmallList list = small_home_list(home);
+	return small_first(&list);
+}
+
+unsigned app_options_first(const AppOptions *options)
+{
+	if (!small_canvas())
+		return options_first(options);
+	const SmallList list = small_options_list(options);
+	return small_first(&list);
 }

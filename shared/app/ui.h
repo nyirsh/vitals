@@ -5,7 +5,8 @@
 #include "model.h"
 
 /* The app's screens, the same on every console: drawn in a 1280x720 layout (0xAARRGGBB, alpha
- * ignored), which ui.c scales to the console's canvas (check_canvas_set) */
+ * ignored), which ui.c scales to the console's canvas (check_canvas_set). On a canvas smaller than the
+ * Vita's, the PSP's, they have a layout of their own, with bigger text (ui_compact.h) */
 
 #define CHECK_WIDTH 1280
 #define CHECK_HEIGHT 720
@@ -93,6 +94,8 @@ typedef struct {
 	/* The controls shown at the bottom; NULL for the usual ones */
 	const AppHint *hints;
 	unsigned hint_count;
+	/* The first item shown, where they don't all fit (app_home_first) */
+	unsigned first;
 } AppHome;
 
 /* The Options screen: the switches, libssl's builds, the debug output and, while it's on, where its
@@ -151,5 +154,18 @@ void check_draw(uint32_t *pixels, const CheckService *service, int page, unsigne
 /* The first item to show for the selected one to be in view, from the one shown first before:
  * the list moves only as far as it must, and shows as much as fits */
 unsigned app_options_first(const AppOptions *options);
+/* The same for the menu */
+unsigned app_home_first(const AppHome *home);
+
+/* The changelog's and the credits' lines: how many are shown, how wide plain text and a change after its
+ * bullet may be, and the size they're drawn at, in layout pixels */
+typedef struct {
+	unsigned lines;
+	int width, item_width;
+	unsigned text_size;
+} AppDocumentLayout;
+AppDocumentLayout app_document_layout(void);
+/* How many checks, or ciphers, the test's detail page shows at once */
+unsigned check_visible(int page);
 
 #endif

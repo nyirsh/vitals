@@ -38,13 +38,17 @@ void check_font_backend_close(void)
 	library = NULL;
 }
 
+/* From this size FreeType's own hinter sets the letters' stems on whole pixels, which keeps them sharp on
+ * the PSP's screen; under it, that would flatten them, and the font's own hints do better */
+#define GRID_FIT_SIZE 10
+
 /* As the Vita's: the glyph with a pixel of room around it, its em size pixels */
 int check_font_raster(unsigned code, unsigned size, CheckGlyph *g)
 {
 	memset(g, 0, sizeof(*g));
 	if (FT_Set_Pixel_Sizes(face, 0, size) != 0)
 		return -1;
-	if (FT_Load_Char(face, code, FT_LOAD_RENDER) != 0)
+	if (FT_Load_Char(face, code, FT_LOAD_RENDER | (size >= GRID_FIT_SIZE ? FT_LOAD_FORCE_AUTOHINT : 0)) != 0)
 		return -1;
 	FT_GlyphSlot slot = face->glyph;
 	const FT_Bitmap *bitmap = &slot->bitmap;
@@ -55,6 +59,9 @@ int check_font_raster(unsigned code, unsigned size, CheckGlyph *g)
 	g->left = slot->bitmap_left - 1;
 	g->top = slot->bitmap_top + 1;
 	g->advance = (int)((slot->advance.x + 32) >> 6);
+	/* A space rounded down, some 2 pixels wide, runs the words together */
+	if (code == ' ')
+		g->advance = (int)((slot->linearHoriAdvance + 0xffff) >> 16);
 	for (unsigned y = 0; y < bitmap->rows; ++y)
 		memcpy(g->alpha + (y + 1) * CHECK_GLYPH_SIDE + 1, bitmap->buffer + (int)y * bitmap->pitch, bitmap->width);
 	return 0;

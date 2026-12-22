@@ -132,16 +132,18 @@ mbedtls_ms_time_t mbedtls_ms_time(void)
     return (mbedtls_ms_time_t)(sceKernelGetSystemTimeWide() / UINT64_C(1000));
 }
 
-/* Days since 1970-01-01 into a civil date (Howard Hinnant's algorithm) */
+/* Days since 1970-01-01 into a civil date (Howard Hinnant's algorithm). In 32 bits, so until 2106,
+ * past what the PSP's clock can be set to: Mbed TLS only asks for the current date, and libgcc's
+ * 64-bit division would be linked for this alone */
 struct tm *mbedtls_platform_gmtime_r(const mbedtls_time_t *seconds, struct tm *result)
 {
-    if (seconds == NULL || result == NULL || *seconds < 0 || *seconds > INT64_C(253402300799))
+    if (seconds == NULL || result == NULL || *seconds < 0 || *seconds > UINT32_MAX)
         return NULL;
-    int64_t days = *seconds / 86400, rest = *seconds % 86400;
-    int64_t z = days + 719468, era = z / 146097;
-    unsigned doe = (unsigned)(z - era * 146097);
+    uint32_t days = (uint32_t)*seconds / 86400, rest = (uint32_t)*seconds % 86400;
+    unsigned z = days + 719468, era = z / 146097;
+    unsigned doe = z - era * 146097;
     unsigned yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    int64_t year = (int64_t)yoe + era * 400;
+    unsigned year = yoe + era * 400;
     unsigned doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
     unsigned mp = (5 * doy + 2) / 153;
     unsigned day = doy - (153 * mp + 2) / 5 + 1;
@@ -149,7 +151,7 @@ struct tm *mbedtls_platform_gmtime_r(const mbedtls_time_t *seconds, struct tm *r
     if (month <= 2)
         ++year;
     memset(result, 0, sizeof(*result));
-    result->tm_year = (int)(year - 1900);
+    result->tm_year = (int)year - 1900;
     result->tm_mon = (int)month - 1;
     result->tm_mday = (int)day;
     result->tm_hour = (int)(rest / 3600);

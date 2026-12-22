@@ -1,7 +1,7 @@
 /* Draws each of the app's screens with made-up data into BMPs, on a Mac (font_host.c), to look at
- * the layout without a console: preview <folder> [1080|vita], 1080 drawing them at 1920x1080, as a
- * 1080 console does (names ending in -1080), and vita at the Vita's 960x544 (ending in -vita). The
- * data is the PS3's */
+ * the layout without a console: preview <folder> [1080|vita|psp], 1080 drawing them at 1920x1080, as a
+ * 1080 console does (names ending in -1080), vita at the Vita's 960x544 (ending in -vita), and psp at
+ * the PSP's 480x272, in its own layout (ending in -psp). The data is the PS3's */
 
 #include "changelog.h"
 #include "font.h"
@@ -56,18 +56,22 @@ static void save(const char *folder, const char *name)
 
 static int measure(const char *text)
 {
-	return app_text_width(text, APP_CHANGELOG_TEXT_SIZE);
+	return app_text_width(text, app_document_layout().text_size);
 }
 
 int main(int argc, char **argv)
 {
-	if (argc != 2 && !(argc == 3 && (strcmp(argv[2], "1080") == 0 || strcmp(argv[2], "vita") == 0))) {
-		fprintf(stderr, "usage: %s <folder> [1080|vita]\n", argv[0]);
+	if (argc != 2 && !(argc == 3 && (strcmp(argv[2], "1080") == 0 || strcmp(argv[2], "vita") == 0 ||
+	                                  strcmp(argv[2], "psp") == 0))) {
+		fprintf(stderr, "usage: %s <folder> [1080|vita|psp]\n", argv[0]);
 		return 2;
 	}
 	if (argc == 3 && strcmp(argv[2], "1080") == 0) {
 		check_canvas_set(1920, 1080);
 		suffix = "-1080";
+	} else if (argc == 3 && strcmp(argv[2], "psp") == 0) {
+		check_canvas_set(480, 272);
+		suffix = "-psp";
 	} else if (argc == 3) {
 		check_canvas_set(960, 544);
 		suffix = "-vita";
@@ -82,7 +86,7 @@ int main(int argc, char **argv)
 	    {"Changelog", "What changed in each version of vitals", NULL, 0, 0, 0, APP_TONE_USUAL, NULL, 0},
 	    {"Exit", "", NULL, 0, 0, 0, APP_TONE_USUAL, NULL, 0},
 	};
-	AppHome home = {{0, 0, "", NULL, "4.93 CEX, Cobra 8.5", NULL, 0}, NULL, NULL, fresh, 4, 0, NULL, 0};
+	AppHome home = {{0, 0, "", NULL, "4.93 CEX, Cobra 8.5", NULL, 0}, NULL, NULL, fresh, 4, 0, NULL, 0, 0};
 	app_draw_home(canvas, &home);
 	save(out, "home-not-installed");
 
@@ -90,7 +94,7 @@ int main(int argc, char **argv)
 	AppHome unsupported = {{0, 0, "", NULL, "4.92 CEX, PS3HEN 3.4.1", NULL, 0},
 	                       "This system isn't supported",
 	                       "4.92 CEX, PS3HEN 3.4.1. vitals is made for 4.92 or 4.93 CEX with Cobra, so it can't be installed here",
-	                       fresh + 1, 3, 0, NULL, 0};
+	                       fresh + 1, 3, 0, NULL, 0, 0};
 	app_draw_home(canvas, &unsupported);
 	save(out, "home-unsupported");
 
@@ -108,7 +112,7 @@ int main(int argc, char **argv)
 	    {APP_GLYPH_CONFIRM, APP_GLYPH_NONE, "Select"},
 	    {APP_GLYPH_BACK, APP_GLYPH_NONE, "Exit"},
 	};
-	AppHome home2 = {{1, 0, "2.0", "Basic debug", "4.93 CEX, Cobra 8.5", NULL, 0}, NULL, NULL, installed, 7, 0, operating, 3};
+	AppHome home2 = {{1, 0, "2.0", "Basic debug", "4.93 CEX, Cobra 8.5", NULL, 0}, NULL, NULL, installed, 7, 0, operating, 3, 0};
 	app_draw_home(canvas, &home2);
 	save(out, "home-installed");
 
@@ -216,7 +220,7 @@ int main(int argc, char **argv)
 		if (file != NULL)
 			fclose(file);
 		static ChangelogLine laid[128];
-		size_t count = vitals_changelog_layout(text, length, measure, APP_CHANGELOG_WIDTH, APP_CHANGELOG_ITEM_WIDTH,
+		size_t count = vitals_changelog_layout(text, length, measure, app_document_layout().width, app_document_layout().item_width,
 		                                       laid, 128);
 		AppChangelog view = {{1, 0, "2.0", NULL, "4.93 CEX, Cobra 8.5", NULL, 0}, "Changelog", laid, (unsigned)count, 0};
 		app_draw_changelog(canvas, &view);
@@ -231,7 +235,7 @@ int main(int argc, char **argv)
 		if (file != NULL)
 			fclose(file);
 		static ChangelogLine credit_lines[128];
-		size_t credit_count = vitals_changelog_layout(text, length, measure, APP_CHANGELOG_WIDTH, APP_CHANGELOG_ITEM_WIDTH,
+		size_t credit_count = vitals_changelog_layout(text, length, measure, app_document_layout().width, app_document_layout().item_width,
 		                                              credit_lines, 128);
 		AppChangelog credits = {{1, 0, "2.0", NULL, "4.93 CEX, Cobra 8.5", NULL, 0}, "Credits", credit_lines, (unsigned)credit_count, 0};
 		app_draw_changelog(canvas, &credits);

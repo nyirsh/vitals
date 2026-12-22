@@ -8,7 +8,8 @@
  * canvas's, so up to 1.5 times the layout's at 1080 */
 
 #define CHECK_GLYPH_SIDE 112
-#define CHECK_FONT_MIN_SIZE 12
+/* The smallest text on the PSP's 480x272 (the layout drawn at 3/8) */
+#define CHECK_FONT_MIN_SIZE 6
 /* The largest text at 1080 (the 1280x720 layout drawn 1.5 times as big) */
 #define CHECK_FONT_MAX_SIZE 72
 

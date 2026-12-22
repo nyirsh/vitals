@@ -36,4 +36,15 @@
 #undef MBEDTLS_X509_CSR_PARSE_C
 #undef MBEDTLS_X509_CRL_PARSE_C
 
+/* With VITALS_TLS_LITE, from a console's own lite options (the PSP's psa_lite_config.h: Mbed TLS
+ * reads the crypto options before these), also what vitals never asks for: a server's smaller
+ * records, keys exported from a connection, and TLS 1.2's pre-shared keys (TLS 1.3's, which resume
+ * a session, stay) */
+#ifdef VITALS_TLS_LITE
+#undef MBEDTLS_SSL_MAX_FRAGMENT_LENGTH
+#undef MBEDTLS_SSL_KEYING_MATERIAL_EXPORT
+#undef MBEDTLS_KEY_EXCHANGE_PSK_ENABLED
+#undef MBEDTLS_KEY_EXCHANGE_ECDHE_PSK_ENABLED
+#endif
+
 #endif

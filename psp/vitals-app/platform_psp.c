@@ -1,6 +1,6 @@
 /* The PSP under the shared app (platform.h): the screen, the pad, the time, the threads and the
- * HOME button's exit. The app draws at 960x544 (the Vita's size, where its text sizes stay readable),
- * which platform_present halves into the 480x272 screen */
+ * HOME button's exit. The app draws at the screen's own 480x272, so its letters are fitted to the
+ * screen's pixels */
 
 #include "platform.h"
 #include "psp_app.h"
@@ -13,8 +13,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define CANVAS_WIDTH 960
-#define CANVAS_HEIGHT 544
 #define SCREEN_WIDTH 480
 #define SCREEN_HEIGHT 272
 /* The frame buffer's rows are 512 pixels apart */
@@ -67,7 +65,7 @@ static unsigned drawn;
 int platform_display_init(void)
 {
 	callbacks_start();
-	canvas = calloc(CANVAS_WIDTH * CANVAS_HEIGHT, sizeof(*canvas));
+	canvas = calloc(SCREEN_WIDTH * SCREEN_HEIGHT, sizeof(*canvas));
 	if (canvas == NULL)
 		return -1;
 	uint32_t *vram = (uint32_t *)(0x40000000u | (uintptr_t)sceGeEdramGetAddr());
@@ -87,25 +85,22 @@ uint32_t *platform_canvas(void)
 
 void platform_canvas_size(int *width, int *height)
 {
-	*width = CANVAS_WIDTH;
-	*height = CANVAS_HEIGHT;
+	*width = SCREEN_WIDTH;
+	*height = SCREEN_HEIGHT;
 }
 
-/* Each 2x2 block of the canvas (0xAARRGGBB) averaged into one screen pixel (0xAABBGGRR in memory) */
+/* The canvas (0xAARRGGBB) into the frame not shown, in the screen's order (0xAABBGGRR), then shown */
 void platform_present(const uint32_t *pixels)
 {
 	if (pixels == NULL)
 		return;
 	uint32_t *frame = frames[drawn ^ 1];
 	for (int y = 0; y < SCREEN_HEIGHT; ++y) {
-		const uint32_t *top = pixels + (y * 2) * CANVAS_WIDTH, *bottom = top + CANVAS_WIDTH;
+		const uint32_t *from = pixels + y * SCREEN_WIDTH;
 		uint32_t *row = frame + y * SCREEN_STRIDE;
 		for (int x = 0; x < SCREEN_WIDTH; ++x) {
-			uint32_t a = top[x * 2], b = top[x * 2 + 1], c = bottom[x * 2], d = bottom[x * 2 + 1];
-			unsigned r = (((a >> 16) & 255) + ((b >> 16) & 255) + ((c >> 16) & 255) + ((d >> 16) & 255) + 2) >> 2;
-			unsigned g = (((a >> 8) & 255) + ((b >> 8) & 255) + ((c >> 8) & 255) + ((d >> 8) & 255) + 2) >> 2;
-			unsigned bl = ((a & 255) + (b & 255) + (c & 255) + (d & 255) + 2) >> 2;
-			row[x] = 0xff000000u | (bl << 16) | (g << 8) | r;
+			uint32_t c = from[x];
+			row[x] = 0xff000000u | ((c & 255) << 16) | (c & 0xff00u) | ((c >> 16) & 255);
 		}
 	}
 	drawn ^= 1;

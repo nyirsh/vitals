@@ -16,7 +16,7 @@
  * on P-256, P-384, P-521 and X25519. The console-host suite lists (AES-CBC) are unaffected.
  *
  * A console's own lite options come after these (crypto.cmake's vitals_psa_config): the PSP's
- * (psp/vitals-ssl/crypto/psa_lite_config.h) leave out P-521 as well */
+ * (psp/vitals-ssl/crypto/psa_lite_config.h) leave out P-521 as well, and more */
 
 #ifndef VITALS_PSA_LITE_CONFIG_H
 #define VITALS_PSA_LITE_CONFIG_H
