@@ -111,13 +111,13 @@ static size_t oid_length(const unsigned char *oid)
 /* Seconds since 1970 for a certificate's time */
 static int64_t epoch_seconds(const mbedtls_x509_time *time)
 {
-    int64_t year = time->year, month = time->mon;
-    year -= month <= 2;
-    int64_t era = (year >= 0 ? year : year - 399) / 400;
-    int64_t of_era = year - era * 400;
-    int64_t of_year = (153 * (month + (month > 2 ? -3 : 9)) + 2) / 5 + time->day - 1;
-    int64_t days = era * 146097 + of_era * 365 + of_era / 4 - of_era / 100 + of_year - 719468;
-    return days * 86400 + time->hour * 3600 + time->min * 60 + time->sec;
+    /* Years from March 1st, and 400 more, a whole cycle of leap years, so that none is negative. The
+     * days fit in 32 bits up to year 9999, without libgcc's 64-bit division */
+    unsigned int year = (unsigned int)(time->year + 400 - (time->mon <= 2));
+    unsigned int month = (unsigned int)(time->mon + (time->mon > 2 ? -3 : 9));
+    int days = (int)(year * 365 + year / 4 - year / 100 + year / 400 + (153 * month + 2) / 5) + time->day - 1 -
+               719468 - 146097;
+    return (int64_t)days * 86400 + (time->hour * 60 + time->min) * 60 + time->sec;
 }
 
 /* ---- sceSsl's certificate getters ---- */

@@ -1,0 +1,166 @@
+vitals-ssl for the PSP: less code, for libssl to fit where Sony's does. Each part is behind its own
+option, which the PSP's lite options set (psa_lite_config.h, next to this file):
+- MBEDTLS_SHA1_SMALLER and MBEDTLS_MD5_SMALLER: their rounds in a loop, not written out one by one,
+  some 6 KB smaller together, as Mbed TLS's own MBEDTLS_SHA256_SMALLER is
+- VITALS_NO_ENCRYPTED_PEM: no decrypting of PEM keys with a password, which libssl never has
+Applied to the Mbed TLS 4.2 release by apply_patch.cmake
+
+--- a/tf-psa-crypto/drivers/builtin/src/md5.c
++++ b/tf-psa-crypto/drivers/builtin/src/md5.c
+@@ -58,9 +58,70 @@
+     return 0;
+ }
+ 
++#if defined(MBEDTLS_MD5_SMALLER)
++/* vitals: the same rounds in a loop */
+ static int mbedtls_internal_md5_process(mbedtls_md5_context *ctx,
+                                         const unsigned char data[64])
+ {
++    static const uint32_t K[64] = {
++        0xD76AA478, 0xE8C7B756, 0x242070DB, 0xC1BDCEEE,
++        0xF57C0FAF, 0x4787C62A, 0xA8304613, 0xFD469501,
++        0x698098D8, 0x8B44F7AF, 0xFFFF5BB1, 0x895CD7BE,
++        0x6B901122, 0xFD987193, 0xA679438E, 0x49B40821,
++        0xF61E2562, 0xC040B340, 0x265E5A51, 0xE9B6C7AA,
++        0xD62F105D, 0x02441453, 0xD8A1E681, 0xE7D3FBC8,
++        0x21E1CDE6, 0xC33707D6, 0xF4D50D87, 0x455A14ED,
++        0xA9E3E905, 0xFCEFA3F8, 0x676F02D9, 0x8D2A4C8A,
++        0xFFFA3942, 0x8771F681, 0x6D9D6122, 0xFDE5380C,
++        0xA4BEEA44, 0x4BDECFA9, 0xF6BB4B60, 0xBEBFBC70,
++        0x289B7EC6, 0xEAA127FA, 0xD4EF3085, 0x04881D05,
++        0xD9D4D039, 0xE6DB99E5, 0x1FA27CF8, 0xC4AC5665,
++        0xF4292244, 0x432AFF97, 0xAB9423A7, 0xFC93A039,
++        0x655B59C3, 0x8F0CCC92, 0xFFEFF47D, 0x85845DD1,
++        0x6FA87E4F, 0xFE2CE6E0, 0xA3014314, 0x4E0811A1,
++        0xF7537E82, 0xBD3AF235, 0x2AD7D2BB, 0xEB86D391
++    };
++    static const unsigned char shifts[16] = { 7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21 };
++    uint32_t A = ctx->state[0], B = ctx->state[1], C = ctx->state[2], D = ctx->state[3];
++
++    for (unsigned t = 0; t < 64; t++) {
++        uint32_t f;
++        unsigned word, shift = shifts[(t / 16) * 4 + t % 4];
++        switch (t / 16) {
++            case 0:
++                f = D ^ (B & (C ^ D));
++                word = t;
++                break;
++            case 1:
++                f = C ^ (D & (B ^ C));
++                word = 5 * t + 1;
++                break;
++            case 2:
++                f = B ^ C ^ D;
++                word = 3 * t + 5;
++                break;
++            default:
++                f = C ^ (B | ~D);
++                word = 7 * t;
++                break;
++        }
++        f += A + K[t] + MBEDTLS_GET_UINT32_LE(data, 4 * (word % 16));
++        A = D;
++        D = C;
++        C = B;
++        B += (f << shift) | (f >> (32 - shift));
++    }
++
++    ctx->state[0] += A;
++    ctx->state[1] += B;
++    ctx->state[2] += C;
++    ctx->state[3] += D;
++    return 0;
++}
++#else /* MBEDTLS_MD5_SMALLER */
++static int mbedtls_internal_md5_process(mbedtls_md5_context *ctx,
++                                        const unsigned char data[64])
++{
+     struct {
+         uint32_t X[16], A, B, C, D;
+     } local;
+@@ -191,6 +252,7 @@
+ 
+     return 0;
+ }
++#endif /* MBEDTLS_MD5_SMALLER */
+ 
+ /*
+  * MD5 process buffer
+--- a/tf-psa-crypto/drivers/builtin/src/sha1.c
++++ b/tf-psa-crypto/drivers/builtin/src/sha1.c
+@@ -59,9 +59,55 @@
+     return 0;
+ }
+ 
++#if defined(MBEDTLS_SHA1_SMALLER)
++/* vitals: the same rounds in a loop */
+ static int mbedtls_internal_sha1_process(mbedtls_sha1_context *ctx,
+                                          const unsigned char data[64])
+ {
++    static const uint32_t K[4] = { 0x5A827999, 0x6ED9EBA1, 0x8F1BBCDC, 0xCA62C1D6 };
++    uint32_t W[16];
++    uint32_t A = ctx->state[0], B = ctx->state[1], C = ctx->state[2], D = ctx->state[3], E = ctx->state[4];
++
++#define S(x, n) (((x) << (n)) | ((x) >> (32 - (n))))
++    for (unsigned t = 0; t < 80; t++) {
++        uint32_t next, f;
++        if (t < 16) {
++            next = MBEDTLS_GET_UINT32_BE(data, 4 * t);
++        } else {
++            next = W[(t - 3) & 0x0F] ^ W[(t - 8) & 0x0F] ^ W[(t - 14) & 0x0F] ^ W[t & 0x0F];
++            next = S(next, 1);
++        }
++        W[t & 0x0F] = next;
++        if (t < 20) {
++            f = D ^ (B & (C ^ D));
++        } else if (t >= 40 && t < 60) {
++            f = (B & C) | (D & (B | C));
++        } else {
++            f = B ^ C ^ D;
++        }
++        next += S(A, 5) + f + E + K[t / 20];
++        E = D;
++        D = C;
++        C = S(B, 30);
++        B = A;
++        A = next;
++    }
++#undef S
++
++    ctx->state[0] += A;
++    ctx->state[1] += B;
++    ctx->state[2] += C;
++    ctx->state[3] += D;
++    ctx->state[4] += E;
++
++    /* Zeroise buffers and variables to clear sensitive data from memory. */
++    mbedtls_platform_zeroize(W, sizeof(W));
++    return 0;
++}
++#else /* MBEDTLS_SHA1_SMALLER */
++static int mbedtls_internal_sha1_process(mbedtls_sha1_context *ctx,
++                                         const unsigned char data[64])
++{
+     struct {
+         uint32_t temp, W[16], A, B, C, D, E;
+     } local;
+@@ -226,6 +272,7 @@
+ 
+     return 0;
+ }
++#endif /* MBEDTLS_SHA1_SMALLER */
+ 
+ /*
+  * SHA-1 process buffer
+--- a/tf-psa-crypto/utilities/pem.c
++++ b/tf-psa-crypto/utilities/pem.c
+@@ -26,7 +26,9 @@
+ #if defined(PSA_WANT_ALG_MD5) &&  \
+     defined(MBEDTLS_CIPHER_MODE_CBC) &&                             \
+     defined(MBEDTLS_AES_C)
++#if !defined(VITALS_NO_ENCRYPTED_PEM) /* vitals: without a password, never read */
+ #define PEM_RFC1421
++#endif
+ #endif /* PSA_WANT_ALG_MD5 &&
+           MBEDTLS_CIPHER_MODE_CBC &&
+           MBEDTLS_AES_C */

@@ -25,6 +25,12 @@
 /* AES's tables at a quarter of their size (2 KiB of the module's memory, not 8), each lookup
  * rotating the one table left: memory a game gives up, for a little more time per block */
 #define MBEDTLS_AES_FEWER_TABLES
+/* What PSA is given isn't copied first (some 2.6 KB of code, and a copy's memory and time): the
+ * copies guard against a caller in other memory changing it meanwhile, and here the only one is
+ * Mbed TLS itself */
+#define MBEDTLS_PSA_ASSUME_EXCLUSIVE_BUFFERS
+/* The big numbers' divisions in halves the CPU divides itself, without libgcc's 64-bit one */
+#define MBEDTLS_NO_UDBL_DIVISION
 int64_t vitals_crypto_time(int64_t *output);
 void *vitals_crypto_calloc(size_t count, size_t size);
 void vitals_crypto_free(void *pointer);

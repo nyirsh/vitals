@@ -73,7 +73,7 @@ clean: image
 	rm -rf build
 
 # The host tests, with this machine's compiler: which storage vitals is on and the
-# modules' own snprintf (common/tests), and
+# modules' own snprintf, string functions and division (common/tests), and
 # the app's PLUGINS.TXT editor (vitals-app/tests). The
 # DNS rules' engine is tested with the PS3's (../ps3/tests/host)
 test:
@@ -84,6 +84,9 @@ test:
 	cc -std=gnu11 -Wall -Wextra -Werror -Wno-format -Wno-format-security -Wno-format-nonliteral -fsanitize=address,undefined \
 		-o build/tests/printf_small common/tests/test_printf_small.c
 	build/tests/printf_small
+	cc -std=gnu11 -Wall -Wextra -Werror -fno-builtin -fsanitize=address,undefined \
+		-o build/tests/libc_small common/tests/test_libc_small.c
+	build/tests/libc_small
 	cc -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ivitals-app/tests/stubs -Ivitals-app \
 		-I../shared/app -Icommon/include -o build/tests/storage_psp vitals-app/tests/test_storage_psp.c vitals-app/storage_psp.c
 	build/tests/storage_psp

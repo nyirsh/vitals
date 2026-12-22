@@ -25,6 +25,23 @@
 #undef PSA_WANT_ALG_CBC_PKCS7
 #undef PSA_WANT_KEY_TYPE_ECC_KEY_PAIR_DERIVE
 
+/* AES's ECB and CTR modes through PSA (some 0.9 KB): the random generator, which uses them, has its own way
+ * to AES */
+#undef PSA_WANT_ALG_ECB_NO_PADDING
+#undef PSA_WANT_ALG_CTR
+
+/* The hashes' rounds in a loop, not written out one by one (some 10 KB; SHA-1's and MD5's by
+ * smaller-code.patch). SHA-1, SHA-256 and MD5 take longer, 1.5 to 3.3 times in the emulator, but a
+ * connection hashes little: AES-GCM, which nearly every server picks, takes seven times SHA-256's
+ * time and doesn't use them for its data */
+#define MBEDTLS_SHA1_SMALLER
+#define MBEDTLS_MD5_SMALLER
+#define MBEDTLS_SHA256_SMALLER
+#define MBEDTLS_SHA512_SMALLER
+
+/* PEM keys encrypted with a password (smaller-code.patch), as libssl never has one to give */
+#define VITALS_NO_ENCRYPTED_PEM
+
 /* The TLS options nothing in vitals uses (some 2.4 KB), left out by ../../../shared/mbedtls/mbedtls_user_config.h.
  * Said here as this is what the library, libssl and the app's curl all see */
 #define VITALS_TLS_LITE

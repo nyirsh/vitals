@@ -25,7 +25,7 @@ VITA_SSL = ../../psv/vitals-ssl
 
 OBJS = $(addprefix $(LEVEL)/,psp_ssl.o platform_psp.o crypto_psp.o assert.o imports.o \
 	core.o connection.o certificate.o vitals.o ca_index.o ca_scan.o signature_memo.o session_cache.o \
-	pool.o storage.o log.o printf_small.o)
+	pool.o storage.o log.o printf_small.o libc_small.o)
 PRX_EXPORTS = exports.exp
 
 BUILD_PRX = 1
@@ -35,15 +35,20 @@ PSP_FW_VERSION = 660
 INCDIR = src ../common/compat ../common/include crypto $(SHARED)/include $(VITA_SSL)/src $(VITA_SSL)/include \
 	$(MBEDTLS_SRC)/include $(MBEDTLS_SRC)/tf-psa-crypto/include $(MBEDTLS_SRC)/tf-psa-crypto/drivers/builtin/include \
 	$(MBEDTLS_LIB)/tf-psa-crypto/include ../../psv/common/include
-CFLAGS = -Os -G0 -std=gnu11 -Wall -Wextra -Werror -ffunction-sections -fdata-sections \
+CFLAGS = -Os -G0 -fipa-pta -std=gnu11 -Wall -Wextra -Werror -ffunction-sections -fdata-sections \
 	-DVITALS_DEBUG=$(DEBUG) -DVITALS_LOG_NAME='"vitals-ssl"' \
 	-DMBEDTLS_USER_CONFIG_FILE='"$(abspath $(SHARED)/mbedtls/mbedtls_user_config.h)"' \
 	-DTF_PSA_CRYPTO_USER_CONFIG_FILE='"$(abspath $(MBEDTLS)/vitals_psa_config.h)"'
 ASFLAGS = $(CFLAGS)
-# -flto: Mbed TLS's objects (built with it) optimized with libssl's at the link, where the code
+# Built for size (the lite crypto): the compiler options that make it smaller, Mbed TLS's too
+ifeq ($(filter full%,$(VARIANT)),)
+CFLAGS += $(shell cat crypto/small-flags.txt)
+endif
+# -flto: Mbed TLS's objects (built with it) optimized with libssl's at the link, all in one piece, but
+# for what stands in for the C library's functions (the compiler calls them by name). There the code
 # compiled is Mbed TLS's too: its warnings there (pkparse.c's grp_id, a maybe-uninitialized GCC
 # can't see through) don't fail the link, as they don't fail its own build
-LDFLAGS = -nostartfiles -flto=auto -Wno-error
+LDFLAGS = -nostartfiles -flto -flto-partition=one -fipa-pta -Wno-error
 MBEDTLS_LIBS = $(MBEDTLS_LIB)/library/libmbedtls.a $(MBEDTLS_LIB)/library/libmbedx509.a \
 	$(MBEDTLS_LIB)/tf-psa-crypto/core/libtfpsacrypto.a
 LIBS = $(MBEDTLS_LIBS)
@@ -57,6 +62,8 @@ include ../common/prx.mk
 # Rebuilt with the crypto options (CIPHERS and the rest: the sizes of some of PSA's structures depend
 # on them), which crypto.cmake only rewrites when they change, and relinked with Mbed TLS
 $(OBJS): $(MBEDTLS)/vitals_psa_config.h
+$(filter-out %/imports.o %/printf_small.o %/libc_small.o,$(OBJS)): CFLAGS += -flto
+$(OBJS): crypto/small-flags.txt
 $(TARGET).elf: $(MBEDTLS_LIBS)
 
 $(LEVEL)/%.o: src/%.c

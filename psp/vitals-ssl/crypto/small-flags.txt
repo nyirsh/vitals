@@ -1,0 +1,4 @@
+-fno-guess-branch-probability -fno-inline-functions -fno-jump-tables
+-fno-move-loop-invariants -fno-shrink-wrap -fno-ssa-phiopt
+-fno-tree-ch -fno-tree-dominator-opts -fno-tree-loop-im -fno-tree-phiprop
+-fno-tree-scev-cprop -fno-tree-tail-merge -mno-check-zero-division

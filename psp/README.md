@@ -53,9 +53,9 @@ ARK loads `vitals_boot.prx` as each game starts. Whenever the firmware asks for
 so nothing in flash is changed. If vitals' file isn't there, Sony's loads as before.
 
 The system loads these libraries into a block of memory sized for Sony's. vitals' libhttp fits
-Sony's block, and so does its default libssl (Lite, classic key exchange, at any debug level), so
-games keep all the memory they had. The other libssl builds (Full, post-quantum) are
-larger, and the plugin grows the block for them.
+Sony's block, and so does its libssl with Lite crypto (either key exchange, at any debug level), so
+games keep all the memory they had. With Full crypto libssl is larger, and the plugin grows the
+block for it.
 
 `vitals_dns.prx` applies the DNS rules to every lookup a game makes.
 
@@ -67,7 +67,7 @@ larger, and the plugin grows the block for them.
 | HTTP | On, Redirects off, Off | Redirects off keeps vitals' libhttp without the host redirects. Off loads Sony's libhttp, on vitals' TLS. |
 | DNS rules | On, Off | Off leaves lookups as the network answers them. |
 | Resumption | Safe, Fast, Off | How a game picks up an earlier TLS session with a server, as on the other consoles. |
-| Crypto | Lite, Full | Mbed TLS's crypto in libssl: Lite (the default) has what games need; Full has all of it, built for speed. Only Lite with the classic key exchange fits Sony's block: the others are larger, and the plugin grows the block for them. Changing it puts that libssl in place. |
+| Crypto | Lite, Full | Mbed TLS's crypto in libssl: Lite (the default) has what games need; Full has all of it, built for speed. Only Lite fits Sony's block: Full is larger, and the plugin grows the block for it. Changing it puts that libssl in place. |
 | Key exchange | Classic, Post-quantum | Post-quantum also offers TLS 1.3's X25519MLKEM768, first: safe from future quantum computers, with bigger handshakes. Classic (the default) leaves it out. Changing it puts that libssl in place. |
 | Debug output | Off, Basic, Full | How much vitals logs. Changing it puts that level's builds in place. |
 
@@ -166,8 +166,8 @@ the app carries all 12 so the Options can switch between them:
 
 `CRYPTO=LITE` is `CIPHERS=LITE OPTIMIZE=SIZE` (the PSP's LITE also leaves out P-521 and
 some options no game or server needs: `vitals-ssl/crypto/psa_lite_config.h`), `FULL` is
-`CIPHERS=FULL OPTIMIZE=SPEED`, as on the other consoles; `PQ=ON` builds in X25519MLKEM768. Only the
-default variant's builds fit Sony's block (0x44000 bytes); the plugin grows it for the rest. `build/` and `build/debug/` have the default's;
+`CIPHERS=FULL OPTIMIZE=SPEED`, as on the other consoles; `PQ=ON` builds in X25519MLKEM768. The
+`CRYPTO=LITE` builds fit Sony's block (0x44000 bytes); the plugin grows it for the others. `build/` and `build/debug/` have the default's;
 `build/variants/<variant>/` the others'. libhttp doesn't link Mbed TLS, so it has only its three
 debug builds. The app's own curl is on the default's Mbed TLS.
 

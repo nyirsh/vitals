@@ -88,28 +88,18 @@ PSP_EXPORT_FUNC_NID(psp_used_memory_max, 0x9266C0D5)
 PSP_EXPORT_END
 
 # vitals' additions, for vitals-http, as the Vita's vitals-ssl exports them (its NIDs: the first 4
-# bytes of SHA-1 of each name). vitalsSslInitShared is the Vita's alone
+# bytes of SHA-1 of each name): only those it calls, as each one exported stays in the module with all
+# it needs
 PSP_EXPORT_START(VitalsSsl, 0x0011, 0x0001)
 PSP_EXPORT_FUNC_NID(vitalsSslBioNew, 0x258C6C64)
-PSP_EXPORT_FUNC_NID(vitalsSslCertificateRequested, 0xEB8141B2)
-PSP_EXPORT_FUNC_NID(vitalsSslCheckCertificate, 0x169DA221)
-PSP_EXPORT_FUNC_NID(vitalsSslCheckChain, 0x791117DC)
-PSP_EXPORT_FUNC_NID(vitalsSslCheckKey, 0xDE8174EC)
-PSP_EXPORT_FUNC_NID(vitalsSslCheckPending, 0x69C630B4)
-PSP_EXPORT_FUNC_NID(vitalsSslCtxSetAlpn, 0xA882893F)
-PSP_EXPORT_FUNC_NID(vitalsSslCtxSetCiphersuites, 0xABB1825C)
 PSP_EXPORT_FUNC_NID(vitalsSslCtxSetDeferredVerify, 0x00FB3554)
-PSP_EXPORT_FUNC_NID(vitalsSslCtxSetIdentity, 0x8DCEBE98)
-PSP_EXPORT_FUNC_NID(vitalsSslCtxSetProfile, 0xC356276E)
 PSP_EXPORT_FUNC_NID(vitalsSslCtxSetStore, 0x4AAF69E0)
-PSP_EXPORT_FUNC_NID(vitalsSslCtxSetTrustBundle, 0xE61C471E)
 PSP_EXPORT_FUNC_NID(vitalsSslGetCertificateFlags, 0x7B93015B)
 PSP_EXPORT_FUNC_NID(vitalsSslGetCiphersuite, 0x352F91AF)
 PSP_EXPORT_FUNC_NID(vitalsSslGetPeerCertificate, 0xC4BD3D69)
 PSP_EXPORT_FUNC_NID(vitalsSslGetTlsError, 0xE6EB9C2D)
 PSP_EXPORT_FUNC_NID(vitalsSslGetVerifyResult, 0xD35E2515)
 PSP_EXPORT_FUNC_NID(vitalsSslGetVersion, 0x184CAB4B)
-PSP_EXPORT_FUNC_NID(vitalsSslHandshake, 0x434710F6)
 PSP_EXPORT_FUNC_NID(vitalsSslStoreAdd, 0x5F84E0A4)
 PSP_EXPORT_FUNC_NID(vitalsSslStoreNew, 0xFBCA83CB)
 PSP_EXPORT_FUNC_NID(vitalsSslStoreRelease, 0x8563BB9E)
