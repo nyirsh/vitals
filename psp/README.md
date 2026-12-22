@@ -4,8 +4,8 @@ vitals' modern TLS for the PSP: Sony's libssl and libhttp rewritten, the TLS on 
 games get TLS 1.2 and 1.3 instead of the console's TLS 1.0, with an up-to-date certificate store,
 host redirects and DNS rules. Games keep calling the same functions, so they work unchanged.
 
-It runs on firmware 6.61 with ARK-5, and is tested on a PSP-1000. It covers games; the XMB (the
-browser, the Store and the RSS reader) keeps Sony's libraries for now.
+It runs on firmware 6.61 with ARK-5, and is tested on a PSP-1000. It covers games, and the XMB's
+Internet Browser when you add vitals' plugin to the XMB too ([In the XMB](#in-the-xmb)).
 
 ## Installation
 
@@ -23,6 +23,20 @@ game, ms0:/vitals/vitals_boot.prx, on
 Before it changes the list, it saves it as it was in `ms0:/SEPLUGINS/PLUGINS.TXT.vitals.bak`. The
 other lines are left as they are.
 
+### In the XMB
+
+The same plugin works in the XMB, where the Internet Browser then gets vitals' TLS and HTTP, with
+the same certificates, host redirects and DNS rules as games. Install doesn't do this for you: add
+a second line to `ms0:/SEPLUGINS/PLUGINS.TXT` yourself, and restart the PSP:
+
+```
+vsh, ms0:/vitals/vitals_boot.prx, on
+```
+
+The browser is the part of the XMB tested with it, on a PSP-1000. Set the line to `off`, or take it
+out, to give the XMB Sony's libraries back. Uninstall only takes out the `game` line: take the `vsh`
+one out yourself.
+
 **Uninstall** takes the line out again and deletes vitals' modules, certificates and logs. It
 leaves your `redirects.txt`, `dns.txt`, `custom-certs.pem`, the Options' switches and the
 connection test's reports, and keeps the list's backup.
@@ -33,9 +47,10 @@ ARK loads `vitals_boot.prx` as each game starts. Whenever the firmware asks for
 `flash0:/kd/libssl.prx` or `libhttp.prx`, the plugin opens vitals' copy in `ms0:/vitals/` instead,
 so nothing in flash is changed. If vitals' file isn't there, Sony's loads as before.
 
-The system loads these libraries into a block of memory sized for Sony's. vitals' release builds
-fit Sony's blocks, so games keep all the memory they had. The debug builds are larger, and the
-plugin grows the block for them.
+The system loads these libraries into a block of memory sized for Sony's. vitals' libhttp fits
+Sony's block, and so does its default libssl (Lite, classic key exchange, no debug output), so
+games keep all the memory they had. The other libssl builds (Full, post-quantum, the debug ones) are
+larger, and the plugin grows the block for them.
 
 `vitals_dns.prx` applies the DNS rules to every lookup a game makes.
 

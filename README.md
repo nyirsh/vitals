@@ -11,10 +11,111 @@ the same functions, so they work unchanged.
 | Console | Folder | Runs on | What it covers |
 |---|---|---|---|
 | PS Vita | [psv/](psv/) | firmware 3.60 or 3.65, taiHEN | the browser, apps and games |
-| PlayStation 3 | [ps3/](ps3/) | firmware 4.92 or 4.93 CEX, Cobra CFW (Evilnat's) | games and apps (the XMB, with PSN and the browser, keeps Sony's) |
-| PSP | [psp/](psp/) | firmware 6.61, ARK-5 | games (the XMB, with the browser and the Store, keeps Sony's) |
+| PlayStation 3 | [ps3/](ps3/) | firmware 4.92 or 4.93 CEX, Cobra CFW (Evilnat's) | games, apps and, with the XMB option, the XMB itself |
+| PSP | [psp/](psp/) | firmware 6.61, ARK-5 | games, and the XMB's Internet Browser with one more plugin line |
 
 Each folder's README covers installing, using and building that console's vitals.
+
+## What you can do with it
+
+Every console's vitals keeps your files in one folder, which installing never overwrites and
+uninstalling leaves in place:
+
+| Console | Folder |
+|---|---|
+| PS Vita | `ux0:data/vitals/` |
+| PlayStation 3 | `/dev_hdd0/vitals/` |
+| PSP | `ms0:/vitals/` |
+
+### Modern TLS and an up-to-date certificate store
+
+Once installed, games and apps that use Sony's HTTP and SSL libraries get TLS 1.2 and 1.3 and
+today's certificates, with no change to the games themselves. TLS 1.0 and 1.1 are turned off.
+**Update certificates** in the app downloads Mozilla's latest certificates (from curl's site) and
+checks them before replacing the old ones; the menu shows the date of the last update, in red once
+it's more than three months old.
+
+### Host redirects: `redirects.txt`
+
+Sends a game's requests for a host whose server is gone to a community server. One pair per line,
+the old host then the new one:
+
+```
+# old host                          new host
+soundshapes.psvita.online.scea.com  sound.ture.fish
+```
+
+A line can also rewrite a whole URL, when a host alone isn't enough (another port or path, or HTTP
+to HTTPS): `http://old.example:10060/GAME_XML  http://new.example/game`. Only requests made through
+Sony's HTTP library are redirected, and the certificate is checked against the new host. Changes
+apply the next time a game starts. Up to 32 hosts and 32 URL rules. The full rules are in
+[the Vita's README](psv/README.md#host-redirects).
+
+### DNS rules: `dns.txt`
+
+For everything that doesn't go through Sony's HTTP library (a game's own connections, other system
+libraries): one `host target` pair per line, where the target is another host name, an IPv4
+address, or `block`:
+
+```
+# host                      target
+old.server.example          new.server.example
+game.server.example         203.0.113.5
+telemetry.example           block
+```
+
+The game still connects by the original name, so an HTTPS server must have a certificate for that
+name: for games using Sony's HTTP library, `redirects.txt` is the better choice. On the Vita and the PSP
+changes apply to new lookups within a few seconds; the PS3 reads the file at boot.
+Details in [the Vita's README](psv/README.md#dns-rules). The DNS rules
+don't apply in RPCS3 or Vita3K.
+
+### Your own certificates: `custom-certs.pem`
+
+To trust your own server, for example a community server with a self-signed certificate, put its
+certificate (one or more PEM blocks) in `custom-certs.pem`. It's read as each game or app starts,
+after Sony's and Mozilla's certificates, so there's nothing to update. The certificate must name
+the host the game connects to: with a host redirect, that's the new host. How to make one is in
+[the Vita's README](psv/README.md#custom-certificates).
+
+> [!caution]
+> Every certificate in this file is trusted by every game and app. Adding someone else's
+> certificate authority lets them impersonate any website on your console: only add certificates
+> you made yourself or fully trust.
+
+### User-Agent: `useragent.txt` (Vita, PS3)
+
+Replaces the part of every request's User-Agent that names Sony's library
+(`libhttp/3.74 (PS Vita)`, `libhttp/4.9.3-000 (CellOS)`) with the first line of the file. Apps that
+set their whole User-Agent themselves keep theirs.
+
+### Options
+
+The app's **Options** turn each part of vitals on or off. A change applies after the reboot the
+app offers (on the PSP, from the next game).
+
+| Option | Choices | What it does |
+|---|---|---|
+| TLS | On, Off | Off goes back to Sony's TLS library |
+| Crypto | Lite, Full | Lite (the default) has what consoles need and is smaller; Full has every algorithm, built for speed, and takes more memory |
+| Key exchange | Classic, Post-quantum | Post-quantum also offers TLS 1.3's X25519MLKEM768, safe from future quantum computers, with bigger handshakes |
+| Resumption | Safe, Fast, Off | How a game picks up an earlier TLS session with a server: Safe (the default) as browsers do; Fast quicker but without forward secrecy for the resumed connection |
+| HTTP | On, Redirects off, Off | Redirects off keeps vitals' HTTP without `redirects.txt`; Off goes back to Sony's |
+| DNS rules | On, Off | Off leaves `dns.txt` unused |
+| XMB (PS3) | On, Off | vitals' TLS and HTTP for the XMB itself |
+| Debug output | Off, Basic, Full | Logs what vitals does, in `logs/`, for reporting problems. Leave it Off otherwise |
+
+The SSL and HTTP sections show how much memory vitals' library takes against Sony's. Sony's TLS is
+TLS 1.0 and trusts only the certificates in the console's firmware, so with TLS Off most servers
+can't be reached: it's there for comparisons.
+
+### Test connections
+
+**Test connections** in the app checks what a game would see: which TLS versions work, the
+negotiated cipher, certificate checks against [badssl.com](https://badssl.com) (good certificates
+must load, bad ones must be refused), and every host redirect and DNS rule of yours. Press START
+afterwards to save a report in `reports/`. It works with or without vitals installed, and changes
+nothing.
 
 ## Downloads
 
