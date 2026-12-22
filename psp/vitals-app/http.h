@@ -20,10 +20,16 @@ typedef struct {
 	char reached[320];
 } HttpResult;
 
-/* The WLAN switch is off: no connection can be made */
+/* The WLAN switch is off: only a PSP Go, through a phone over Bluetooth, can connect */
 int http_wlan_off(void);
-/* The network modules, the stack and the first connection the system settings have, waiting up to
- * 20 seconds for an IP address and asking stop (or NULL) as it waits: 0, or the error */
+/* The network's modules and stack started, without connecting: 0, or the error */
+int http_network_prepare(void);
+/* 1 while the PSP has an IP address */
+int http_network_online(void);
+/* Ends the connection, or one being made, and waits for that, at most 5 seconds */
+void http_network_drop(void);
+/* The network modules, the stack and the first connection the system settings have, when the PSP isn't
+ * online already, waiting up to 20 seconds for an IP address and asking stop (or NULL) as it waits: 0, or the error */
 int http_network_wait(int (*stop)(void));
 /* The network, then libssl and libhttp with the flash's CAs: 0, or the failing call's result */
 int http_open(void);

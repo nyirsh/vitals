@@ -147,6 +147,16 @@ static unsigned read_presses(PadState *state)
 	return pressed;
 }
 
+/* The console's network, for what's about to use it: 1 to go on, 0 when the user went back */
+static int ask_network(void)
+{
+	int go = console_network_ask();
+	/* The buttons it was answered with aren't the app's: each counts again once it's let go */
+	held = ~0u;
+	VITALS_LOG("network: %s", go ? "go on" : "not connected");
+	return go;
+}
+
 /* ---- operations ---- */
 
 #define TASK_MAX_LINES 64
@@ -642,7 +652,7 @@ static int run_test(int autotest)
 		else
 			scroll = check_scroll_move(scroll, page == CHECK_PAGE_CIPHERS ? steps : 0, view.handshake.cipher_count,
 			                           CHECK_VISIBLE_CIPHERS);
-		if (!busy && !leaving && (pressed & confirm_button)) {
+		if (!busy && !leaving && (pressed & confirm_button) && ask_network()) {
 			vitals_check_start();
 			busy = 1;
 			following = 1;
@@ -758,6 +768,9 @@ static void run_menu(void)
 	/* The new-release check starts once the menu has been up 3 seconds, past the PS3's first frames;
 	 * the menu is drawn again when it finds one */
 	int release_check = 0;
+	/* The network is asked for once, as soon as the menu is up; without it there's no check, until a
+	 * test or a certificate update gets it */
+	int network_asked = 0, network_ready = 0;
 	const char *shown_release = NULL;
 	/* What keeps the network off (the PSP's WLAN switch), shown as a warning while it lasts */
 	const char *network_off = console_network_blocked(), *shown_network_off = network_off;
@@ -820,7 +833,7 @@ static void run_menu(void)
 			static char release_title[48];
 			if (warning_title == NULL && network_off != NULL) {
 				home.warning_title = network_off;
-				home.warning_text = "Turn it on to test connections or update certificates";
+				home.warning_text = "Turn it on to connect over Wi-Fi";
 			} else if (warning_title == NULL && newer_release() != NULL) {
 				snprintf(release_title, sizeof(release_title), "vitals %s is available", newer_release());
 				home.warning_title = release_title;
@@ -829,6 +842,13 @@ static void run_menu(void)
 			app_draw_home(canvas, &home);
 			platform_present(canvas);
 			redraw = 0;
+		}
+		if (!network_asked) {
+			network_asked = 1;
+			network_ready = ask_network();
+			if (!network_ready)
+				release_check_skip();
+			redraw = 1;
 		}
 		if (platform_exit_requested())
 			break;
@@ -846,7 +866,7 @@ static void run_menu(void)
 			shown_network_off = network_off;
 			redraw = 1;
 		}
-		if (!release_check && now - started >= 3000 && network_off == NULL) {
+		if (!release_check && network_ready && now - started >= 3000 && network_off == NULL) {
 			release_check_start();
 			release_check = 1;
 		}
@@ -876,9 +896,6 @@ static void run_menu(void)
 		if (pressed & confirm_button) {
 			enum Action action = actions[selected];
 			VITALS_LOG("menu: %s", action_items[action].label);
-			/* The warning above the menu says why */
-			if (network_off != NULL && (action == ACTION_TEST || action == ACTION_CERTIFICATES))
-				continue;
 			int rc = 0;
 			if (action == ACTION_EXIT)
 				break;
@@ -886,6 +903,13 @@ static void run_menu(void)
 			 * no network, so it goes on */
 			if (action != ACTION_CHANGELOG && action != ACTION_CREDITS)
 				release_check_stop();
+			if (action == ACTION_TEST || action == ACTION_CERTIFICATES) {
+				if (!ask_network()) {
+					redraw = 1;
+					continue;
+				}
+				network_ready = 1;
+			}
 			if (action == ACTION_TEST)
 				rc = run_test(0);
 			else if (action == ACTION_CHANGELOG)

@@ -108,7 +108,9 @@ Install adds an example of each, which it never overwrites.
   `ms0:/vitals/reports/`.
 - **Changelog** and **Credits**.
 
-The test and Update certificates need the WLAN switch on: while it's off, the menu says so.
+The app opens Sony's connection dialog as it starts, as games do: pick a connection, and the check for
+a new release, the test and Update certificates all use it. Press Circle to go to the menu without
+one: the app then doesn't look for a new release, and the test and Update certificates ask again.
 
 ## Logs
 

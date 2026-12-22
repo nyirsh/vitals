@@ -15,7 +15,7 @@ PSP_FW_VERSION = 660
 APP_OBJS = app ui font model changelog switches check_run check_service check_report input \
 	release_version release_check release_fetch installed module_memory app_log ca_update download
 SRC_OBJS = host_map redirect_list store_certs
-PSP_OBJS = main platform_psp files_psp storage_psp font_psp app_log_psp console_psp install_psp plugins_txt http check \
+PSP_OBJS = main platform_psp files_psp storage_psp font_psp app_log_psp console_psp install_psp plugins_txt http network_dialog_psp check \
 	check_model crypto_psp
 OBJS = $(addprefix obj/,$(addsuffix .o,$(PSP_OBJS) $(APP_OBJS) $(SRC_OBJS))) obj/font_data.o obj/imports.o
 
@@ -38,7 +38,7 @@ LDFLAGS = -flto=auto -Wno-error
 # libpsputility, libpsprtc, libpspnet_inet and libpspnet_resolver last, and build.mak libpspnet and
 # libpspnet_apctl, so they aren't named here
 LIBS = $(CURL)-build/lib/libcurl.a $(MBEDTLS_LIB)/library/libmbedtls.a $(MBEDTLS_LIB)/library/libmbedx509.a \
-	$(MBEDTLS_LIB)/tf-psa-crypto/core/libtfpsacrypto.a -lfreetype -lpng -lz -lbz2 -lm -lpsphttp -lpspssl -lpsppower -lpspwlan
+	$(MBEDTLS_LIB)/tf-psa-crypto/core/libtfpsacrypto.a -lfreetype -lpng -lz -lbz2 -lm -lpspgu -lpsphttp -lpspssl -lpsppower -lpspwlan
 EXTRA_TARGETS = EBOOT.PBP
 
 PSPSDK = $(shell psp-config --pspsdk-path)
@@ -92,11 +92,13 @@ obj/%.o: $(SHARED)/src/%.c
 	@mkdir -p obj
 	$(CC) $(CFLAGS) -c -o $@ $<
 
-# The font, built in
-obj/font_data.c: $(SHARED)/assets/fonts/Aileron-Regular.otf
+# The font, built in: made aside and moved into place, each step only after the one before, so a failure
+# (no xxd in the image, say) stops the build and leaves nothing
+obj/font_data.c: $(SHARED)/assets/fonts/Aileron-Regular.otf Makefile
 	@mkdir -p obj
-	{ echo 'const unsigned char vitals_font[] = {'; xxd -i < $<; echo '};'; \
-	  echo 'const unsigned int vitals_font_size = sizeof(vitals_font);'; } > $@
+	{ echo 'const unsigned char vitals_font[] = {' && xxd -i < $< && echo '};' && \
+	  echo 'const unsigned int vitals_font_size = sizeof(vitals_font);'; } > $@.new
+	mv $@.new $@
 
 obj/font_data.o: obj/font_data.c
 	$(CC) -O2 -G0 -c -o $@ $<

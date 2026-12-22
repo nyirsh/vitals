@@ -28,7 +28,7 @@ int main(int argc, char **argv)
 	size_t length = fread(ca, 1, sizeof(ca), file);
 	fclose(file);
 	const char *urls[] = {argv[2], argc == 4 ? argv[3] : NULL};
-	if (vitals_release_fetch_from(urls, (size_t)argc - 2, ca, length, "vitals-test", NULL, version, sizeof(version)) != 0) {
+	if (vitals_release_fetch_from(urls, (size_t)argc - 2, ca, length, "vitals-test", NULL, NULL, version, sizeof(version)) != 0) {
 		puts("latest=none");
 		return 0;
 	}

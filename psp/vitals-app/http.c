@@ -92,14 +92,9 @@ int http_wlan_off(void)
 	return sceWlanGetSwitchState() == 0;
 }
 
-int http_network_wait(int (*stop)(void))
+int http_network_prepare(void)
 {
 	int rc;
-	/* With the switch off, Network Settings' connection would only be waited for */
-	if (http_wlan_off()) {
-		VITALS_LOG("the WLAN switch is off");
-		return (int)0x80410A05;
-	}
 	if (!modules_ready) {
 		if ((rc = load_modules()) < 0)
 			return rc;
@@ -113,9 +108,44 @@ int http_network_wait(int (*stop)(void))
 		}
 		stack_ready = 1;
 	}
-	int state = 0;
-	if (sceNetApctlGetState(&state) >= 0 && state == PSP_NET_APCTL_STATE_GOT_IP)
+	return 0;
+}
+
+static int network_state(void)
+{
+	int state = PSP_NET_APCTL_STATE_DISCONNECTED;
+	return stack_ready && sceNetApctlGetState(&state) >= 0 ? state : PSP_NET_APCTL_STATE_DISCONNECTED;
+}
+
+int http_network_online(void)
+{
+	return network_state() == PSP_NET_APCTL_STATE_GOT_IP;
+}
+
+void http_network_drop(void)
+{
+	if (network_state() == PSP_NET_APCTL_STATE_DISCONNECTED)
+		return;
+	int rc = sceNetApctlDisconnect();
+	uint64_t deadline = http_now_ms() + 5000;
+	while (network_state() != PSP_NET_APCTL_STATE_DISCONNECTED && http_now_ms() < deadline)
+		sceKernelDelayThread(50 * 1000);
+	VITALS_LOG("disconnected: 0x%08X, state %d", (unsigned)rc, network_state());
+}
+
+int http_network_wait(int (*stop)(void))
+{
+	int rc = http_network_prepare();
+	if (rc < 0)
+		return rc;
+	int state = network_state();
+	if (state == PSP_NET_APCTL_STATE_GOT_IP)
 		return 0;
+	/* With the switch off, Network Settings' connection would only be waited for */
+	if (http_wlan_off()) {
+		VITALS_LOG("the WLAN switch is off");
+		return (int)0x80410A05;
+	}
 	/* The first connection in Network Settings */
 	if (state == PSP_NET_APCTL_STATE_DISCONNECTED && (rc = sceNetApctlConnect(1)) < 0) {
 		VITALS_LOG("sceNetApctlConnect: 0x%08X", (unsigned)rc);

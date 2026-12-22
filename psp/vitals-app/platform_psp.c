@@ -3,6 +3,7 @@
  * which platform_present halves into the 480x272 screen */
 
 #include "platform.h"
+#include "psp_app.h"
 
 #include <pspctrl.h>
 #include <pspdisplay.h>
@@ -110,6 +111,12 @@ void platform_present(const uint32_t *pixels)
 	drawn ^= 1;
 	sceDisplayWaitVblankStart();
 	sceDisplaySetFrameBuf(frame, SCREEN_STRIDE, PSP_DISPLAY_PIXEL_FORMAT_8888, PSP_DISPLAY_SETBUF_NEXTFRAME);
+}
+
+void psp_screen_restore(void)
+{
+	sceDisplaySetMode(0, SCREEN_WIDTH, SCREEN_HEIGHT);
+	platform_present(canvas);
 }
 
 /* The frame shown stays on the screen by itself */

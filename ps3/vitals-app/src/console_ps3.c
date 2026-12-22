@@ -119,6 +119,12 @@ const char *console_network_blocked(void)
 	return NULL;
 }
 
+/* The console connects by itself */
+int console_network_ask(void)
+{
+	return 1;
+}
+
 /* curl's TLS is Mbed TLS (vitals-app/curl), whose mutexes are liblv2's: set once, before its first use */
 int console_crypto_start(void)
 {

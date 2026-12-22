@@ -124,9 +124,13 @@ int console_flag_set(const char *path, int present);
  * stop, when given, is asked while it waits, and 1 from it ends the wait */
 int console_network_start(int (*stop)(void));
 /* Why the network can't be used now, which the user must change ("The WLAN switch is off", the
- * PSP's), or NULL. While it isn't NULL the menu says so, and the test, the certificate update and
- * the new-release check don't start. Asked every frame: a quick read */
+ * PSP's), or NULL. While it isn't NULL the menu says so, and the new-release check doesn't
+ * start. Asked every frame: a quick read */
 const char *console_network_blocked(void);
+/* As the app starts, and before the test or the certificate update, on the thread that draws: the console's own way for the
+ * user to connect, where the app must show it (the PSP's dialog). 1 to go on, 0 when the user went
+ * back. It may take the screen, and leaves the app's last frame on it */
+int console_network_ask(void);
 /* Mbed TLS's mutexes, entropy and time set up, once, before the app's own use of it (ca_update.c):
  * 0, or -1 when they can't be (without the date, certificates can't be checked) */
 int console_crypto_start(void);

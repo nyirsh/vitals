@@ -132,6 +132,12 @@ const char *console_network_blocked(void)
     return NULL;
 }
 
+/* The console connects by itself */
+int console_network_ask(void)
+{
+    return 1;
+}
+
 /* Mbed TLS's mutexes, entropy and time, vitals-ssl's (../vitals-ssl/src/platform_shims.c) */
 int console_crypto_start(void)
 {

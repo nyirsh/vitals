@@ -9,15 +9,16 @@
 #define RELEASE_RESPONSE_LIMIT (256u * 1024u)
 
 int vitals_release_fetch(const char *ca, size_t ca_size, const char *user_agent, const volatile int *cancel,
-                         char *version, size_t size)
+                         void (*log)(const char *line), char *version, size_t size)
 {
 	static const char *const urls[] = {VITALS_RELEASE_URL_GITHUB, VITALS_RELEASE_URL_GITLAB};
-	return vitals_release_fetch_from(urls, sizeof(urls) / sizeof(urls[0]), ca, ca_size, user_agent, cancel, version,
-	                                 size);
+	return vitals_release_fetch_from(urls, sizeof(urls) / sizeof(urls[0]), ca, ca_size, user_agent, cancel, log,
+	                                 version, size);
 }
 
 int vitals_release_fetch_from(const char *const *urls, size_t count, const char *ca, size_t ca_size,
-                              const char *user_agent, const volatile int *cancel, char *version, size_t size)
+                              const char *user_agent, const volatile int *cancel, void (*log)(const char *line),
+                              char *version, size_t size)
 {
 	if (version == NULL || size == 0)
 		return -1;
@@ -26,7 +27,7 @@ int vitals_release_fetch_from(const char *const *urls, size_t count, const char 
 		if (urls[i] == NULL)
 			continue;
 		VitalsDownload request = {urls[i], ca, ca_size, user_agent, "Accept: application/json", 6,
-		                          RELEASE_RESPONSE_LIMIT, cancel, NULL};
+		                          RELEASE_RESPONSE_LIMIT, cancel, log};
 		VitalsDownloaded result;
 		int found = vitals_download(&request, &result) == 0 &&
 		            vitals_release_tag(result.data, result.size, version, size) == 0;

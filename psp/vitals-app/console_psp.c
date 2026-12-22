@@ -6,6 +6,7 @@
 #include "crypto_platform.h"
 
 #include "http.h"
+#include "network_dialog_psp.h"
 #include "platform.h"
 #include "psp_app.h"
 #include "storage_psp.h"
@@ -161,7 +162,26 @@ int console_network_start(int (*stop)(void))
 
 const char *console_network_blocked(void)
 {
-	return http_wlan_off() ? "The WLAN switch is off" : NULL;
+	return http_wlan_off() && !http_network_online() ? "The WLAN switch is off" : NULL;
+}
+
+/* Sony's connection dialog, unless the PSP is online. Where it can't be shown, what needs the network
+ * connects by itself (http_network_wait) */
+int console_network_ask(void)
+{
+	static int unavailable;
+	if (unavailable || http_network_online())
+		return 1;
+	/* What failed shows in the test or the update */
+	if (http_network_prepare() < 0)
+		return 1;
+	/* One left half made would be in the dialog's way */
+	http_network_drop();
+	if (network_dialog_run() == NETWORK_DIALOG_UNAVAILABLE) {
+		unavailable = 1;
+		return 1;
+	}
+	return http_network_online();
 }
 
 /* Mbed TLS's entropy, time and mutexes, for curl's TLS (../vitals-ssl/src/crypto_psp.c): the app's
