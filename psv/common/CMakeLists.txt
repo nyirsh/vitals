@@ -43,5 +43,11 @@ add_executable(vitals_redirect_rules_tests ../../shared/tests/test_redirect_rule
 target_link_libraries(vitals_redirect_rules_tests PRIVATE vitals_core)
 target_compile_options(vitals_redirect_rules_tests PRIVATE -Wall -Wextra -Werror -UNDEBUG)
 add_test(NAME vitals_redirect_rules COMMAND vitals_redirect_rules_tests)
+# The cookie store, the PSP's too, and every console's cookie dates
+add_executable(vitals_cookie_jar_tests ../../shared/tests/test_cookie_jar.c ../../shared/src/cookie_jar.c
+    ../../shared/src/http_date.c)
+target_link_libraries(vitals_cookie_jar_tests PRIVATE vitals_core)
+target_compile_options(vitals_cookie_jar_tests PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+add_test(NAME vitals_cookie_jar COMMAND vitals_cookie_jar_tests)
 # The user-mode runtime, with portable stand-ins for the Vita's memory and threads
 add_subdirectory(tests/runtime)

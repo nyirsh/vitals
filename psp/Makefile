@@ -95,6 +95,7 @@ test:
 	build/tests/plugins_txt
 	cc -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined -Ivitals-http/tests/stubs -Ivitals-http/src \
 		-I../shared/include -o build/tests/browser vitals-http/tests/test_browser.c vitals-http/src/cookie.c \
+		../shared/src/cookie_jar.c ../shared/src/http_date.c \
 		vitals-http/src/auth.c vitals-http/src/cache.c vitals-http/src/store.c vitals-http/src/https.c ../psv/vitals-http/src/md5.c
 	build/tests/browser
 

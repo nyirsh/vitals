@@ -11,8 +11,8 @@ endif
 LEVEL = obj/debug$(DEBUG)
 TARGET = $(LEVEL)/libhttp
 
-OBJS = $(addprefix $(LEVEL)/,http.o cookie.o https.o auth.o cache.o store.o pool.o storage.o net.o tls.o tls_sony.o redirect.o host_map.o redirect_list.o redirect_rules.o ca_scan.o \
-	imports.o log.o printf_small.o libc_small.o)
+OBJS = $(addprefix $(LEVEL)/,http.o cookie.o https.o auth.o cache.o store.o pool.o storage.o net.o tls.o tls_sony.o redirect.o host_map.o redirect_list.o redirect_rules.o cookie_jar.o http_date.o \
+	ca_scan.o imports.o log.o printf_small.o libc_small.o)
 # tls_sony.c's dates and the stores' time
 LIBS = -lpsprtc
 PRX_EXPORTS = exports.exp
@@ -44,7 +44,7 @@ $(LEVEL)/%.o: ../common/src/%.c
 	@mkdir -p $(LEVEL)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
-# The redirect list's reading and rules, shared with the other consoles
+# The redirect list and the cookie store, shared with the other consoles
 $(LEVEL)/%.o: ../../shared/src/%.c
 	@mkdir -p $(LEVEL)
 	$(CC) $(CFLAGS) -c -o $@ $<

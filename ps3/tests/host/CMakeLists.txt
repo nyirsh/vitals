@@ -74,6 +74,7 @@ if(EXISTS ${VITALS_PS3DK_INCLUDE}/cell/http.h)
 		${SHARED}/src/useragent_line.c
 		${SHARED}/src/redirect_list.c
 		${SHARED}/src/redirect_rules.c
+		${SHARED}/src/http_date.c
 		${SHARED}/src/idle_list.c
 		${PROBE}/source/main.c
 		${PROBE}/source/util.c
@@ -112,7 +113,7 @@ if(EXISTS ${VITALS_PS3DK_INCLUDE}/cell/http.h)
 		${HTTP}/src/core.c ${HTTP}/src/client.c ${HTTP}/src/headers.c ${HTTP}/src/transaction.c ${HTTP}/src/tls.c
 		${HTTP}/src/proxy.c ${HTTP}/src/cookie.c ${HTTP}/src/md5.c ${HTTP}/src/auth.c ${HTTP}/src/cache.c
 		${HTTP}/src/inflate.c ${HTTP}/src/unnamed.c ${HTTP}/src/util.c ${HTTP}/src/redirect.c
-		${SHARED}/src/host_map.c ${SHARED}/src/redirect_list.c ${SHARED}/src/redirect_rules.c ${SHARED}/src/idle_list.c ${SHARED}/src/useragent_line.c
+		${SHARED}/src/host_map.c ${SHARED}/src/redirect_list.c ${SHARED}/src/redirect_rules.c ${SHARED}/src/http_date.c ${SHARED}/src/idle_list.c ${SHARED}/src/useragent_line.c
 		http/platform_http_posix.c
 		PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/include;${HTTP}/src;${HTTP}/../common;${SHARED}/include;${CMAKE_CURRENT_SOURCE_DIR}/http/include;${VITALS_PS3DK_INCLUDE}")
 	set_source_files_properties(
@@ -150,6 +151,7 @@ if(EXISTS ${VITALS_PS3DK_INCLUDE}/cell/http.h)
 		${SHARED}/src/useragent_line.c
 		${SHARED}/src/redirect_list.c
 		${SHARED}/src/redirect_rules.c
+		${SHARED}/src/http_date.c
 		${SHARED}/src/idle_list.c
 		http/platform_http_posix.c
 		http/probe_host.c
@@ -265,6 +267,13 @@ target_compile_options(vitals_redirect_rules_tests PRIVATE -std=gnu11 -g -Wall -
 	-fsanitize=address,undefined -fno-omit-frame-pointer)
 target_link_options(vitals_redirect_rules_tests PRIVATE -fsanitize=address,undefined)
 add_test(NAME vitals_redirect_rules COMMAND vitals_redirect_rules_tests)
+# The Vita's and PSP's cookie store, and every console's cookie dates, with the sanitizers
+add_executable(vitals_cookie_jar_tests ${SHARED}/tests/test_cookie_jar.c ${SHARED}/src/cookie_jar.c ${SHARED}/src/http_date.c)
+target_include_directories(vitals_cookie_jar_tests PRIVATE ${SHARED}/include)
+target_compile_options(vitals_cookie_jar_tests PRIVATE -std=gnu11 -g -Wall -Wextra -Werror -UNDEBUG
+	-fsanitize=address,undefined -fno-omit-frame-pointer)
+target_link_options(vitals_cookie_jar_tests PRIVATE -fsanitize=address,undefined)
+add_test(NAME vitals_cookie_jar COMMAND vitals_cookie_jar_tests)
 
 # The CA store's scanner both consoles' libssl index with (../../../shared/src/ca_scan.c), with the
 # sanitizers

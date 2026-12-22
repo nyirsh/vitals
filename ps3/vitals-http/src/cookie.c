@@ -22,6 +22,8 @@
 
 #include "vh.h"
 
+#include "vitals/http_date.h"
+
 #include <cell/http.h>
 #include <stdio.h>
 #include <string.h>
@@ -169,71 +171,6 @@ static int domain_matches(const char *host, const char *domain)
 	return domain_length == host_length || tail[-1] == '.';
 }
 
-/* Days from 1970-01-01 to a date (Howard Hinnant's) */
-static int64_t days_from_civil(int64_t year, int month, int day)
-{
-	year -= month <= 2;
-	int64_t era = (year >= 0 ? year : year - 399) / 400;
-	int64_t year_of_era = year - era * 400;
-	int64_t day_of_year = (153 * (month + (month > 2 ? -3 : 9)) + 2) / 5 + day - 1;
-	int64_t day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
-	return era * 146097 + day_of_era - 719468;
-}
-
-/* An Expires date ("Wed, 01 Jan 2099 00:00:00 GMT", or with "-" between the date's parts and a
- * two-digit year) as seconds since 1970; 0 when it can't be read */
-static int parse_date(const char *start, const char *end, int64_t *seconds)
-{
-	static const char months[] = "janfebmaraprmayjunjulaugsepoctnovdec";
-	int day = -1, month = -1, hour = -1, minute = -1, second = -1;
-	int64_t year = -1;
-	const char *at = start;
-	while (at < end) {
-		if (*at >= '0' && *at <= '9') {
-			int64_t number = 0;
-			const char *digits = at;
-			while (at < end && *at >= '0' && *at <= '9')
-				number = number * 10 + (*at++ - '0');
-			if (at < end && *at == ':' && hour < 0) {
-				hour = (int)number;
-				const char *rest = at + 1;
-				minute = second = 0;
-				for (int part = 0; part < 2 && rest < end; ++part) {
-					int value = 0;
-					while (rest < end && *rest >= '0' && *rest <= '9')
-						value = value * 10 + (*rest++ - '0');
-					if (part == 0)
-						minute = value;
-					else
-						second = value;
-					if (rest < end && *rest == ':')
-						++rest;
-					else
-						break;
-				}
-				at = rest;
-			} else if (day < 0 && at - digits <= 2)
-				day = (int)number;
-			else if (year < 0)
-				year = at - digits <= 2 ? (number < 70 ? 2000 + number : 1900 + number) : number;
-		} else if (((*at | 32) >= 'a' && (*at | 32) <= 'z')) {
-			const char *word = at;
-			while (at < end && ((*at | 32) >= 'a' && (*at | 32) <= 'z'))
-				++at;
-			if (at - word >= 3 && month < 0)
-				for (int i = 0; i < 12; ++i)
-					if (lower((unsigned char)word[0]) == months[i * 3] && lower((unsigned char)word[1]) == months[i * 3 + 1] &&
-					    lower((unsigned char)word[2]) == months[i * 3 + 2])
-						month = i + 1;
-		} else
-			++at;
-	}
-	if (day < 1 || day > 31 || month < 1 || year < 0 || hour < 0 || hour > 23 || minute > 59 || second > 60)
-		return 0;
-	*seconds = days_from_civil(year, month, day) * 86400 + hour * 3600 + minute * 60 + second;
-	return 1;
-}
-
 /* A Set-Cookie value for host, from a request to path: a new cookie, or 0 when there isn't one,
  * ERROR_COOKIE_INVALID_DOMAIN for a Domain the host isn't in, VH_ERROR_NO_MEMORY */
 static int parse_cookie(const char *text, const char *host, const char *path, VhCookie **out)
@@ -256,7 +193,8 @@ static int parse_cookie(const char *text, const char *host, const char *path, Vh
 		return VH_ERROR_NO_BUFFER;
 	const char *domain = NULL, *domain_end = NULL, *cookie_path = NULL, *cookie_path_end = NULL;
 	int secure = 0, has_expires = 0, has_max_age = 0;
-	int64_t expires = 0, max_age = 0;
+	long long expires = 0;
+	int64_t max_age = 0;
 	for (const char *at = pair_end; at < end;) {
 		const char *attribute = at + 1;
 		const char *attribute_end = strchr(attribute, ';');
@@ -282,7 +220,7 @@ static int parse_cookie(const char *text, const char *host, const char *path, Vh
 		} else if (word_is(key, key_end, "secure"))
 			secure = 1;
 		else if (word_is(key, key_end, "expires"))
-			has_expires = parse_date(argument, argument_end, &expires);
+			has_expires = vitals_http_date(argument, (size_t)(argument_end - argument), &expires);
 		else if (word_is(key, key_end, "max-age")) {
 			int negative = argument < argument_end && *argument == '-';
 			const char *digit = argument + negative;

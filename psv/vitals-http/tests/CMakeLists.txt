@@ -56,6 +56,8 @@ add_executable(vitals_http_tests
     ${ROOT}/../../shared/src/useragent_line.c
     ${ROOT}/../../shared/src/redirect_list.c
     ${ROOT}/../../shared/src/redirect_rules.c
+    ${ROOT}/../../shared/src/cookie_jar.c
+    ${ROOT}/../../shared/src/http_date.c
     ${ROOT}/../../shared/src/idle_list.c
     platform_posix.c
     test_main.c
