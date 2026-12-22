@@ -65,6 +65,11 @@ add_executable(vitals_app_installed_tests ${SHARED_APP}/tests/test_installed.c $
 target_include_directories(vitals_app_installed_tests PRIVATE ${APP_DIR})
 add_test(NAME vitals_app_installed COMMAND vitals_app_installed_tests)
 
+# A module build's memory, from the build's table (module_memory.c)
+add_executable(vitals_app_module_memory_tests ${SHARED_APP}/tests/test_module_memory.c ${SHARED_APP}/module_memory.c)
+target_include_directories(vitals_app_module_memory_tests PRIVATE ${SHARED_APP})
+add_test(NAME vitals_app_module_memory COMMAND vitals_app_module_memory_tests)
+
 # The app's log (shared with the other console's tests): what each debug level keeps
 add_executable(vitals_app_log_tests ${SHARED_APP}/tests/test_app_log.c ${SHARED_APP}/app_log.c)
 target_include_directories(vitals_app_log_tests PRIVATE ${APP_DIR})
@@ -107,7 +112,7 @@ add_test(NAME vitals_app_config_edit COMMAND vitals_app_config_edit_tests)
 
 # The installer's file operations, on a console mapped onto a temporary folder (vita_files.c)
 add_executable(vitals_app_install_files_tests test_install_files.c vita_files.c ${APP_DIR}/install.c
-    ${APP_DIR}/files_vita.c ${SHARED_APP}/installed.c
+    ${APP_DIR}/files_vita.c ${SHARED_APP}/installed.c ${SHARED_APP}/module_memory.c
     ${APP_DIR}/options.c ${APP_DIR}/config_edit.c ${APP_DIR}/module_version.c)
 target_include_directories(vitals_app_install_files_tests PRIVATE include ${APP_DIR} ${APP_DIR}/../../shared/include
     ${APP_DIR}/../vitals-ssl/src)

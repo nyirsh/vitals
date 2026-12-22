@@ -170,7 +170,19 @@ function Get-DebugLevel {
 }
 
 function LevelName([int]$level) { switch ($level) { 1 { 'Basic debug' } 2 { 'Full debug' } default { 'Off' } } }
-function BuildName([string]$module, [int]$level) { if ($level -eq 0) { "$module.sprx" } else { "$module-debug$level.sprx" } }
+function BuildName([string]$module, [int]$level, [string]$crypto = '') {
+	if ($level -eq 0) { "$module$crypto.sprx" } else { "$module$crypto-debug$level.sprx" }
+}
+# libssl's crypto, as the app's flags\crypto.full and crypto.pq: its builds' suffix ('', -pq, -full,
+# -full-pq, before the debug level's) and its name
+function CryptoSuffix {
+	$suffix = ''
+	if (Test-Flag 'crypto.full') { $suffix = '-full' }
+	if (Test-Flag 'crypto.pq') { $suffix += '-pq' }
+	return $suffix
+}
+function CryptoName { if (Test-Flag 'crypto.full') { 'Full' } else { 'Lite' } }
+function ExchangeName { if (Test-Flag 'crypto.pq') { 'Post-quantum' } else { 'Classic' } }
 function Test-Flag([string]$name) { Test-Path -LiteralPath (Join-Path (FlagsDir) $name) }
 
 function Set-Flag([string]$name, [bool]$on) {
@@ -222,13 +234,23 @@ function Apply-Switches {
 function Copy-Builds([int]$level) {
 	if (-not (Open-Payload)) { return $false }
 	[void](New-Item -ItemType Directory -Force -Path (SystemDir), (FlagsDir))
-	if (-not ((Put (Join-Path $script:Payload (BuildName 'libssl' $level)) (Join-Path (SystemDir) 'libssl.sprx')) -and
+	if (-not ((Put (Join-Path $script:Payload (BuildName 'libssl' $level (CryptoSuffix))) (Join-Path (SystemDir) 'libssl.sprx')) -and
 			(Put (Join-Path $script:Payload (BuildName 'libhttp' $level)) (Join-Path (SystemDir) 'libhttp.sprx')))) { return $false }
 	Set-Flag 'debug.1' $false
 	Set-Flag 'debug.2' $false
 	if ($level -ne 0) { Set-Flag "debug.$level" $true }
 	Say "Debug output: $(LevelName $level)"
+	Say "Crypto: $(CryptoName), key exchange: $(ExchangeName)"
 	return $true
+}
+
+# libssl's crypto (crypto.full) or key exchange (crypto.pq) switched, and the build changed when vitals
+# is installed
+function Switch-Crypto([string]$name) {
+	$installed = [bool](Get-InstalledVersion)
+	if ($installed -and (Test-Running)) { [void](Fail 'RPCS3 is running: close it first'); return }
+	Set-Flag $name (-not (Test-Flag $name))
+	if ($installed -and (Copy-Builds (Get-DebugLevel))) { [void](Apply-Switches) }
 }
 
 # A certificate block's base64, whatever its line breaks
@@ -320,7 +342,8 @@ function Uninstall-Vitals {
 		}
 	}
 	foreach ($file in 'system\sony\libssl.sprx', 'system\sony\libhttp.sprx', 'system\libssl.sprx', 'system\libhttp.sprx',
-		'system\mozilla-certs.pem', 'system\installed.txt', 'flags\debug.1', 'flags\debug.2', 'logs\vitals.log', 'logs\vitals-app.log') {
+		'system\mozilla-certs.pem', 'system\installed.txt', 'flags\debug.1', 'flags\debug.2',
+		'flags\crypto.full', 'flags\crypto.pq', 'logs\vitals.log', 'logs\vitals-app.log') {
 		Remove-Item -LiteralPath (Join-Path (VitalsDir) $file) -ErrorAction SilentlyContinue
 	}
 	# The user's lists and the Options' switches stay, as the app leaves them
@@ -411,6 +434,8 @@ function Show-Options {
 		Say "  1) TLS: $(TlsState)"
 		Say "  2) HTTP: $(HttpState)"
 		Say "  3) Debug output: $(LevelName (Get-DebugLevel)) (the log goes to $(Join-Path (VitalsDir) 'logs\vitals.log'))"
+		Say "  4) Crypto: $(CryptoName) (Lite: what consoles need, smaller; Full: every algorithm, faster)"
+		Say "  5) Key exchange: $(ExchangeName) (Post-quantum also offers X25519MLKEM768)"
 		Say "     DNS rules aren't in RPCS3: use its own Configuration, Network, IP/Hosts switches"
 		Say '  0) Back'
 		switch (Read-Host 'Choose') {
@@ -431,6 +456,8 @@ function Show-Options {
 					if ($level -ne 0) { Set-Flag "debug.$level" $true }
 				}
 			}
+			'4' { Switch-Crypto 'crypto.full' }
+			'5' { Switch-Crypto 'crypto.pq' }
 			default { return }
 		}
 	}
@@ -453,7 +480,7 @@ function Show-Menu {
 		else { Say '  1) Reinstall: fixes a broken installation' }
 		if ($version) { Say "  2) Uninstall: puts Sony's libraries back and removes vitals' files" }
 		Say '  3) Update certificates: downloads the latest trusted websites certificates'
-		Say '  4) Options: turns each part of vitals on or off, and picks the debug output'
+		Say '  4) Options: turns each part of vitals on or off, and picks the debug output and crypto'
 		Say '  5) Changelog'
 		Say '  6) Credits'
 		Say '  0) Exit'

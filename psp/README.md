@@ -47,6 +47,8 @@ plugin grows the block for them.
 | HTTP | On, Redirects off, Off | Redirects off keeps vitals' libhttp without the host redirects. Off loads Sony's libhttp, on vitals' TLS. |
 | DNS rules | On, Off | Off leaves lookups as the network answers them. |
 | Resumption | Safe, Fast, Off | How a game picks up an earlier TLS session with a server, as on the other consoles. |
+| Crypto | Lite, Full | Mbed TLS's crypto in libssl: Lite (the default) has what games need; Full has all of it, built for speed. Only Lite with the classic key exchange fits Sony's block: the others are larger, and the plugin grows the block for them. Changing it puts that libssl in place. |
+| Key exchange | Classic, Post-quantum | Post-quantum also offers TLS 1.3's X25519MLKEM768, first: safe from future quantum computers, with bigger handshakes. Classic (the default) leaves it out. Changing it puts that libssl in place. |
 | Debug output | Off, Basic, Full | How much vitals logs. Changing it puts that level's builds in place. |
 
 Each switch is a file in `ms0:/vitals/flags/`, read as a game starts: a change applies from the next
@@ -126,8 +128,22 @@ make clean
 `install/`. libssl and libhttp are built at every debug level: `build/` has the release builds,
 `build/debug/1/` and `build/debug/2/` the others.
 
-`CRYPTO=LITE|FULL`, `CIPHERS=LITE|FULL` and `OPTIMIZE=SIZE|SPEED` choose how Mbed TLS is built, as
-on the other consoles. The defaults (LITE, SIZE) keep libssl inside Sony's block.
+libssl is also built in each of its crypto variants, every one at every debug level, on its own
+Mbed TLS (`build/mbedtls`, `build/mbedtls-pq`, `build/mbedtls-full`, `build/mbedtls-full-pq`), and
+the app carries all 12 so the Options can switch between them:
+
+| Variant | Mbed TLS | Files |
+|---|---|---|
+| (default) | `CRYPTO=LITE`, `PQ=OFF` | `libssl.prx`, `libssl-debug1.prx`, `libssl-debug2.prx` |
+| `pq` | `CRYPTO=LITE`, `PQ=ON` | `libssl-pq.prx`, `libssl-pq-debug1.prx`, `libssl-pq-debug2.prx` |
+| `full` | `CRYPTO=FULL`, `PQ=OFF` | `libssl-full.prx`, `libssl-full-debug1.prx`, `libssl-full-debug2.prx` |
+| `full-pq` | `CRYPTO=FULL`, `PQ=ON` | `libssl-full-pq.prx`, `libssl-full-pq-debug1.prx`, `libssl-full-pq-debug2.prx` |
+
+`CRYPTO=LITE` is `CIPHERS=LITE OPTIMIZE=SIZE` (the PSP's LITE also leaves out P-521), `FULL` is
+`CIPHERS=FULL OPTIMIZE=SPEED`, as on the other consoles; `PQ=ON` builds in X25519MLKEM768. Only the
+default variant's release build fits Sony's block (0x44000 bytes); the plugin grows it for the rest. `build/` and `build/debug/` have the default's;
+`build/variants/<variant>/` the others'. libhttp doesn't link Mbed TLS, so it has only its three
+debug builds. The app's own curl is on the default's Mbed TLS.
 
 ## License
 

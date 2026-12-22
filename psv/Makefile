@@ -2,8 +2,8 @@
 #   vitals-boot/    kernel plugin (vitals.skprx; option: DEBUG), with vitals-dns/ built in
 #   vitals-dns/     the DNS rules (dns.txt), part of the kernel plugin: no Makefile of its own, its
 #                   tests are vitals-boot's
-#   vitals-ssl/     libssl written from scratch (libssl.suprx; option: DEBUG), installed as the
-#                   system's libssl
+#   vitals-ssl/     libssl written from scratch (libssl.suprx; options: DEBUG, CRYPTO, PQ), installed
+#                   as the system's libssl
 #   vitals-browser/ the browser's TLS provider (vitals.suprx), on vitals-ssl (option: DEBUG)
 #   vitals-http/    libhttp written from scratch, importing vitals-ssl as Sony's imports libssl
 #                   (libhttp.suprx; options: TLS_HEAP_KIB, USER_AGENT, DEBUG)
@@ -11,8 +11,8 @@
 #                   and vitals-http first)
 #   common/         the code they share (headers, core library, runtime): tests only
 # Command-line options such as `make TLS_HEAP_KIB=256` reach the components automatically
-# Every debug level of the providers and redirect is built and packaged; the app switches between
-# them
+# Every debug level of the providers and redirect is built and packaged, and vitals-ssl in every
+# crypto too (CRYPTO=LITE|FULL x PQ=OFF|ON, 12 builds); the app switches between them
 # Every CMake build also writes compile_commands.json, which .vscode uses for code navigation
 #   make upload-app         builds the app and puts its VPK in the Vita's ux0:data/vitals/, for
 #                           VitaShell to install (tools/vita_comms.py)
@@ -66,8 +66,8 @@ OPTIONS = $(if $(DEBUG),DEBUG=$(DEBUG)) $(if $(TLS_HEAP_KIB),TLS_HEAP_KIB=$(TLS_
 ifeq ($(filter 0 1 2,$(or $(DEBUG),0)),)
 $(error DEBUG must be 0, 1 or 2)
 endif
-# CRYPTO=LITE|FULL, CIPHERS=LITE|FULL, OPTIMIZE=SIZE|SPEED: how Mbed TLS is built
-# (../shared/mbedtls/crypto.mk)
+# CRYPTO=LITE|FULL, CIPHERS=LITE|FULL, OPTIMIZE=SIZE|SPEED, PQ=OFF|ON: how Mbed TLS is built
+# (../shared/mbedtls/crypto.mk); the app's build of vitals-ssl makes every CRYPTO and PQ whatever these say
 include ../shared/mbedtls/crypto.mk
 
 # The Vita: on make's command line (make status VITA_HOST=...), else tools/vita_comms.py reads ../.env
@@ -92,9 +92,11 @@ update-certs:
 stubs-plugin:
 	$(check_mode)
 	$(DOCKER) 'make -C vitals-boot $(OPTIONS) DEBUG=0'
+# The default crypto's build, whatever was asked: the stubs are the same in each, and the other
+# modules link them from its folder (build/vitals-ssl)
 stubs-ssl: stubs-plugin
 	$(check_mode)
-	$(DOCKER) 'make -C vitals-ssl $(OPTIONS) DEBUG=0'
+	$(DOCKER) 'make -C vitals-ssl $(OPTIONS) DEBUG=0 CRYPTO=LITE CIPHERS=LITE OPTIMIZE=SIZE PQ=OFF'
 
 plugin:
 	$(check_mode)

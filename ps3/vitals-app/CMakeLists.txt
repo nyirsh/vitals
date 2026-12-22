@@ -45,7 +45,25 @@ add_subdirectory(../../shared/curl "${CMAKE_CURRENT_BINARY_DIR}/curl")
 # build gives it -O3)
 target_compile_options(libcurl_static PRIVATE -O2 -fno-asynchronous-unwind-tables -fno-unwind-tables)
 
+# How much memory each staged libssl and libhttp build takes once loaded, for the Options
+# (../../shared/tools/module_memory.py)
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+set(memory_entries)
+set(memory_files)
+foreach(name IN LISTS VITALS_STAGED_FILES)
+	if(name MATCHES "^lib(ssl|http)[^/]*\\.sprx$")
+		list(APPEND memory_entries "${name}=${STAGING}/USRDIR/${name}")
+		list(APPEND memory_files "${STAGING}/USRDIR/${name}")
+	endif()
+endforeach()
+add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/module_memory_table.h"
+	COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../../shared/tools/module_memory.py"
+	        --out "${CMAKE_CURRENT_BINARY_DIR}/module_memory_table.h" ${memory_entries}
+	DEPENDS ${memory_files} "${CMAKE_CURRENT_SOURCE_DIR}/../../shared/tools/module_memory.py"
+	VERBATIM)
+
 add_executable(vitals-app
+	"${CMAKE_CURRENT_BINARY_DIR}/module_memory_table.h"
 	# The app itself, the same on the Vita (../../shared/app)
 	../../shared/app/app.c
 	../../shared/app/ui.c
@@ -62,6 +80,7 @@ add_executable(vitals-app
 	../../shared/app/download.c
 	../../shared/app/ca_update.c
 	../../shared/app/installed.c
+	../../shared/app/module_memory.c
 	../../shared/app/file_digests.c
 	# The PS3's part of it (console.h, platform.h, check.h)
 	src/main.c

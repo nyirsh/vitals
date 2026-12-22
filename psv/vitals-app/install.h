@@ -34,9 +34,14 @@ int vitals_install_plugin_version(char *version, size_t size);
 /* The level of the installed modules: flags/debug.<level>'s, as on the PS3 (shared/app/installed.h), 0
  * without one */
 int vitals_install_debug_level(void);
-/* Replaces vitals-http, the browser provider and the kernel plugin with the given level's builds
+/* Replaces vitals-http, vitals-ssl, the browser provider and the kernel plugin with the given level's
+ * builds, vitals-ssl's of that crypto (app0:[debug/<level>/]libssl<vitals_crypto_suffix>.suprx), and
+ * writes the level's and the crypto's markers in flags/ (shared/app/installed.h)
  * The caller reboots the Vita after a success */
-int vitals_install_debug_modules(int level, VitalsNote note);
+int vitals_install_debug_modules(int level, VitalsCrypto crypto, VitalsNote note);
+/* The libssl build the next install puts in place (and records); the defaults (Lite, classic) until
+ * set */
+void vitals_install_set_crypto(VitalsCrypto crypto);
 /* Where an install, reinstall or update lists the kernel plugin in config.txt */
 typedef enum
 {

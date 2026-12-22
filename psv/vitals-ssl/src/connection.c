@@ -745,6 +745,19 @@ static int make_session_key(VsSsl *ssl, const char *host)
     return vitals_session_key(&ssl->session_key, host, tags, sizeof(tags) / sizeof(tags[0]), bytes, size);
 }
 
+/* The heap after a handshake: how much of the pool is in use, and the most it has been, so the
+ * room a handshake takes (with the connection's records, certificates and the CA index) shows */
+static void log_heap(const VsSsl *ssl)
+{
+    unsigned int capacity = 0, peak = 0, used = 0;
+    vs_platform_heap_stats(&capacity, &peak, &used);
+    VITALS_VERBOSE("ssl %p heap: %u in use, at most %u of %u", (const void *)ssl, used, peak, capacity);
+    (void)ssl;
+    (void)capacity;
+    (void)peak;
+    (void)used;
+}
+
 /* Mbed TLS for one connection, on its first connect: TLS 1.2 to 1.3, the host name the read BIO
  * carries as SNI and for the certificate check; an IPv4 address isn't sent, as Sony's */
 static int setup(VsSsl *ssl)
@@ -1015,6 +1028,7 @@ static int connect_now(VsSsl *ssl)
     ssl->handshake_done = 1;
     VITALS_LOG("ssl %p connected %s %s", (void *)ssl, mbedtls_ssl_get_version(&ssl->tls),
                mbedtls_ssl_get_ciphersuite(&ssl->tls));
+    log_heap(ssl);
     return 1;
 }
 
@@ -1049,6 +1063,7 @@ int vitalsSslHandshake(void *handle)
     ssl->handshake_done = 1;
     VITALS_LOG("ssl %p connected %s %s", (void *)ssl, mbedtls_ssl_get_version(&ssl->tls),
                mbedtls_ssl_get_ciphersuite(&ssl->tls));
+    log_heap(ssl);
     return 1;
 }
 

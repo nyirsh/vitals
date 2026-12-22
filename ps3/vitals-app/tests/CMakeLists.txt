@@ -70,6 +70,11 @@ add_executable(vitals_app_installed_tests ${SHARED}/app/tests/test_installed.c $
 target_include_directories(vitals_app_installed_tests PRIVATE ${APP_DIR}/src ${APP_DIR}/../common)
 add_test(NAME vitals_app_installed COMMAND vitals_app_installed_tests)
 
+# A module build's memory, from the build's table (module_memory.c)
+add_executable(vitals_app_module_memory_tests ${SHARED}/app/tests/test_module_memory.c ${SHARED}/app/module_memory.c)
+target_include_directories(vitals_app_module_memory_tests PRIVATE ${SHARED}/app)
+add_test(NAME vitals_app_module_memory COMMAND vitals_app_module_memory_tests)
+
 # The app's log (shared with the other console's tests): what each debug level keeps
 add_executable(vitals_app_log_tests ${SHARED}/app/tests/test_app_log.c ${SHARED}/app/app_log.c)
 target_include_directories(vitals_app_log_tests PRIVATE ${APP_DIR}/src ${APP_DIR}/../common)

@@ -62,7 +62,7 @@ const ConsoleWords *console_words(void)
 
 /* ---- vitals on the console ---- */
 
-/* vitals_install_detect, _read, _run, vitals_uninstall_run and vitals_install_set_debug_level are
+/* vitals_install_detect, _read, _run, vitals_uninstall_run and vitals_install_set_builds are
  * install_psp.c's */
 
 /* install_psp.c's, as is vitals_certificates_date */
@@ -106,10 +106,10 @@ static const ConsoleSwitchState resumption_states[] = {
     {"Off", "No session resumed: every handshake a full one", CONSOLE_TONE_RED, 1},
 };
 static const ConsoleSwitch switches[] = {
-    {"TLS", {VITALS_TLS_OFF, NULL, NULL}, tls_states, 2},
-    {"HTTP", {VITALS_HTTP_OFF, VITALS_REDIRECTS_OFF, NULL}, http_states, 3},
-    {"DNS rules", {VITALS_DNS_OFF, NULL, NULL}, dns_states, 2},
-    {"Resumption", {VITALS_RESUMPTION_OFF, VITALS_RESUMPTION_FAST, NULL}, resumption_states, 3},
+    {"TLS", {VITALS_TLS_OFF, NULL, NULL}, tls_states, 2, CONSOLE_SECTION_SSL},
+    {"HTTP", {VITALS_HTTP_OFF, VITALS_REDIRECTS_OFF, NULL}, http_states, 3, CONSOLE_SECTION_HTTP},
+    {"DNS rules", {VITALS_DNS_OFF, NULL, NULL}, dns_states, 2, CONSOLE_SECTION_DNS},
+    {"Resumption", {VITALS_RESUMPTION_OFF, VITALS_RESUMPTION_FAST, NULL}, resumption_states, 3, CONSOLE_SECTION_SSL},
 };
 
 unsigned console_switch_count(void)
@@ -125,7 +125,7 @@ const ConsoleSwitch *console_switch(unsigned index)
 static const ConsoleSwitchState log_states[] = {
     {"File", "Debug output goes to " VITALS_LOGS_DIRECTORY, CONSOLE_TONE_USUAL, 0},
 };
-static const ConsoleSwitch log_switch = {"Logs", {NULL, NULL, NULL}, log_states, 1};
+static const ConsoleSwitch log_switch = {"Logs", {NULL, NULL, NULL}, log_states, 1, NULL};
 
 const ConsoleSwitch *console_log_switch(void)
 {

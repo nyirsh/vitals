@@ -19,7 +19,11 @@
 #include "ca_index.h"
 #include "ca_update.h"
 #include "app_log.h"
+#include "console.h"
 #include "installed.h"
+#include "module_memory.h"
+/* The build's: static const VitalsModuleMemory app_module_memory[] */
+#include "module_memory_table.h"
 #include "config_edit.h"
 #include "install.h"
 #include "module_version.h"
@@ -369,6 +373,23 @@ static int plugin_configured(void)
 }
 
 static VitalsPlacement install_placement = VITALS_PLACEMENT_KEEP;
+/* The libssl build an install puts in place; the defaults (Lite, classic) until set */
+static VitalsCrypto install_crypto;
+
+void vitals_install_set_crypto(VitalsCrypto crypto)
+{
+    install_crypto = crypto;
+}
+
+/* The app's copy of libssl for that debug level and crypto: app0:libssl<suffix>.suprx for the
+ * release level, app0:debug/<level>/libssl<suffix>.suprx for the others */
+static void libssl_source(int level, VitalsCrypto crypto, char *path, size_t size)
+{
+    if (level == 0)
+        (void)snprintf(path, size, "app0:libssl%s.suprx", vitals_crypto_suffix(crypto));
+    else
+        (void)snprintf(path, size, "app0:debug/%d/libssl%s.suprx", level, vitals_crypto_suffix(crypto));
+}
 
 void vitals_install_set_placement(VitalsPlacement placement)
 {
@@ -999,7 +1020,9 @@ static int install_http_modules(int requested_state)
         }
         if (result >= 0)
         {
-            result = replace_file("app0:libssl.suprx", new_modules[MODULE_LIBSSL]);
+            char source[64];
+            libssl_source(0, install_crypto, source, sizeof(source));
+            result = replace_file(source, new_modules[MODULE_LIBSSL]);
         }
         /* A starter host redirect list; an existing one is the user's and is never replaced */
         if (result >= 0 && !path_exists(redirect_list))
@@ -1339,18 +1362,16 @@ static int same_contents(const char *first_path, const char *second_path)
 }
 
 /* The modules each debug level is built into; the app carries the release ones at the top of
- * app0: and the others in app0:debug/<level>/ */
+ * app0: and the others in app0:debug/<level>/ (libssl's, one per crypto: libssl_source) */
 enum
 {
     DEBUG_LIBHTTP,
-    DEBUG_LIBSSL,
     DEBUG_BROWSER_PROVIDER,
     DEBUG_PLUGIN,
     DEBUG_MODULE_COUNT
 };
 static const char *const debug_files[DEBUG_MODULE_COUNT] = {
     [DEBUG_LIBHTTP] = "libhttp.suprx",
-    [DEBUG_LIBSSL] = "libssl.suprx",
     [DEBUG_BROWSER_PROVIDER] = "vitals.suprx",
     [DEBUG_PLUGIN] = "vitals.skprx",
 };
@@ -1386,7 +1407,7 @@ int vitals_install_debug_level(void)
     return vitals_debug_read();
 }
 
-int vitals_install_debug_modules(int level, VitalsNote note)
+int vitals_install_debug_modules(int level, VitalsCrypto crypto, VitalsNote note)
 {
     char source[64];
     int result;
@@ -1400,7 +1421,7 @@ int vitals_install_debug_modules(int level, VitalsNote note)
     result = replace_file(source, new_modules[MODULE_LIBHTTP]);
     if (result >= 0)
     {
-        debug_source(level, DEBUG_LIBSSL, source, sizeof(source));
+        libssl_source(level, crypto, source, sizeof(source));
         result = replace_file(source, new_modules[MODULE_LIBSSL]);
     }
     if (result >= 0)
@@ -1417,6 +1438,8 @@ int vitals_install_debug_modules(int level, VitalsNote note)
     }
     if (result >= 0)
         result = vitals_debug_write(level);
+    if (result >= 0)
+        result = vitals_crypto_write(crypto);
     g_note = NULL;
     return result;
 }
@@ -1456,13 +1479,39 @@ int vitals_install_apply(enum VitalsOption option, int removing, VitalsNote note
         result = vitals_plan_option(option, removing, &plan);
     if (result >= 0)
         result = vitals_execute_plan(&plan, apply_component, NULL);
-    /* An install puts the release modules in place: installed.txt records the release, and the
-     * level's marker in flags/ goes, as on the PS3; an uninstall takes the marker away too */
+    /* An install puts the release modules in place, with libssl of the chosen crypto:
+     * installed.txt records the release, the level's marker in flags/ goes and the crypto's are
+     * written, as on the PS3; an uninstall takes the markers away too */
     if (result >= 0 && option == VITALS_OPTION_FULL && !removing)
-        result = vitals_installed_write() < 0 ? -1 : vitals_debug_write(0);
+        result = vitals_installed_write() < 0 || vitals_debug_write(0) < 0 ? -1 : vitals_crypto_write(install_crypto);
     if (result >= 0 && option == VITALS_OPTION_FULL && removing)
+    {
         (void)vitals_debug_write(0);
+        (void)vitals_crypto_write((VitalsCrypto){0, 0});
+    }
     g_note = NULL;
     g_updating_certificates = 0;
     return result;
+}
+
+long vitals_install_module_memory(VitalsModule module, int debug_level, VitalsCrypto crypto)
+{
+    char path[64];
+
+    if (debug_level < 0 || debug_level >= VITALS_DEBUG_LEVEL_COUNT)
+        return -1;
+    if (module == VITALS_MODULE_LIBSSL)
+        libssl_source(debug_level, crypto, path, sizeof(path));
+    else
+        debug_source(debug_level, DEBUG_LIBHTTP, path, sizeof(path));
+    /* The table names the builds as app0: has them, without "app0:" */
+    return vitals_module_memory_find(app_module_memory, sizeof(app_module_memory) / sizeof(app_module_memory[0]),
+                                     path + strlen("app0:"));
+}
+
+long vitals_install_sony_module_memory(VitalsModule module)
+{
+    /* vs0:sys/external's libssl.suprx and libhttp.suprx, the same on every firmware vitals supports,
+     * as the app measured them on a Vita (to the KB) */
+    return module == VITALS_MODULE_LIBSSL ? 418L * 1024 : 118L * 1024;
 }

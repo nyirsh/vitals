@@ -1,38 +1,57 @@
 # The PSP build: every module and the app are built in vitals' pspdev image (docker/Dockerfile:
 # pspdev's, with GNU patch for Mbed TLS's patches; amd64 only), with the repository mounted at
-# /vitals for the shared code. Mbed TLS 4.2 is built first, into build/mbedtls, for vitals-ssl, with curl on it for the app's downloads.
+# /vitals for the shared code. Mbed TLS 4.2 is built first, once for each of libssl's crypto
+# variants (below), into build/mbedtls<suffix>; build/mbedtls, the default's, has curl on it too, for
+# the app's downloads.
 #   make         build/vitals_boot.prx, build/vitals_dns.prx, build/libssl.prx, build/libhttp.prx and build/vitals/ (the app's folder:
 #                EBOOT.PBP, its documents and install/, what it installs (tools/stage_install.sh), for
 #                ms0:/PSP/GAME/vitals). libssl and libhttp are built at
 #                every debug level, as on the other consoles: build/ has level 0's (the release), and
-#                build/debug/<level>/ levels 1 and 2's
+#                build/debug/<level>/ levels 1 and 2's, of the default crypto; build/variants/<variant>/
+#                has the other crypto variants' libssl at every level (libssl-<variant>[-debug<level>].prx)
 #   make test    the host tests (this machine's compiler)
 #   make clean
-# CRYPTO=LITE|FULL, CIPHERS=LITE|FULL, OPTIMIZE=SIZE|SPEED: how Mbed TLS is built, as on the other
-# consoles (../shared/mbedtls/crypto.mk); the PSP's LITE also leaves out P-521
-# (vitals-ssl/crypto/psa_lite_config.h)
+# libssl's crypto variants, all of which the app carries and can install (its Options' Crypto and Key
+# exchange), each on an Mbed TLS built as ../shared/mbedtls/crypto.mk's CRYPTO and PQ build it:
+#   variant   CRYPTO  PQ    libssl's file name has "-<variant>" after "libssl"
+#   (none)    LITE    OFF   the default; the PSP's LITE also leaves out P-521 (vitals-ssl/crypto/psa_lite_config.h)
+#   pq        LITE    ON    with TLS 1.3's post-quantum key exchange, X25519MLKEM768
+#   full      FULL    OFF
+#   full-pq   FULL    ON
+# libhttp doesn't link Mbed TLS: it has only its debug levels' builds
 IMAGE ?= vitals-pspdev
 # DOCKER= runs the build commands right here, as CI does, already in pspdev's image
 DOCKER = docker run --rm --platform linux/amd64 -v $(abspath ..):/vitals -w /vitals/psp $(IMAGE)
 MODULES = vitals-boot vitals-dns vitals-ssl vitals-http vitals-app
-include ../shared/mbedtls/crypto.mk
-# Built at each debug level (make DEBUG=<level> in their folders)
-LEVELED = vitals-ssl vitals-http
+# libssl's crypto variants besides the default (vitals-ssl's VARIANT), as above
+VARIANTS = pq full full-pq
 
 all: image
 	$(DOCKER) sh -c 'set -e; \
-		cmake -S vitals-ssl/crypto -B build/mbedtls -DCMAKE_TOOLCHAIN_FILE=$$PSPDEV/psp/share/pspdev.cmake \
-			-DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS=-G0 $(CRYPTO_CMAKE) \
-			-DCMAKE_AR=$$PSPDEV/bin/psp-gcc-ar -DCMAKE_RANLIB=$$PSPDEV/bin/psp-gcc-ranlib >/dev/null; \
-		cmake --build build/mbedtls -j8; \
+		for variant in "" $(VARIANTS); do \
+			case "$$variant" in full*) crypto="-DVITALS_CIPHERS=FULL -DVITALS_OPTIMIZE=SPEED";; \
+				*) crypto="-DVITALS_CIPHERS=LITE -DVITALS_OPTIMIZE=SIZE";; esac; \
+			case "$$variant" in *pq) pq=ON;; *) pq=OFF;; esac; \
+			dir=build/mbedtls$${variant:+-$$variant}; \
+			cmake -S vitals-ssl/crypto -B $$dir -DCMAKE_TOOLCHAIN_FILE=$$PSPDEV/psp/share/pspdev.cmake \
+				-DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS=-G0 $$crypto -DVITALS_PQ=$$pq \
+				-DCMAKE_AR=$$PSPDEV/bin/psp-gcc-ar -DCMAKE_RANLIB=$$PSPDEV/bin/psp-gcc-ranlib >/dev/null; \
+			if [ -z "$$variant" ]; then cmake --build $$dir -j8; \
+			else cmake --build $$dir -j8 --target mbedtls mbedx509 tfpsacrypto; fi; \
+			for level in 0 1 2; do make -C vitals-ssl DEBUG=$$level VARIANT=$$variant; done; \
+		done; \
 		make -C vitals-boot; \
 		make -C vitals-dns; \
-		for m in $(LEVELED); do for level in 0 1 2; do make -C $$m DEBUG=$$level; done; done; \
+		for level in 0 1 2; do make -C vitals-http DEBUG=$$level; done; \
 		sh tools/stage_install.sh; \
 		make -C vitals-app'
 	mkdir -p build/vitals build/debug/1 build/debug/2
 	cp vitals-boot/vitals_boot.prx vitals-dns/vitals_dns.prx vitals-ssl/obj/debug0/libssl.prx vitals-http/obj/debug0/libhttp.prx build/
 	for level in 1 2; do cp vitals-ssl/obj/debug$$level/libssl.prx vitals-http/obj/debug$$level/libhttp.prx build/debug/$$level/; done
+	for variant in $(VARIANTS); do mkdir -p build/variants/$$variant; \
+		cp vitals-ssl/obj/$$variant-debug0/libssl.prx build/variants/$$variant/libssl-$$variant.prx; \
+		for level in 1 2; do cp vitals-ssl/obj/$$variant-debug$$level/libssl.prx \
+			build/variants/$$variant/libssl-$$variant-debug$$level.prx; done; done
 	cp vitals-app/EBOOT.PBP ../CHANGELOG.md ../CREDITS.md ../THIRD_PARTY_NOTICES.md build/vitals/
 	@# The third-party notices and the licenses they refer to, as the other apps carry them
 	mkdir -p build/vitals/licenses

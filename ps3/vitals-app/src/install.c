@@ -5,6 +5,7 @@
 
 #include "ca_update.h"
 #include "installed.h"
+#include "module_memory.h"
 
 #include "vitals/log.h"
 #include "boot_plugins.h"
@@ -18,6 +19,8 @@
 
 /* After file_digests.h: the build's list of the package's files (CMakeLists.txt) */
 #include "app_file_digests.h"
+/* The build's: static const VitalsModuleMemory app_module_memory[] */
+#include "module_memory_table.h"
 
 #include <psa/crypto.h>
 
@@ -33,19 +36,61 @@
 
 static char source[256] = "/dev_hdd0/game/" VITALS_TITLE_ID "/USRDIR";
 
-static const char *const libssl_builds[VITALS_DEBUG_LEVEL_COUNT] = {"libssl.sprx", "libssl-debug1.sprx",
-                                                                   "libssl-debug2.sprx"};
+/* A build's suffix for its debug level, after the crypto's for libssl and its XMB image */
+static const char *const level_suffixes[VITALS_DEBUG_LEVEL_COUNT] = {"", "-debug1", "-debug2"};
 static const char *const libhttp_builds[VITALS_DEBUG_LEVEL_COUNT] = {"libhttp.sprx", "libhttp-debug1.sprx",
                                                                     "libhttp-debug2.sprx"};
 static const char *const boot_builds[VITALS_DEBUG_LEVEL_COUNT] = {"vitals_boot.sprx", "vitals_boot-debug1.sprx",
                                                                   "vitals_boot-debug2.sprx"};
-/* The boot plugin's image of that level's libssl and libhttp for the XMB's own code
- * (vitals-xmb/tools/xmb_image.py): it must be made from the same builds as the plugin */
-static const char *const xmb_image_builds[VITALS_DEBUG_LEVEL_COUNT] = {"xmb_image.bin", "xmb_image-debug1.bin",
-                                                                       "xmb_image-debug2.bin"};
 static const char *const dns_builds[VITALS_DEBUG_LEVEL_COUNT] = {"vitals_dns.bin", "vitals_dns-debug1.bin",
                                                                  "vitals_dns-debug2.bin"};
 static const char *const level_names[VITALS_DEBUG_LEVEL_COUNT] = {"off", "Basic debug", "Full debug"};
+
+static void notef(VitalsNote note, const char *format, ...) __attribute__((format(printf, 2, 3)));
+
+/* The names of libssl's build of that crypto and level, libssl<crypto><level>.sprx (installed.h's
+ * vitals_crypto_suffix: libssl-full-pq-debug2.sprx), and of the boot plugin's image of it and that
+ * level's libhttp for the XMB's own code, xmb_image<crypto><level>.bin (vitals-xmb/tools/xmb_image.py):
+ * the image must be made from the same builds as the modules. The package has no image of a libssl
+ * too big for the XMB's block (Full but at debug level 0 with the classic key exchange): the XMB then gets the Lite build's of the same
+ * key exchange and level, xmb_lite set. The boot plugin itself is one per level: what it takes from
+ * libssl, its imports, is the same whatever the crypto */
+typedef struct {
+	char libssl[48];
+	char xmb_image[48];
+	int xmb_lite;
+} CryptoBuilds;
+
+/* 1 when the package has the file (the build's list, app_file_digests.h) */
+static int packaged(const char *name)
+{
+	for (size_t i = 0; i < sizeof(app_file_digests) / sizeof(app_file_digests[0]); ++i)
+		if (strcmp(app_file_digests[i].name, name) == 0)
+			return 1;
+	return 0;
+}
+
+static CryptoBuilds crypto_builds(int debug_level, VitalsCrypto crypto)
+{
+	CryptoBuilds builds;
+	const char *level = level_suffixes[debug_level];
+	snprintf(builds.libssl, sizeof(builds.libssl), "libssl%s%s.sprx", vitals_crypto_suffix(crypto), level);
+	snprintf(builds.xmb_image, sizeof(builds.xmb_image), "xmb_image%s%s.bin", vitals_crypto_suffix(crypto), level);
+	builds.xmb_lite = crypto.full && !packaged(builds.xmb_image);
+	if (builds.xmb_lite)
+		snprintf(builds.xmb_image, sizeof(builds.xmb_image), "xmb_image%s%s.bin",
+		         vitals_crypto_suffix((VitalsCrypto){0, crypto.post_quantum}), level);
+	return builds;
+}
+
+/* libssl's build, as the notes name it */
+static void note_builds(int debug_level, VitalsCrypto crypto, VitalsNote note)
+{
+	notef(note, "Debug output: %s", level_names[debug_level]);
+	notef(note, "Crypto: %s, key exchange: %s", crypto.full ? "Full" : "Lite", crypto.post_quantum ? "post-quantum" : "classic");
+	if (crypto_builds(debug_level, crypto).xmb_lite)
+		note("The XMB gets the Lite crypto: this Full build doesn't fit in its place");
+}
 
 void vitals_install_set_source(const char *eboot_path)
 {
@@ -61,7 +106,6 @@ const char *vitals_install_source(void)
 	return source;
 }
 
-static void notef(VitalsNote note, const char *format, ...) __attribute__((format(printf, 2, 3)));
 static void notef(VitalsNote note, const char *format, ...)
 {
 	char line[192];
@@ -240,38 +284,41 @@ int vitals_install_detect(void)
 	return listed && exists(VITALS_PLUGIN) && exists(VITALS_LIBSSL);
 }
 
-int vitals_install_read(char *version, size_t size, int *debug_level)
+int vitals_install_read(char *version, size_t size, int *debug_level, VitalsCrypto *crypto)
 {
 	*debug_level = vitals_debug_read();
+	*crypto = vitals_crypto_read();
 	return vitals_installed_read(version, size);
 }
 
-/* The release that installed vitals, and its modules' level as flags/debug.<level> (installed.h) */
-static int write_installed(int debug_level)
+/* The release that installed vitals, its modules' level as flags/debug.<level> and libssl's crypto as
+ * flags/crypto.full and crypto.pq (installed.h) */
+static int write_installed(int debug_level, VitalsCrypto crypto)
 {
-	return vitals_installed_write() < 0 || vitals_debug_write(debug_level) < 0 ? -1 : 0;
+	return vitals_installed_write() < 0 || vitals_debug_write(debug_level) < 0 || vitals_crypto_write(crypto) < 0 ? -1
+	                                                                                                              : 0;
 }
 
-/* The debug level's builds of the four modules, as the Vita's has one per level of each, and the boot
- * plugin's XMB image */
-static int copy_builds(int debug_level, VitalsNote note)
+/* The debug level's builds of the four modules, as the Vita's has one per level of each, libssl's of
+ * that crypto, and the boot plugin's XMB image of that libssl */
+static int copy_builds(int debug_level, VitalsCrypto crypto, VitalsNote note)
 {
-	if (copy_file(libssl_builds[debug_level], VITALS_LIBSSL, note) < 0 ||
-	    copy_file(libhttp_builds[debug_level], VITALS_LIBHTTP, note) < 0 ||
-	    copy_file(boot_builds[debug_level], VITALS_PLUGIN, note) < 0 ||
-	    copy_file(xmb_image_builds[debug_level], VITALS_XMB_IMAGE, note) < 0 ||
+	CryptoBuilds builds = crypto_builds(debug_level, crypto);
+	if (copy_file(builds.libssl, VITALS_LIBSSL, note) < 0 || copy_file(libhttp_builds[debug_level], VITALS_LIBHTTP, note) < 0 ||
+	    copy_file(boot_builds[debug_level], VITALS_PLUGIN, note) < 0 || copy_file(builds.xmb_image, VITALS_XMB_IMAGE, note) < 0 ||
 	    copy_file(dns_builds[debug_level], VITALS_DNS_PLUGIN, note) < 0)
 		return -1;
 	return 0;
 }
 
-/* Every file of the app an install of that level copies, checked before anything is changed: 0, or -1
- * with a note for each damaged one */
-static int check_release(int debug_level, VitalsNote note)
+/* Every file of the app an install of that level and crypto copies, checked before anything is changed:
+ * 0, or -1 with a note for each damaged one */
+static int check_release(int debug_level, VitalsCrypto crypto, VitalsNote note)
 {
-	const char *const names[] = {libssl_builds[debug_level],     libhttp_builds[debug_level], boot_builds[debug_level],
-	                             xmb_image_builds[debug_level], dns_builds[debug_level],     VITALS_APP_CA_BUNDLE,
-	                             "redirects.txt",               "dns.txt"};
+	CryptoBuilds builds = crypto_builds(debug_level, crypto);
+	const char *const names[] = {builds.libssl,           libhttp_builds[debug_level], boot_builds[debug_level],
+	                             builds.xmb_image,        dns_builds[debug_level],     VITALS_APP_CA_BUNDLE,
+	                             "redirects.txt",         "dns.txt"};
 	int rc = 0;
 	for (unsigned i = 0; i < sizeof(names) / sizeof(names[0]); ++i) {
 		size_t length;
@@ -377,16 +424,16 @@ static void save_store_index(VitalsNote note)
 	free(roots);
 }
 
-int vitals_install_run(int debug_level, VitalsNote note)
+int vitals_install_run(int debug_level, VitalsCrypto crypto, VitalsNote note)
 {
 	if (debug_level < 0 || debug_level >= VITALS_DEBUG_LEVEL_COUNT)
 		debug_level = 0;
-	if (check_release(debug_level, note) < 0)
+	if (check_release(debug_level, crypto, note) < 0)
 		return -1;
 	make_directories();
 	move_earlier_layout(note);
-	notef(note, "Debug output: %s", level_names[debug_level]);
-	if (copy_builds(debug_level, note) < 0)
+	note_builds(debug_level, crypto, note);
+	if (copy_builds(debug_level, crypto, note) < 0)
 		return -1;
 	/* A bundle the certificate update wrote stays, as it's newer than the app's: only Sony's, and
 	 * what an earlier version merged in of the user's, are taken out */
@@ -415,7 +462,7 @@ int vitals_install_run(int debug_level, VitalsNote note)
 			notef(note, "Kept %s", examples[i][1]);
 		else if (copy_file(examples[i][0], examples[i][1], note) < 0)
 			return -1;
-	if (edit_boot_plugins(1, note) < 0 || write_installed(debug_level) < 0)
+	if (edit_boot_plugins(1, note) < 0 || write_installed(debug_level, crypto) < 0)
 		return -1;
 	if (cellFsUnlink(VITALS_LOG_FILE) == CELL_FS_SUCCEEDED)
 		note("Deleted the old log, " VITALS_LOG_FILE);
@@ -426,8 +473,9 @@ int vitals_uninstall_run(VitalsNote note)
 {
 	if (edit_boot_plugins(0, note) < 0)
 		return -1;
-	/* The modules' level goes with them; the Options' other switches stay */
+	/* The modules' level and libssl's crypto go with them; the Options' other switches stay */
 	(void)vitals_debug_write(0);
+	(void)vitals_crypto_write((VitalsCrypto){0, 0});
 	/* An earlier version's files first, into their folders (dns.off and the reports stay) */
 	move_earlier_layout(note);
 	/* system/ and logs/ go; the user's lists, flags/ and reports/ stay, as on the Vita, and so does
@@ -448,15 +496,15 @@ int vitals_uninstall_run(VitalsNote note)
 	return 0;
 }
 
-int vitals_install_set_debug_level(int debug_level, VitalsNote note)
+int vitals_install_set_builds(int debug_level, VitalsCrypto crypto, VitalsNote note)
 {
 	if (debug_level < 0 || debug_level >= VITALS_DEBUG_LEVEL_COUNT)
 		return -1;
-	if (check_release(debug_level, note) < 0)
+	if (check_release(debug_level, crypto, note) < 0)
 		return -1;
-	notef(note, "Debug output: %s", level_names[debug_level]);
+	note_builds(debug_level, crypto, note);
 	make_directories();
-	if (copy_builds(debug_level, note) < 0 || write_installed(debug_level) < 0)
+	if (copy_builds(debug_level, crypto, note) < 0 || write_installed(debug_level, crypto) < 0)
 		return -1;
 	if (debug_level != 0)
 		note("The log will be " VITALS_LOG_FILE);
@@ -664,4 +712,20 @@ int vitals_switch_set(const char *path, int off)
 	if (rc == CELL_FS_SUCCEEDED)
 		cellFsClose(fd);
 	return rc;
+}
+
+long vitals_install_module_memory(VitalsModule module, int debug_level, VitalsCrypto crypto)
+{
+	if (debug_level < 0 || debug_level >= VITALS_DEBUG_LEVEL_COUNT)
+		return -1;
+	return vitals_module_memory_find(app_module_memory, sizeof(app_module_memory) / sizeof(app_module_memory[0]),
+	                                 module == VITALS_MODULE_LIBSSL ? crypto_builds(debug_level, crypto).libssl
+	                                                                : libhttp_builds[debug_level]);
+}
+
+long vitals_install_sony_module_memory(VitalsModule module)
+{
+	/* /dev_flash/sys/external's libssl.sprx and libhttp.sprx, the same on every firmware vitals
+	 * supports (dumps/ps3/4.92-cex and 4.93-cex) */
+	return module == VITALS_MODULE_LIBSSL ? 524288 : 327680;
 }

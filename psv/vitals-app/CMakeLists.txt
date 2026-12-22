@@ -27,7 +27,7 @@ endforeach()
 # 1 and 2), which the app switches to; they go in debug/<level>/ next to the release modules
 set(debug_entries)
 foreach(level 1 2)
-    foreach(module vitals-http-debug${level}/libhttp.suprx vitals-ssl-debug${level}/libssl.suprx
+    foreach(module vitals-http-debug${level}/libhttp.suprx
             vitals-browser-debug${level}/vitals.suprx
             vitals-boot-debug${level}/vitals.skprx)
         if(NOT EXISTS "${VITALS_BUILD_DIR}/${module}")
@@ -35,6 +35,26 @@ foreach(level 1 2)
         endif()
         get_filename_component(name "${module}" NAME)
         list(APPEND debug_entries "${VITALS_BUILD_DIR}/${module}" "debug/${level}/${name}")
+    endforeach()
+endforeach()
+# vitals-ssl in every crypto the Options choose (Lite or Full, classic or post-quantum), each at
+# every debug level: build/vitals-ssl<variant>[-debug<level>]/libssl.suprx, carried as
+# libssl<variant>.suprx and debug/<level>/libssl<variant>.suprx (shared/app/installed.h's
+# vitals_crypto_suffix); the default's release build is VITALS_LIBSSL's libssl.suprx
+set(libssl_entries)
+foreach(variant "" -pq -full -full-pq)
+    foreach(level 0 1 2)
+        if(level EQUAL 0)
+            set(folder "vitals-ssl${variant}")
+            set(name "libssl${variant}.suprx")
+        else()
+            set(folder "vitals-ssl${variant}-debug${level}")
+            set(name "debug/${level}/libssl${variant}.suprx")
+        endif()
+        if(NOT EXISTS "${VITALS_BUILD_DIR}/${folder}/libssl.suprx")
+            message(FATAL_ERROR "${VITALS_BUILD_DIR}/${folder}/libssl.suprx is missing; build every crypto and debug level of vitals-ssl first (make does this)")
+        endif()
+        list(APPEND libssl_entries "${VITALS_BUILD_DIR}/${folder}/libssl.suprx" "${name}")
     endforeach()
 endforeach()
 
@@ -47,7 +67,33 @@ vitals_download("${VITALS_MBEDTLS_URL}" "${VITALS_MBEDTLS_SHA256}" VITALS_MBEDTL
 add_subdirectory(../vitals-ssl/crypto "${CMAKE_CURRENT_BINARY_DIR}/mbedtls")
 add_subdirectory(../../shared/curl "${CMAKE_CURRENT_BINARY_DIR}/curl")
 
+# How much memory each libssl and libhttp build the app carries takes once loaded, named as app0:
+# has them, for the Options (../../shared/tools/module_memory.py)
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+set(memory_entries "libhttp.suprx=${VITALS_LIBHTTP}")
+set(memory_files "${VITALS_LIBHTTP}")
+foreach(entries libssl_entries debug_entries)
+    set(pending)
+    foreach(item IN LISTS ${entries})
+        if(NOT pending)
+            set(pending "${item}")
+        else()
+            if(item MATCHES "lib(ssl|http)[^/]*\\.suprx$")
+                list(APPEND memory_entries "${item}=${pending}")
+                list(APPEND memory_files "${pending}")
+            endif()
+            set(pending)
+        endif()
+    endforeach()
+endforeach()
+add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/module_memory_table.h"
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../../shared/tools/module_memory.py"
+            --out "${CMAKE_CURRENT_BINARY_DIR}/module_memory_table.h" ${memory_entries}
+    DEPENDS ${memory_files} "${CMAKE_CURRENT_SOURCE_DIR}/../../shared/tools/module_memory.py"
+    VERBATIM)
+
 add_executable(vitals-app
+    "${CMAKE_CURRENT_BINARY_DIR}/module_memory_table.h"
     # The app itself, the same on the PS3 (../../shared/app)
     ../../shared/app/app.c
     ../../shared/app/ui.c
@@ -65,6 +111,7 @@ add_executable(vitals-app
     ../../shared/app/download.c
     ../../shared/app/ca_update.c
     ../../shared/app/installed.c
+    ../../shared/app/module_memory.c
     # What's the Vita's under it: console.h, platform.h and check.h
     main.c
     console_vita.c
@@ -96,7 +143,7 @@ target_compile_options(libcurl_static PRIVATE -fno-asynchronous-unwind-tables -f
 # With the app and the redirect list code shared with the PS3's (../../shared); this folder first, for
 # the Vita's own vitals_paths.h and check_result.h, which the shared headers include
 target_include_directories(vitals-app PRIVATE . ../common/include ../vitals-http/include ../../shared/include ../../shared/app
-    ../vitals-ssl/src)
+    ../vitals-ssl/src "${CMAKE_CURRENT_BINARY_DIR}")
 target_compile_definitions(vitals-app PRIVATE VITALS_VERSION="${VITALS_VERSION}" VITALS_LOG_NAME="vitals-app" VITALS_LOG_APP)
 # Keeps room for the tables vita-elf-create adds at the end of the code (sce_space.ld)
 target_link_options(vitals-app PRIVATE "-Wl,-T,${CMAKE_CURRENT_SOURCE_DIR}/sce_space.ld")
@@ -133,8 +180,8 @@ vita_create_vpk(vitals-app.vpk ${VITALS_TITLE_ID} eboot.bin
          ${VITALS_KERNEL_MODULE} vitals.skprx
          assets/compat.suprx compat.suprx
          ${VITALS_LIBHTTP} libhttp.suprx
-         ${VITALS_LIBSSL} libssl.suprx
          ${VITALS_BROWSER_PROVIDER} vitals.suprx
+         ${libssl_entries}
          ${debug_entries}
          ../README.md README.md
          ../../CHANGELOG.md CHANGELOG.md

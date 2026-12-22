@@ -2,6 +2,8 @@
  * mapped onto a temporary folder, the removal of iTLS-Enso, tls_fixer and reAuth, and what
  * config.txt and the certificate store look like when any rename fails */
 #include "install.h"
+#include "installed.h"
+#include "console.h"
 #include "ca_index.h"
 #include "ca_update.h"
 #include "vitals/ca_store.h"
@@ -267,6 +269,7 @@ static void fresh_console(void)
     make_directories("ux0:data");
     make_directories("vs0:sys/external");
     const char *app_files[] = {"vitals.skprx", "vitals.suprx", "compat.suprx", "libhttp.suprx", "libssl.suprx",
+                               "libssl-pq.suprx", "libssl-full.suprx", "libssl-full-pq.suprx",
                                "redirects.txt", "dns.txt",
                                "sony-certs.pem", "mozilla-certs.pem"};
     for (size_t i = 0; i < sizeof(app_files) / sizeof(app_files[0]); ++i)
@@ -276,9 +279,10 @@ static void fresh_console(void)
         snprintf(content, sizeof(content), "contents of %s\n", app_files[i]);
         put(path, content);
     }
-    /* The debug builds of vitals-http, vitals-ssl, the browser provider and the kernel plugin, one
-     * folder per level */
-    const char *debug_files[] = {"libhttp.suprx", "libssl.suprx", "vitals.suprx", "vitals.skprx"};
+    /* The debug builds of vitals-http, vitals-ssl (one per crypto), the browser provider and the
+     * kernel plugin, one folder per level */
+    const char *debug_files[] = {"libhttp.suprx", "libssl.suprx", "libssl-pq.suprx", "libssl-full.suprx",
+                                 "libssl-full-pq.suprx", "vitals.suprx", "vitals.skprx"};
     for (int level = 1; level <= 2; ++level)
         for (size_t i = 0; i < sizeof(debug_files) / sizeof(debug_files[0]); ++i)
         {
@@ -497,12 +501,16 @@ static void test_install_reinstall_uninstall(void)
     assert(vitals_install_plugin_current() < 0);
 }
 
-/* The installed providers and redirect are the given level's builds */
-static void expect_debug_level(int level)
+static const VitalsCrypto default_crypto = {0, 0};
+
+/* The installed providers and redirect are the given level's builds, libssl's of that crypto */
+static void expect_builds(int level, VitalsCrypto crypto)
 {
-    static const char *const modules[][2] = {
+    char libssl[64];
+    snprintf(libssl, sizeof(libssl), "libssl%s.suprx", vitals_crypto_suffix(crypto));
+    const char *const modules[][2] = {
         {"ux0:data/vitals/system/libhttp.suprx", "libhttp.suprx"},
-        {"ux0:data/vitals/system/libssl.suprx", "libssl.suprx"},
+        {"ux0:data/vitals/system/libssl.suprx", libssl},
         {"ux0:data/vitals/system/vitals.suprx", "vitals.suprx"},
         {"ur0:tai/vitals.skprx", "vitals.skprx"},
     };
@@ -516,12 +524,19 @@ static void expect_debug_level(int level)
         assert(is(modules[i][0], expected));
     }
     assert(vitals_install_debug_level() == level);
+    VitalsCrypto recorded = vitals_crypto_read();
+    assert(recorded.full == crypto.full && recorded.post_quantum == crypto.post_quantum);
     /* A debug build of the plugin is still this app's */
     assert(vitals_install_plugin_current() == 1);
 }
 
 /* Switching debug output replaces only vitals-http, vitals-ssl, the browser provider and the kernel
  * plugin, in every place they are installed, and a full install puts the release builds back */
+static void expect_debug_level(int level)
+{
+    expect_builds(level, default_crypto);
+}
+
 static void test_debug_levels(void)
 {
     fresh_console();
@@ -530,13 +545,13 @@ static void test_debug_levels(void)
     expect_debug_level(0);
     for (int level = 2; level >= 0; --level)
     {
-        assert(vitals_install_debug_modules(level, note) >= 0);
+        assert(vitals_install_debug_modules(level, default_crypto, note) >= 0);
         expect_debug_level(level);
         assert(is(CONFIG, VITALS_BLOCK ORIGINAL_CONFIG));
     }
-    assert(vitals_install_debug_modules(3, note) < 0 && vitals_install_debug_modules(-1, note) < 0);
+    assert(vitals_install_debug_modules(3, default_crypto, note) < 0 && vitals_install_debug_modules(-1, default_crypto, note) < 0);
     expect_debug_level(0);
-    assert(vitals_install_debug_modules(1, note) >= 0);
+    assert(vitals_install_debug_modules(1, default_crypto, note) >= 0);
     expect_debug_level(1);
     assert(vitals_install_apply(VITALS_OPTION_FULL, 0, note) >= 0);
     expect_installed();
@@ -547,14 +562,53 @@ static void test_debug_levels(void)
     assert(!exists("ux0:data/vitals/flags/debug.1") && !exists("ux0:data/vitals/flags/debug.2"));
     put("ux0:data/vitals/system/libhttp.suprx", "another version's libhttp\n");
     assert(vitals_install_debug_level() == 0);
-    assert(vitals_install_debug_modules(2, note) >= 0);
+    assert(vitals_install_debug_modules(2, default_crypto, note) >= 0);
     assert(exists("ux0:data/vitals/flags/debug.2") && !exists("ux0:data/vitals/flags/debug.1"));
     assert(vitals_install_debug_level() == 2);
-    assert(vitals_install_debug_modules(1, note) >= 0);
+    assert(vitals_install_debug_modules(1, default_crypto, note) >= 0);
     assert(exists("ux0:data/vitals/flags/debug.1") && !exists("ux0:data/vitals/flags/debug.2"));
     /* An install puts the release modules back, and takes the marker away */
     assert(vitals_install_apply(VITALS_OPTION_FULL, 0, note) >= 0);
     assert(vitals_install_debug_level() == 0 && !exists("ux0:data/vitals/flags/debug.1"));
+}
+
+/* Every libssl build the app carries, at every level: the Options switch to any of them, an install
+ * puts the chosen crypto's release build in place and keeps its markers, an uninstall takes them away */
+static void test_crypto_builds(void)
+{
+    fresh_console();
+    assert(vitals_install_apply(VITALS_OPTION_FULL, 0, note) >= 0);
+    expect_builds(0, default_crypto);
+    assert(!exists("ux0:data/vitals/flags/crypto.full") && !exists("ux0:data/vitals/flags/crypto.pq"));
+    for (int full = 0; full <= 1; ++full)
+        for (int post_quantum = 0; post_quantum <= 1; ++post_quantum)
+            for (int level = 0; level < VITALS_DEBUG_LEVEL_COUNT; ++level)
+            {
+                VitalsCrypto crypto = {full, post_quantum};
+                assert(vitals_install_debug_modules(level, crypto, note) >= 0);
+                expect_builds(level, crypto);
+                assert(exists("ux0:data/vitals/flags/crypto.full") == full &&
+                       exists("ux0:data/vitals/flags/crypto.pq") == post_quantum);
+            }
+    /* A build the app doesn't carry fails, and the markers keep what is installed */
+    VitalsCrypto pq = {0, 1};
+    assert(remove(vita_files_path("app0:debug/2/libssl-pq.suprx")) == 0);
+    assert(vitals_install_debug_modules(2, pq, note) < 0);
+    VitalsCrypto recorded = vitals_crypto_read();
+    assert(recorded.full == 1 && recorded.post_quantum == 1);
+    /* An install puts the chosen crypto's release build in place, and records it */
+    VitalsCrypto full = {1, 0};
+    vitals_install_set_crypto(full);
+    assert(vitals_install_apply(VITALS_OPTION_FULL, 0, note) >= 0);
+    expect_builds(0, full);
+    assert(vitals_install_debug_modules(1, full, note) >= 0);
+    expect_builds(1, full);
+    /* An uninstall takes the markers away */
+    assert(vitals_install_apply(VITALS_OPTION_FULL, 1, note) >= 0);
+    assert(!exists("ux0:data/vitals/flags/crypto.full") && !exists("ux0:data/vitals/flags/crypto.pq"));
+    vitals_install_set_crypto(default_crypto);
+    assert(vitals_install_apply(VITALS_OPTION_FULL, 0, note) >= 0);
+    expect_builds(0, default_crypto);
 }
 
 static void test_conflicting_installs_are_removed(void)
@@ -800,12 +854,28 @@ static void test_supported_firmware(void)
     vita_files_firmware = 0x03650000u;
 }
 
+/* Each build's memory, looked up by its app0: name in the build's table (tests/include's stand-in),
+ * and Sony's */
+static void test_module_memory(void)
+{
+    assert(vitals_install_module_memory(VITALS_MODULE_LIBSSL, 0, (VitalsCrypto){0, 0}) == 193744);
+    assert(vitals_install_module_memory(VITALS_MODULE_LIBSSL, 1, (VitalsCrypto){1, 1}) == 268000);
+    assert(vitals_install_module_memory(VITALS_MODULE_LIBSSL, 0, (VitalsCrypto){1, 0}) == -1);
+    assert(vitals_install_module_memory(VITALS_MODULE_LIBHTTP, 0, (VitalsCrypto){1, 1}) == 79376);
+    assert(vitals_install_module_memory(VITALS_MODULE_LIBHTTP, 2, (VitalsCrypto){0, 0}) == -1);
+    assert(vitals_install_module_memory(VITALS_MODULE_LIBSSL, 3, (VitalsCrypto){0, 0}) == -1);
+    assert(vitals_install_sony_module_memory(VITALS_MODULE_LIBSSL) == 418 * 1024);
+    assert(vitals_install_sony_module_memory(VITALS_MODULE_LIBHTTP) == 118 * 1024);
+}
+
 int main(void)
 {
+    test_module_memory();
     test_supported_firmware();
     test_install_reinstall_uninstall();
     test_old_layout_moves();
     test_debug_levels();
+    test_crypto_builds();
     test_conflicting_installs_are_removed();
     test_itls_line_in_shared_section();
     test_moved_plugin_line();
@@ -819,6 +889,6 @@ int main(void)
     snprintf(command, sizeof(command), "rm -rf '%s'", root);
     assert(system(command) == 0);
     puts("installer files: install, reinstall, uninstall, debug levels, conflicting plugins, moved plugin line, "
-         "placements, missing config, failed renames PASS");
+         "placements, missing config, failed renames, module memory PASS");
     return 0;
 }

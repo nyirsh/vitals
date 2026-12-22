@@ -49,6 +49,10 @@ FetchContent_Declare(vitals_mbedtls
     COMMAND ${CMAKE_COMMAND} -DPATCH_FILE=${VITALS_SHARED_MBEDTLS}/handshake-facts.patch
         -DPATCH_MARKER=mbedtls_ssl_vitals_resumed
         -P ${VITALS_SHARED_MBEDTLS}/apply_patch.cmake
+    COMMAND ${CMAKE_COMMAND} -DPATCH_FILE=${VITALS_SHARED_MBEDTLS}/x25519mlkem768.patch
+        -DPATCH_MARKER=MBEDTLS_SSL_IANA_TLS_GROUP_X25519MLKEM768
+        -DPATCH_SOURCE=include/mbedtls/ssl.h
+        -P ${VITALS_SHARED_MBEDTLS}/apply_patch.cmake
 )
 FetchContent_MakeAvailable(vitals_mbedtls)
 # newlib has no inet_pton for it; Mbed TLS has its own parser

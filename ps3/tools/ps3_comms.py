@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Puts vitals on a PS3 over FTP (webMAN MOD's server), and takes it off again:
 
-    tools/ps3_comms.py install [--signed] [--debug N]
+    tools/ps3_comms.py install [--signed] [--debug N] [--crypto lite|full] [--pq]
                                           the modules (libssl, libhttp, the boot plugin's XMB build
                                           and its XMB image, the DNS kernel plugin), Mozilla's CA bundle, the example
                                           redirects.txt and dns.txt, the boot_plugins.txt line,
@@ -21,7 +21,10 @@ the repository (copy .env.example). install uploads the fake-signed containers u
 asks for the real-signed ones (don't, on a console: the PlayStation Store app hangs on a black
 screen loading the real-signed libssl and libhttp), the release builds of libssl, libhttp, the boot plugin and the DNS
 plugin (build/vitals-ssl, build/vitals-http, build/vitals-boot, build/vitals-dns) unless --debug 1 or
-2 asks for debug ones (build/vitals-ssl-debugN and the like, make install DEBUG=N builds them), and Mozilla's CA bundle (both apps',
+2 asks for debug ones (build/vitals-ssl-debugN and the like, make install DEBUG=N builds them), libssl's
+Lite crypto with the classic key exchange unless --crypto full or --pq asks for another build of it
+(build/vitals-ssl-full-pq-debugN and xmb_image-full-pq-debugN.bin and the like, make install CRYPTO=FULL
+PQ=ON builds them; flags/crypto.full and crypto.pq say which, as the app writes them), and Mozilla's CA bundle (both apps',
 shared/assets/mozilla-certs.pem) when the console has none, so the app's Update certificates
 isn't undone, without Sony's CAs (read from the console's flash) as the app writes it; the
 example redirects.txt and dns.txt likewise only when the console has none, so the user's lists stay. The boot plugin maps libssl and libhttp at every boot, and loads the DNS
@@ -84,6 +87,9 @@ SONY_CERTS = "/dev_flash/data/cert"
 # Which release installed vitals, as the vitals app writes it (shared/app/installed.c); the debug level
 # is a marker in flags/
 INSTALLED = SYSTEM + "/installed.txt"
+# libssl's crypto, as the app writes it (shared/app/installed.h): Full, and the post-quantum key exchange
+CRYPTO_FULL = FLAGS + "/crypto.full"
+CRYPTO_PQ = FLAGS + "/crypto.pq"
 # The boot plugin's mark of a boot that maps vitals' libhttp, for the app's test
 # What the boot plugin wrote on earlier releases, which uninstalling still deletes
 EARLIER_MARKERS = (SYSTEM + "/libhttp.active", SYSTEM + "/libssl.active")
@@ -320,15 +326,29 @@ def install_mozilla(ftp, bundle, keep_date):
         print(f"{BUNDLE}: the copy of {CUSTOM_CERTS} an earlier version merged in taken out (it's read as it is now)")
 
 
-def install(ftp, signed, debug):
+def crypto_suffix(full, post_quantum):
+    """A libssl build's suffix for its crypto, before its debug level's: "", -pq, -full or -full-pq, as
+    the app's (shared/app/installed.h's vitals_crypto_suffix) and the Makefile's"""
+    return ("-full" if full else "") + ("-pq" if post_quantum else "")
+
+
+def install(ftp, signed, debug, full=False, post_quantum=False):
     suffix = ".sprx" if signed else ".fake.sprx"
-    sources = {LIBSSL: os.path.join(BUILD, f"vitals-ssl-debug{debug}" if debug else "vitals-ssl", "libssl" + suffix),
+    level = f"-debug{debug}" if debug else ""
+    crypto = crypto_suffix(full, post_quantum)
+    sources = {LIBSSL: os.path.join(BUILD, f"vitals-ssl{crypto}{level}", "libssl" + suffix),
                LIBHTTP: os.path.join(BUILD, f"vitals-http-debug{debug}" if debug else "vitals-http", "libhttp" + suffix),
                PLUGIN: os.path.join(BUILD, f"vitals-boot-debug{debug}-xmb" if debug else "vitals-boot-xmb", "vitals_boot" + suffix),
-               XMB_IMAGE: os.path.join(BUILD, f"xmb_image-debug{debug}.bin" if debug else "xmb_image.bin"),
+               XMB_IMAGE: os.path.join(BUILD, f"xmb_image{crypto}{level}.bin"),
                DNS_PLUGIN: os.path.join(BUILD, f"vitals-dns-debug{debug}" if debug else "vitals-dns", "vitals_dns.bin"),
                REDIRECTS: os.path.join(ASSETS, "redirects.txt"),
                DNS: os.path.join(ASSETS, "dns.txt")}
+    # No image of a libssl too big for the XMB's block (Full but at debug level 0 with the classic key exchange, make xmb-image): the XMB
+    # gets the Lite build's of the same key exchange and level, as the app gives it
+    lite_image = os.path.join(BUILD, f"xmb_image{crypto_suffix(False, post_quantum)}{level}.bin")
+    if full and not os.path.isfile(sources[XMB_IMAGE]) and os.path.isfile(lite_image):
+        print(f"{os.path.relpath(sources[XMB_IMAGE], ROOT)}: none (too big for the XMB), the Lite build's instead")
+        sources[XMB_IMAGE] = lite_image
     for target, source in sources.items():
         if not os.path.isfile(source):
             sys.exit(f"{source} is missing: build the modules first")
@@ -364,6 +384,13 @@ def install(ftp, signed, debug):
             print(f"{FLAGS}/debug.{level}: debug level {level}")
         else:
             delete(ftp, f"{FLAGS}/debug.{level}")
+    # libssl's crypto as the app writes it: flags/crypto.full and crypto.pq, neither for the defaults
+    for marker, present in ((CRYPTO_FULL, full), (CRYPTO_PQ, post_quantum)):
+        if present:
+            write(ftp, marker, b"")
+            print(f"{marker}: libssl's {'Full crypto' if marker == CRYPTO_FULL else 'post-quantum key exchange'}")
+        else:
+            delete(ftp, marker)
     # Never listed: loaded at boot, the DNS plugin froze the console at every boot
     remove_line(ftp, BOOT_PLUGINS_KERNEL, VITALS + "/vitals_dns.bin")
     remove_line(ftp, BOOT_PLUGINS_KERNEL, DNS_PLUGIN)
@@ -400,10 +427,10 @@ def uninstall(ftp):
     remove_line(ftp, BOOT_PLUGINS, PLUGIN)
     remove_line(ftp, BOOT_PLUGINS_KERNEL, DNS_PLUGIN)
     move_earlier_layout(ftp)
-    # system/ and logs/ go, and the debug level's marker; the user's lists, the other flags and reports/
+    # system/ and logs/ go, and the debug level's and libssl's crypto's markers; the user's lists, the other flags and reports/
     # stay, as on the Vita
     for path in (PLUGIN, LIBSSL, LIBHTTP, XMB_IMAGE, DNS_PLUGIN, BUNDLE, BUNDLE_EARLIER, INSTALLED, *EARLIER_MARKERS,
-                 FLAGS + "/debug.1", FLAGS + "/debug.2",
+                 FLAGS + "/debug.1", FLAGS + "/debug.2", CRYPTO_FULL, CRYPTO_PQ,
                  SYSTEM + "/boot_plugins.txt.bak", SYSTEM + "/boot_plugins_kernel.txt.bak", LOG, APP_LOG):
         if delete(ftp, path):
             print(f"{path}: deleted")
@@ -443,7 +470,7 @@ def status(ftp):
         for line in lines:
             print(f"  {line}")
     for path in [PLUGIN, LIBSSL, LIBHTTP, XMB_IMAGE, DNS_PLUGIN, BUNDLE, INSTALLED, REDIRECTS, DNS, USER_AGENT, CUSTOM_CERTS,
-                 *SWITCHES, LOG, APP_LOG]:
+                 *SWITCHES, CRYPTO_FULL, CRYPTO_PQ, LOG, APP_LOG]:
         try:
             size = ftp.size(path)
         except ftplib.error_perm:
@@ -458,6 +485,10 @@ def main():
     parser.add_argument("--signed", action="store_true", help="install the real-signed containers (the Store app hangs loading them)")
     parser.add_argument("--debug", type=int, choices=(0, 1, 2), default=0,
                         help="install libssl's and libhttp's debug builds of that level (build/vitals-ssl-debugN, build/vitals-http-debugN)")
+    parser.add_argument("--crypto", choices=("lite", "full"), default="lite",
+                        help="libssl's Mbed TLS crypto: lite (the default) or full (build/vitals-ssl-full...)")
+    parser.add_argument("--pq", action="store_true",
+                        help="libssl with TLS 1.3's post-quantum key exchange, X25519MLKEM768 (build/vitals-ssl[-full]-pq...)")
     arguments = parser.parse_args()
     if arguments.command == "reboot":
         reboot()
@@ -465,7 +496,7 @@ def main():
     ftp = connect()
     try:
         if arguments.command == "install":
-            install(ftp, arguments.signed, arguments.debug)
+            install(ftp, arguments.signed, arguments.debug, arguments.crypto == "full", arguments.pq)
         elif arguments.command == "uninstall":
             uninstall(ftp)
         elif arguments.command == "app":

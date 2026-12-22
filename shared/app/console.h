@@ -12,6 +12,15 @@
 /* Debug output: 0 off, 1 basic, 2 full; each level has its own builds of vitals' modules */
 #define VITALS_DEBUG_LEVEL_COUNT 3
 
+/* libssl's build, besides its debug level: Mbed TLS's crypto, Lite (what consoles need, smaller)
+ * or Full (all of it, built for speed), and TLS 1.3's key exchange, classic or post-quantum
+ * (X25519MLKEM768 offered first). Every console ships each at every debug level; Lite and classic
+ * are the defaults, all zero */
+typedef struct {
+	int full;
+	int post_quantum;
+} VitalsCrypto;
+
 /* A line of an operation's progress */
 typedef void (*VitalsNote)(const char *line);
 
@@ -40,14 +49,21 @@ const ConsoleWords *console_words(void);
 
 /* 1 when vitals is installed */
 int vitals_install_detect(void);
-/* The installed version ("2.0") and debug level (0 to 2): 0, or -1 when they can't be read */
-int vitals_install_read(char *version, size_t size, int *debug_level);
-/* Install (or reinstall, or update) with that debug level, or uninstall: 0, or a negative error.
- * The console reboots afterwards for it to apply */
-int vitals_install_run(int debug_level, VitalsNote note);
+/* The installed version ("2.0"), debug level (0 to 2) and libssl build: 0, or -1 when they can't
+ * be read */
+int vitals_install_read(char *version, size_t size, int *debug_level, VitalsCrypto *crypto);
+/* Install (or reinstall, or update) with that debug level and libssl build, or uninstall: 0, or a
+ * negative error. The console reboots afterwards for it to apply */
+int vitals_install_run(int debug_level, VitalsCrypto crypto, VitalsNote note);
 int vitals_uninstall_run(VitalsNote note);
-/* Only the debug output's builds change */
-int vitals_install_set_debug_level(int debug_level, VitalsNote note);
+/* Only the builds change: those of the debug level, and libssl's of that crypto */
+int vitals_install_set_builds(int debug_level, VitalsCrypto crypto, VitalsNote note);
+/* How much memory the app's build of a module takes once loaded, the one an install of that debug
+ * level (and, for libssl, crypto) puts in place, and Sony's module (module_memory.h); -1 when it
+ * isn't known */
+typedef enum { VITALS_MODULE_LIBSSL, VITALS_MODULE_LIBHTTP } VitalsModule;
+long vitals_install_module_memory(VitalsModule module, int debug_level, VitalsCrypto crypto);
+long vitals_install_sony_module_memory(VitalsModule module);
 /* The trusted certificates downloaded again (Mozilla's, from curl.se) and installed: 0, or the
  * error. No reboot is needed */
 int vitals_update_certificates(VitalsNote note);
@@ -74,13 +90,22 @@ typedef struct {
 } ConsoleSwitchState;
 
 /* A switch: "TLS", its flag files, and its states in the order Left and Right go through them, the
- * one with everything on first (switches.c reads and writes them) */
+ * one with everything on first (switches.c reads and writes them); and the Options' section it's in
+ * (CONSOLE_SECTION_*), the sections in the order of their first switch. A section's first switch is
+ * its on-off: while it isn't in its first state, the section's other switches are hidden. The app
+ * adds libssl's builds to the SSL section, after its first switch, and a Debug section last */
 typedef struct {
 	const char *label;
 	const char *files[CONSOLE_SWITCH_FILES];
 	const ConsoleSwitchState *states;
 	unsigned state_count;
+	const char *section;
 } ConsoleSwitch;
+
+#define CONSOLE_SECTION_SSL "SSL"
+#define CONSOLE_SECTION_HTTP "HTTP"
+#define CONSOLE_SECTION_DNS "DNS"
+#define CONSOLE_SECTION_XMB "XMB"
 
 /* How many there are (none on a console without them) */
 unsigned console_switch_count(void);

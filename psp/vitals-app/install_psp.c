@@ -1,12 +1,15 @@
-/* Installing, the debug level's change and uninstalling vitals on the PSP (console.h), from the
+/* Installing, the builds' change (debug level and crypto) and uninstalling vitals on the PSP
+ * (console.h), from the
  * files the app carries in its own folder's install/ (the build puts them there, with each one's
  * size in app_files.h):
  *   vitals_boot.prx, vitals_dns.prx      ms0:/vitals/, and vitals_boot.prx's line in ARK's PLUGINS.TXT
- *   libssl and libhttp, at each level    ms0:/vitals/libssl.prx and libhttp.prx
+ *   libssl and libhttp, at each level    ms0:/vitals/libssl.prx and libhttp.prx: libssl of the crypto
+ *                                        chosen (libssl<crypto suffix><-debugN>.prx: libssl.prx,
+ *                                        libssl-pq.prx, libssl-full-debug1.prx, libssl-full-pq-debug2.prx...)
  *   sony-certs.pem                       ms0:/vitals/system/, as it is (6.61's CA list)
  *   mozilla-certs.pem                    ms0:/vitals/system/, without Sony's certificates
  *   redirects.txt, dns.txt               ms0:/vitals/, only where there are none: they're the user's
- * with installed.txt and flags/debug.<level> (installed.h). Every file is checked against its size
+ * with installed.txt, flags/debug.<level> and flags/crypto.full and crypto.pq (installed.h). Every file is checked against its size
  * before anything changes, and each is written next to its place and renamed over it, so a copy cut
  * short leaves the old one. Uninstalling leaves the user's lists, flags/, reports/ and
  * custom-certs.pem, as on the other consoles */
@@ -15,6 +18,7 @@
 #include "console.h"
 #include "dates.h"
 #include "installed.h"
+#include "module_memory.h"
 #include "platform.h"
 #include "plugins_txt.h"
 #include "psp_app.h"
@@ -35,17 +39,33 @@ typedef struct {
 	unsigned long size;
 } AppFile;
 
-/* The build's: static const AppFile app_files[] */
+/* The build's: static const AppFile app_files[], and static const VitalsModuleMemory
+ * app_module_memory[] (module_memory.h) */
 #include "app_files.h"
+#include "module_memory_table.h"
 
 #define FILE_LIMIT (1024u * 1024u)
 #define PLUGINS_TXT_LIMIT (64u * 1024u)
 
-static const char *const libssl_builds[VITALS_DEBUG_LEVEL_COUNT] = {"libssl.prx", "libssl-debug1.prx",
-                                                                   "libssl-debug2.prx"};
+static const char *const level_suffixes[VITALS_DEBUG_LEVEL_COUNT] = {"", "-debug1", "-debug2"};
 static const char *const libhttp_builds[VITALS_DEBUG_LEVEL_COUNT] = {"libhttp.prx", "libhttp-debug1.prx",
                                                                     "libhttp-debug2.prx"};
 static const char *const level_names[VITALS_DEBUG_LEVEL_COUNT] = {"off", "Basic", "Full"};
+
+/* libssl's build of that level and crypto, in the app's install/: "libssl-full-pq-debug2.prx" */
+static const char *libssl_build(int debug_level, VitalsCrypto crypto)
+{
+	static char name[48];
+	snprintf(name, sizeof(name), "libssl%s%s.prx", vitals_crypto_suffix(crypto), level_suffixes[debug_level]);
+	return name;
+}
+
+static const char *crypto_name(VitalsCrypto crypto)
+{
+	static const char *const names[2][2] = {{"Lite", "Lite, post-quantum"},
+	                                        {"Full", "Full, post-quantum"}};
+	return names[crypto.full ? 1 : 0][crypto.post_quantum ? 1 : 0];
+}
 
 static void notef(VitalsNote note, const char *format, ...) __attribute__((format(printf, 2, 3)));
 static void notef(VitalsNote note, const char *format, ...)
@@ -160,10 +180,10 @@ static int copy_app_file(const char *name, const char *to, VitalsNote note)
 	return rc;
 }
 
-/* Every file an install of that level copies, before anything is changed */
-static int check_release(int debug_level, VitalsNote note)
+/* Every file an install of that level and crypto copies, before anything is changed */
+static int check_release(int debug_level, VitalsCrypto crypto, VitalsNote note)
 {
-	const char *const names[] = {"vitals_boot.prx",  "vitals_dns.prx", libssl_builds[debug_level],
+	const char *const names[] = {"vitals_boot.prx",  "vitals_dns.prx", libssl_build(debug_level, crypto),
 	                             libhttp_builds[debug_level], "sony-certs.pem", "mozilla-certs.pem",
 	                             "redirects.txt",    "dns.txt"};
 	int rc = 0;
@@ -240,9 +260,9 @@ static int write_mozilla(VitalsNote note)
 	return rc;
 }
 
-static int copy_builds(int debug_level, VitalsNote note)
+static int copy_builds(int debug_level, VitalsCrypto crypto, VitalsNote note)
 {
-	return copy_app_file(libssl_builds[debug_level], VITALS_LIBSSL, note) < 0 ||
+	return copy_app_file(libssl_build(debug_level, crypto), VITALS_LIBSSL, note) < 0 ||
 	               copy_app_file(libhttp_builds[debug_level], VITALS_LIBHTTP, note) < 0
 	           ? -1
 	           : 0;
@@ -257,9 +277,10 @@ int vitals_install_detect(void)
 	return listed && platform_file_exists(VITALS_BOOT_PLUGIN);
 }
 
-int vitals_install_read(char *version, size_t size, int *debug_level)
+int vitals_install_read(char *version, size_t size, int *debug_level, VitalsCrypto *crypto)
 {
 	*debug_level = vitals_debug_read();
+	*crypto = vitals_crypto_read();
 	if (vitals_installed_read(version, size) == 0)
 		return 0;
 	/* Put in by hand, before the installer */
@@ -267,16 +288,17 @@ int vitals_install_read(char *version, size_t size, int *debug_level)
 	return vitals_install_detect() ? 0 : -1;
 }
 
-int vitals_install_run(int debug_level, VitalsNote note)
+int vitals_install_run(int debug_level, VitalsCrypto crypto, VitalsNote note)
 {
 	if (debug_level < 0 || debug_level >= VITALS_DEBUG_LEVEL_COUNT)
 		debug_level = 0;
-	if (check_release(debug_level, note) < 0)
+	if (check_release(debug_level, crypto, note) < 0)
 		return -1;
 	make_folders();
 	notef(note, "Debug output: %s", level_names[debug_level]);
+	notef(note, "Crypto: %s", crypto_name(crypto));
 	if (copy_app_file("vitals_boot.prx", VITALS_BOOT_PLUGIN, note) < 0 ||
-	    copy_app_file("vitals_dns.prx", VITALS_DNS_MODULE, note) < 0 || copy_builds(debug_level, note) < 0 ||
+	    copy_app_file("vitals_dns.prx", VITALS_DNS_MODULE, note) < 0 || copy_builds(debug_level, crypto, note) < 0 ||
 	    copy_app_file("sony-certs.pem", VITALS_SONY_CERTS, note) < 0 || write_mozilla(note) < 0)
 		return -1;
 	static const char *const examples[][2] = {{"redirects.txt", VITALS_REDIRECTS}, {"dns.txt", VITALS_DNS}};
@@ -285,7 +307,8 @@ int vitals_install_run(int debug_level, VitalsNote note)
 			notef(note, "Kept %s", examples[i][1]);
 		else if (copy_app_file(examples[i][0], examples[i][1], note) < 0)
 			return -1;
-	if (edit_plugins_txt(1, note) < 0 || vitals_installed_write() < 0 || vitals_debug_write(debug_level) < 0)
+	if (edit_plugins_txt(1, note) < 0 || vitals_installed_write() < 0 || vitals_debug_write(debug_level) < 0 ||
+	    vitals_crypto_write(crypto) < 0)
 		return -1;
 	(void)platform_remove_file(VITALS_OLD_PLUGINS_TXT_BACKUP);
 	vitals_move_earlier_reports(note);
@@ -297,6 +320,7 @@ int vitals_uninstall_run(VitalsNote note)
 	if (edit_plugins_txt(0, note) < 0)
 		return -1;
 	(void)vitals_debug_write(0);
+	(void)vitals_crypto_write((VitalsCrypto){0, 0});
 	static const char *const files[] = {VITALS_BOOT_PLUGIN, VITALS_DNS_MODULE, VITALS_LIBSSL,   VITALS_LIBHTTP,
 	                                    VITALS_SONY_CERTS,  VITALS_BUNDLE,     VITALS_INSTALLED, VITALS_BOOT_LOG,
 	                                    VITALS_OLD_PLUGINS_TXT_BACKUP};
@@ -378,23 +402,42 @@ void vitals_certificates_date(char *text, size_t size, int *stale)
 		*stale = vitals_older_than_three_months(when.year, when.month, when.day, today.year, today.month, today.day);
 }
 
-/* The level's libssl and libhttp, and the boot plugin and vitals_dns.prx again with them, the
- * app's own, so a debug level change also brings every module up to the app's (a newer app copied
- * over an older install keeps its version while it's in the works) */
-int vitals_install_set_debug_level(int debug_level, VitalsNote note)
+/* The level's libhttp and the level's and crypto's libssl, and the boot plugin and vitals_dns.prx
+ * again with them, the app's own, so a change of the builds also brings every module up to the
+ * app's (a newer app copied over an older install keeps its version while it's in the works) */
+int vitals_install_set_builds(int debug_level, VitalsCrypto crypto, VitalsNote note)
 {
 	if (debug_level < 0 || debug_level >= VITALS_DEBUG_LEVEL_COUNT)
 		return -1;
 	if (check_app_file("vitals_boot.prx", note) < 0 || check_app_file("vitals_dns.prx", note) < 0 ||
-	    check_app_file(libssl_builds[debug_level], note) < 0 || check_app_file(libhttp_builds[debug_level], note) < 0) {
+	    check_app_file(libssl_build(debug_level, crypto), note) < 0 ||
+	    check_app_file(libhttp_builds[debug_level], note) < 0) {
 		note("Nothing was changed: copy the app's folder to PSP/GAME again");
 		return -1;
 	}
 	notef(note, "Debug output: %s", level_names[debug_level]);
+	notef(note, "Crypto: %s", crypto_name(crypto));
 	make_folders();
 	return copy_app_file("vitals_boot.prx", VITALS_BOOT_PLUGIN, note) < 0 ||
-	               copy_app_file("vitals_dns.prx", VITALS_DNS_MODULE, note) < 0 || copy_builds(debug_level, note) < 0 ||
-	               vitals_debug_write(debug_level) < 0
+	               copy_app_file("vitals_dns.prx", VITALS_DNS_MODULE, note) < 0 ||
+	               copy_builds(debug_level, crypto, note) < 0 || vitals_debug_write(debug_level) < 0 ||
+	               vitals_crypto_write(crypto) < 0
 	           ? -1
 	           : 0;
+}
+
+long vitals_install_module_memory(VitalsModule module, int debug_level, VitalsCrypto crypto)
+{
+	if (debug_level < 0 || debug_level >= VITALS_DEBUG_LEVEL_COUNT)
+		return -1;
+	return vitals_module_memory_find(app_module_memory, sizeof(app_module_memory) / sizeof(app_module_memory[0]),
+	                                 module == VITALS_MODULE_LIBSSL ? libssl_build(debug_level, crypto)
+	                                                                : libhttp_builds[debug_level]);
+}
+
+long vitals_install_sony_module_memory(VitalsModule module)
+{
+	/* flash0:/kd's modules are encrypted: their loaded segments' sizes as firmware 6.61's decrypted
+	 * ones have them (dumps/psp/6.61/flash0/kd), the only firmware vitals supports */
+	return module == VITALS_MODULE_LIBSSL ? 203676 : 116540;
 }

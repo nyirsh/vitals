@@ -35,11 +35,11 @@ static int set(const char *path, int present)
 
 static const ConsoleSwitchState two[] = {{"On", "vitals TLS enabled", CONSOLE_TONE_USUAL, 0},
                                          {"Off", "Sony TLS enabled", CONSOLE_TONE_RED, 1}};
-static const ConsoleSwitch tls = {"TLS", {"flags/tls.off", NULL, NULL}, two, 2};
+static const ConsoleSwitch tls = {"TLS", {"flags/tls.off", NULL, NULL}, two, 2, "SSL"};
 static const ConsoleSwitchState three[] = {{"On", "vitals HTTP and redirects enabled", CONSOLE_TONE_USUAL, 0},
                                            {"Redirects off", "vitals HTTP enabled, redirects off", CONSOLE_TONE_ORANGE, 2},
                                            {"Off", "Sony HTTP enabled", CONSOLE_TONE_RED, 1}};
-static const ConsoleSwitch http = {"HTTP", {"flags/http.off", "flags/redirects.off", NULL}, three, 3};
+static const ConsoleSwitch http = {"HTTP", {"flags/http.off", "flags/redirects.off", NULL}, three, 3, "HTTP"};
 
 int main(void)
 {

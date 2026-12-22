@@ -6,7 +6,7 @@ These notices cover the third-party software and data in vitals, for the PS Vita
 
 ### Mbed TLS
 
-vitals' libssl (`libssl.suprx` on the Vita, from `psv/vitals-ssl`; `libssl.sprx` on the PS3, from `ps3/vitals-ssl`; `libssl.prx` on the PSP, from `psp/vitals-ssl`), and the apps (as libcurl's TLS), statically link `libmbedtls.a`, `libmbedx509.a` and `libtfpsacrypto.a`, built from the official Mbed TLS 4.2 source release (currently 4.2.0, which bundles TF-PSA-Crypto), downloaded from the `Mbed-TLS/mbedtls` GitHub releases. vitals modifies it with four patches, in [shared/mbedtls](shared/mbedtls/), which every console's build applies:
+vitals' libssl (`libssl.suprx` on the Vita, from `psv/vitals-ssl`; `libssl.sprx` on the PS3, from `ps3/vitals-ssl`; `libssl.prx` on the PSP, from `psp/vitals-ssl`), and the apps (as libcurl's TLS), statically link `libmbedtls.a`, `libmbedx509.a` and `libtfpsacrypto.a`, built from the official Mbed TLS 4.2 source release (currently 4.2.0, which bundles TF-PSA-Crypto), downloaded from the `Mbed-TLS/mbedtls` GitHub releases. vitals modifies it with seven patches, in [shared/mbedtls](shared/mbedtls/), which every console's build applies:
 
 - [rsa-client.patch](shared/mbedtls/rsa-client.patch) puts back the client side of TLS 1.2's RSA key exchange and its four AES-CBC suites, which Mbed TLS removed in 4.0 and some of Sony's servers still use. It comes from devnoname120's [tls_fixer](https://github.com/devnoname120/vita_tls_fixer) (v0.2.2, `tls13/crypto/patches/rsa-client-4.2.patch`), trimmed
 - [offer-unknown-ciphersuites.patch](shared/mbedtls/offer-unknown-ciphersuites.patch) lets a ClientHello list cipher suites Mbed TLS doesn't implement
@@ -14,12 +14,17 @@ vitals' libssl (`libssl.suprx` on the Vita, from `psv/vitals-ssl`; `libssl.sprx`
 - [pkcs8-rsa-public-key.patch](shared/mbedtls/pkcs8-rsa-public-key.patch) gives an RSA private key read from PKCS#8 its public half, as the other key formats have, so it can be matched to its certificate
 - [signature-memo.patch](shared/mbedtls/signature-memo.patch) lets vitals' libssl remember the certificate signatures already found good, so a chain checked again skips them
 - [handshake-facts.patch](shared/mbedtls/handshake-facts.patch) keeps, after a handshake, whether it resumed a session and whether TLS 1.2's used the extended master secret, for vitals' libssl's session cache
+- [x25519mlkem768.patch](shared/mbedtls/x25519mlkem768.patch) adds TLS 1.3's post-quantum hybrid key exchange, X25519MLKEM768, on the client side. It only takes effect in the post-quantum builds of libssl (below)
 
 Each change is marked in the code. vitals also adds configuration headers and a platform adapter for each console (the PS3's in [ps3/vitals-ssl/src/platform](ps3/vitals-ssl/src/platform/)). This distribution selects the Apache License 2.0 offered by both projects; the license texts are `licenses/Mbed-TLS-LICENSE.txt` and `licenses/TF-PSA-Crypto-LICENSE.txt`.
 
 The Mbed TLS source release also bundles optional third-party code (Project Everest/HACL\* Curve25519, p256-m and the mldsa-native ML-DSA implementation). vitals' configuration does not enable any of it, so none of that code is in the modules.
 
 Mbed TLS is an independent work; no endorsement by its authors is implied.
+
+### mlkem-native
+
+The post-quantum builds of vitals' libssl (the files whose names contain `-pq`, which the apps' Key exchange option installs) include ML-KEM-768 from mlkem-native v2.1.0, by the mlkem-native project authors. It comes from <https://github.com/pq-code-package/mlkem-native> and is kept in [shared/mbedtls/mlkem-native](shared/mbedtls/mlkem-native/). Only its portable C library is used, without the assembly backends, and it is otherwise unmodified. vitals' [x25519mlkem768.c](shared/mbedtls/x25519mlkem768.c) builds it into Mbed TLS's TLS library. mlkem-native is offered under Apache-2.0, ISC or MIT; this distribution selects the MIT license. The license text is `licenses/mlkem-native-LICENSE.txt`. The other builds of libssl don't include it.
 
 ### Mozilla certificate data
 

@@ -41,7 +41,7 @@ static const AppMenuItem action_items[] = {
     [ACTION_REINSTALL] = {"Reinstall", "Use this to either update versions or fix a broken installation", NULL, 0},
     [ACTION_UNINSTALL] = {"Uninstall", "Removes all of the installed files", NULL, 0},
     [ACTION_CERTIFICATES] = {"Update certificates", "Downloads the latest trusted websites certificates", NULL, 0},
-    [ACTION_OPTIONS] = {"Options", "Turns each part of vitals on or off, and picks the debug output", NULL, 0},
+    [ACTION_OPTIONS] = {"Options", "Turns each part of vitals on or off, and picks its crypto and debug output", NULL, 0},
     [ACTION_TEST] = {"Test connections", "Checks that everything is working as expected", NULL, 0},
     [ACTION_CHANGELOG] = {"Changelog", "What changed in each version of vitals", NULL, 0},
     [ACTION_CREDITS] = {"Credits", "The people and projects vitals is built on", NULL, 0},
@@ -64,16 +64,37 @@ static const char *const debug_purposes[VITALS_DEBUG_LEVEL_COUNT] = {
     "For deep analysis only: logs every detail and slows things down a lot",
 };
 
+/* libssl's builds (console.h's VitalsCrypto): Mbed TLS's crypto, then TLS 1.3's key exchange */
+static const char *const crypto_names[2] = {"Lite", "Full"};
+static const char *const crypto_purposes[2] = {
+    "Recommended: what consoles need, smaller",
+    "Every algorithm Mbed TLS has, built for speed: uses more memory",
+};
+static const char *const exchange_names[2] = {"Classic", "Post-quantum"};
+static const char *const exchange_purposes[2] = {
+    "Recommended: X25519 and the usual curves",
+    "Also X25519MLKEM768: safe from future quantum computers, bigger handshakes",
+};
+
 static uint32_t *canvas;
 static unsigned held = ~0u;
 static unsigned confirm_button = PAD_CROSS, back_button = PAD_CIRCLE;
 /* debug_level is the installed level, -1 without an install; known_level the level the console has
  * recorded, which an install keeps, 0 when none is */
 static int installed, outdated, debug_level = -1, debug_choice, known_level;
+/* The same for libssl's crypto: the installed one, the one an install keeps, and the chosen one */
+static VitalsCrypto installed_crypto, known_crypto, crypto_choice;
 static char installed_version[16];
 static char certificates_updated[40];
 /* The certificates on the console are more than three months old */
 static int certificates_stale;
+
+/* "Lite", "Lite, post-quantum", "Full" or "Full, post-quantum", for the log */
+static const char *vitals_crypto_name(VitalsCrypto crypto)
+{
+	static const char *const names[2][2] = {{"Lite", "Lite, post-quantum"}, {"Full", "Full, post-quantum"}};
+	return names[crypto.full ? 1 : 0][crypto.post_quantum ? 1 : 0];
+}
 
 /* A newer published release than this app, once the console's check found one; NULL otherwise */
 static const char *newer_release(void)
@@ -93,18 +114,25 @@ static AppStatus status(void)
 static void refresh_state(void)
 {
 	installed = vitals_install_detect();
-	int level = 0, known = vitals_install_read(installed_version, sizeof(installed_version), &level) == 0;
+	int level = 0;
+	VitalsCrypto crypto = {0, 0};
+	int known = vitals_install_read(installed_version, sizeof(installed_version), &level, &crypto) == 0;
 	if (!known) {
 		installed_version[0] = '\0';
 		level = 0;
+		crypto = (VitalsCrypto){0, 0};
 	}
 	outdated = installed && strcmp(installed_version, VITALS_VERSION) != 0;
 	debug_level = installed ? level : -1;
-	VITALS_LOG("state: installed %d, version \"%s\", outdated %d, debug %d", installed, installed_version, outdated, level);
+	installed_crypto = crypto;
+	VITALS_LOG("state: installed %d, version \"%s\", outdated %d, debug %d, crypto %s", installed, installed_version,
+	           outdated, level, vitals_crypto_name(crypto));
 	/* An install, reinstall or update keeps the debug output the console has, whenever it's known,
 	 * also for an install the app doesn't count as complete */
 	known_level = known ? level : 0;
 	debug_choice = known_level;
+	known_crypto = crypto;
+	crypto_choice = known_crypto;
 	vitals_certificates_date(certificates_updated, sizeof(certificates_updated), &certificates_stale);
 }
 
@@ -179,7 +207,7 @@ static int run_operation(enum Action action)
 	else if (action == ACTION_CERTIFICATES)
 		result = vitals_update_certificates(task_note);
 	else
-		result = vitals_install_run(debug_choice, task_note);
+		result = vitals_install_run(debug_choice, crypto_choice, task_note);
 	int reboot = result >= 0 && action != ACTION_CERTIFICATES;
 	/* START reboots, as on the Options screen */
 	static const AppHint reboot_hints[] = {{APP_GLYPH_START, APP_GLYPH_NONE, "Reboot now"}, {APP_GLYPH_BACK, APP_GLYPH_NONE, "Later"}};
@@ -255,10 +283,11 @@ static int run_apply_options(unsigned switch_count, const unsigned *state, const
 		task_note(line);
 		VITALS_LOG("options: %s (0x%08X)", line, (unsigned)result);
 	}
-	if (result >= 0 && debug_choice != debug_level) {
+	if (result >= 0 && (debug_choice != debug_level || crypto_choice.full != installed_crypto.full ||
+	                    crypto_choice.post_quantum != installed_crypto.post_quantum)) {
 		changed = 1;
-		result = vitals_install_set_debug_level(debug_choice, task_note);
-		VITALS_LOG("options: debug output %d: %d", debug_choice, result);
+		result = vitals_install_set_builds(debug_choice, crypto_choice, task_note);
+		VITALS_LOG("options: debug output %d, crypto %s: %d", debug_choice, vitals_crypto_name(crypto_choice), result);
 	}
 	if (!changed)
 		task_note("Nothing changed");
@@ -298,15 +327,89 @@ static int run_apply_options(unsigned switch_count, const unsigned *state, const
 /* The Options screen: Left and Right go through a switch's states (On, then the others, Off last) and
  * the debug output's levels here only; START applies all of it and reboots (run_apply_options), and
  * Back leaves the console as it was. A choice that is the one on the console now says "(current)" */
+/* For the SSL and HTTP headings: how much memory the module the chosen options install takes once
+ * loaded, and Sony's ("libssl in memory: 264 KB, Sony's 199 KB"); empty when the app doesn't know.
+ * Sony's are read once */
+static void module_size_note(VitalsModule module, char *note, size_t size)
+{
+	static long sony[2] = {-2, -2};
+	if (sony[module] == -2)
+		sony[module] = vitals_install_sony_module_memory(module);
+	const char *name = module == VITALS_MODULE_LIBSSL ? "libssl" : "libhttp";
+	note[0] = '\0';
+	long chosen = vitals_install_module_memory(module, debug_choice, crypto_choice);
+	if (chosen < 0)
+		return;
+	if (sony[module] >= 0)
+		snprintf(note, size, "%s in memory: %ld KB, Sony's %ld KB", name, (chosen + 512) / 1024,
+		         (sony[module] + 512) / 1024);
+	else
+		snprintf(note, size, "%s in memory: %ld KB", name, (chosen + 512) / 1024);
+}
+
+/* The Options' rows: a switch (index), libssl's crypto or key exchange, the debug output or where
+ * its lines go */
+typedef enum { ROW_SWITCH, ROW_CRYPTO, ROW_EXCHANGE, ROW_DEBUG, ROW_LOG } OptionRowKind;
+typedef struct {
+	OptionRowKind kind;
+	unsigned index;
+} OptionRow;
+
+static int same_section(const char *a, const char *b)
+{
+	return a == b || (a != NULL && b != NULL && strcmp(a, b) == 0);
+}
+
+/* The rows shown, section by section (console.h's ConsoleSwitch), with each section's heading on its
+ * first row: a section's other rows hidden while its first switch isn't On (TLS Off hides libssl's
+ * options, as Sony's TLS is used then), the Debug section last, where the lines go only while the
+ * debug output isn't Off */
+static unsigned option_rows(OptionRow *rows, const char **headings, unsigned switch_count, const unsigned *state)
+{
+	unsigned n = 0;
+	for (unsigned i = 0; i < switch_count; ++i) {
+		const char *section = console_switch(i)->section;
+		int earlier = 0;
+		for (unsigned j = 0; j < i; ++j)
+			earlier |= same_section(console_switch(j)->section, section);
+		if (earlier)
+			continue;
+		int hidden = 0;
+		for (unsigned k = i; k < switch_count; ++k) {
+			if (!same_section(console_switch(k)->section, section))
+				continue;
+			if (k == i) {
+				headings[n] = section;
+				rows[n++] = (OptionRow){ROW_SWITCH, k};
+				hidden = state[k] != 0;
+				if (!hidden && same_section(section, CONSOLE_SECTION_SSL)) {
+					headings[n] = NULL;
+					rows[n++] = (OptionRow){ROW_CRYPTO, 0};
+					headings[n] = NULL;
+					rows[n++] = (OptionRow){ROW_EXCHANGE, 0};
+				}
+			} else if (!hidden) {
+				headings[n] = NULL;
+				rows[n++] = (OptionRow){ROW_SWITCH, k};
+			}
+		}
+	}
+	headings[n] = "Debug";
+	rows[n++] = (OptionRow){ROW_DEBUG, 0};
+	if (debug_choice != 0) {
+		headings[n] = NULL;
+		rows[n++] = (OptionRow){ROW_LOG, 0};
+	}
+	return n;
+}
+
 static int run_options(void)
 {
 	unsigned switch_count = console_switch_count();
 	if (switch_count > SWITCH_MAX)
 		switch_count = SWITCH_MAX;
-	/* The switches, then the debug output, then where its lines go while it isn't Off */
 	const ConsoleSwitch *logs = console_log_switch();
-	const unsigned debug_option = switch_count, log_option = switch_count + 1;
-	unsigned selected = 0, log_saved = switch_state(logs, console_flag_exists), log_state = log_saved;
+	unsigned selected = 0, first = 0, log_saved = switch_state(logs, console_flag_exists), log_state = log_saved;
 	int redraw = 1;
 	CheckScrollRepeat repeat = {0};
 	/* What the console has (saved) and what this screen has chosen (state) */
@@ -314,35 +417,91 @@ static int run_options(void)
 	for (unsigned i = 0; i < switch_count; ++i)
 		saved[i] = state[i] = switch_state(console_switch(i), console_flag_exists);
 	for (;;) {
-		const unsigned option_count = debug_choice != 0 ? log_option + 1 : log_option;
-		AppMenuItem items[SWITCH_MAX + 2];
-		for (unsigned i = 0; i < switch_count; ++i) {
-			const ConsoleSwitch *s = console_switch(i);
-			const ConsoleSwitchState *chosen = &s->states[state[i]];
-			items[i] = (AppMenuItem){s->label, chosen->meaning, chosen->name, state[i] == saved[i], state[i] == 0,
-			                         state[i] + 1 == s->state_count,
-			                         chosen->tone == CONSOLE_TONE_RED      ? APP_TONE_RED
-			                         : chosen->tone == CONSOLE_TONE_ORANGE ? APP_TONE_ORANGE
-			                                                               : APP_TONE_USUAL,
-			                         NULL, 0};
+		OptionRow rows[SWITCH_MAX + 4];
+		const char *headings[SWITCH_MAX + 4], *notes[SWITCH_MAX + 4];
+		const unsigned option_count = option_rows(rows, headings, switch_count, state);
+		if (selected >= option_count)
+			selected = option_count - 1;
+		AppMenuItem items[SWITCH_MAX + 4];
+		/* On the SSL and HTTP headings, while vitals' module is the one used: the section's first
+		 * switch (TLS, HTTP) isn't Off, its last state */
+		char ssl_note[64], http_note[64];
+		module_size_note(VITALS_MODULE_LIBSSL, ssl_note, sizeof(ssl_note));
+		module_size_note(VITALS_MODULE_LIBHTTP, http_note, sizeof(http_note));
+		for (unsigned r = 0; r < option_count; ++r) {
+			notes[r] = NULL;
+			if (headings[r] == NULL || rows[r].kind != ROW_SWITCH)
+				continue;
+			const ConsoleSwitch *s = console_switch(rows[r].index);
+			if (state[rows[r].index] + 1 == s->state_count)
+				continue;
+			if (same_section(headings[r], CONSOLE_SECTION_SSL))
+				notes[r] = ssl_note;
+			else if (same_section(headings[r], CONSOLE_SECTION_HTTP))
+				notes[r] = http_note;
 		}
-		items[debug_option] = (AppMenuItem){"Debug output", debug_purposes[debug_choice], debug_names[debug_choice],
-		                                    debug_choice == debug_level, debug_choice == 0,
-		                                    debug_choice == VITALS_DEBUG_LEVEL_COUNT - 1,
-		                                    debug_choice == 2   ? APP_TONE_RED
-		                                    : debug_choice == 1 ? APP_TONE_ORANGE
-		                                                        : APP_TONE_USUAL,
-		                                    NULL, 0};
-		const ConsoleSwitchState *log_chosen = &logs->states[log_state];
-		items[log_option] = (AppMenuItem){logs->label, log_chosen->meaning, log_chosen->name, log_state == log_saved, log_state == 0,
-		                                  log_state + 1 == logs->state_count, APP_TONE_USUAL, NULL, 0};
+		for (unsigned r = 0; r < option_count; ++r) {
+			switch (rows[r].kind) {
+			case ROW_SWITCH: {
+				unsigned i = rows[r].index;
+				const ConsoleSwitch *s = console_switch(i);
+				const ConsoleSwitchState *chosen = &s->states[state[i]];
+				items[r] = (AppMenuItem){s->label, chosen->meaning, chosen->name, state[i] == saved[i], state[i] == 0,
+				                         state[i] + 1 == s->state_count,
+				                         chosen->tone == CONSOLE_TONE_RED      ? APP_TONE_RED
+				                         : chosen->tone == CONSOLE_TONE_ORANGE ? APP_TONE_ORANGE
+				                                                               : APP_TONE_USUAL,
+				                         NULL, 0};
+				break;
+			}
+			case ROW_CRYPTO:
+				items[r] = (AppMenuItem){"Crypto", crypto_purposes[crypto_choice.full], crypto_names[crypto_choice.full],
+				                         installed && crypto_choice.full == installed_crypto.full,
+				                         crypto_choice.full == 0, crypto_choice.full == 1,
+				                         crypto_choice.full ? APP_TONE_ORANGE : APP_TONE_USUAL, NULL, 0};
+				break;
+			case ROW_EXCHANGE:
+				items[r] = (AppMenuItem){"Key exchange", exchange_purposes[crypto_choice.post_quantum],
+				                         exchange_names[crypto_choice.post_quantum],
+				                         installed && crypto_choice.post_quantum == installed_crypto.post_quantum,
+				                         crypto_choice.post_quantum == 0, crypto_choice.post_quantum == 1,
+				                         APP_TONE_USUAL, NULL, 0};
+				break;
+			case ROW_DEBUG:
+				items[r] = (AppMenuItem){"Debug output", debug_purposes[debug_choice], debug_names[debug_choice],
+				                         debug_choice == debug_level, debug_choice == 0,
+				                         debug_choice == VITALS_DEBUG_LEVEL_COUNT - 1,
+				                         debug_choice == 2   ? APP_TONE_RED
+				                         : debug_choice == 1 ? APP_TONE_ORANGE
+				                                             : APP_TONE_USUAL,
+				                         NULL, 0};
+				break;
+			case ROW_LOG: {
+				const ConsoleSwitchState *log_chosen = &logs->states[log_state];
+				items[r] = (AppMenuItem){logs->label, log_chosen->meaning, log_chosen->name, log_state == log_saved,
+				                         log_state == 0, log_state + 1 == logs->state_count, APP_TONE_USUAL, NULL, 0};
+				break;
+			}
+			}
+		}
 		if (redraw) {
 			static const AppHint hints[] = {
 			    {APP_GLYPH_DPAD, APP_GLYPH_STICK, "Choose"},
 			    {APP_GLYPH_START, APP_GLYPH_NONE, "Apply and reboot"},
 			    {APP_GLYPH_BACK, APP_GLYPH_NONE, "Back"},
 			};
-			AppOptions view = {status(), items, option_count, selected, hints, sizeof(hints) / sizeof(hints[0])};
+			/* As run_apply_options decides what to change; without an install, against the level and
+			 * crypto an install would keep */
+			int changed = log_state != log_saved;
+			for (unsigned i = 0; i < switch_count; ++i)
+				changed |= state[i] != saved[i];
+			const int level_now = installed ? debug_level : known_level;
+			const VitalsCrypto crypto_now = installed ? installed_crypto : known_crypto;
+			changed |= debug_choice != level_now || crypto_choice.full != crypto_now.full ||
+			           crypto_choice.post_quantum != crypto_now.post_quantum;
+			AppOptions view = {status(), items, option_count, selected, hints, sizeof(hints) / sizeof(hints[0]),
+			                   headings, notes, first, changed};
+			view.first = first = app_options_first(&view);
 			app_draw_options(canvas, &view);
 			platform_present(canvas);
 			redraw = 0;
@@ -358,28 +517,39 @@ static int run_options(void)
 			selected = next < 0 ? 0 : next >= (int)option_count ? option_count - 1 : (unsigned)next;
 			redraw = 1;
 		}
-		/* Left and Right stop at the ends: a switch's states in order (On first), the levels in order */
-		if (selected < switch_count && (pressed & PAD_LEFT) && state[selected] > 0) {
-			--state[selected];
+		/* Left and Right stop at the ends: a switch's states in order (On first), the levels in order;
+		 * Lite and classic on the Left, Full and post-quantum on the Right */
+		const OptionRow row = rows[selected];
+		const int left = (pressed & PAD_LEFT) != 0, right = (pressed & PAD_RIGHT) != 0;
+		if (row.kind == ROW_SWITCH && left && state[row.index] > 0) {
+			--state[row.index];
 			redraw = 1;
 		}
-		if (selected < switch_count && (pressed & PAD_RIGHT) && state[selected] + 1 < console_switch(selected)->state_count) {
-			++state[selected];
+		if (row.kind == ROW_SWITCH && right && state[row.index] + 1 < console_switch(row.index)->state_count) {
+			++state[row.index];
 			redraw = 1;
 		}
-		if (selected == debug_option && (pressed & PAD_LEFT) && debug_choice > 0) {
+		if (row.kind == ROW_CRYPTO && (left || right) && crypto_choice.full != right) {
+			crypto_choice.full = right;
+			redraw = 1;
+		}
+		if (row.kind == ROW_EXCHANGE && (left || right) && crypto_choice.post_quantum != right) {
+			crypto_choice.post_quantum = right;
+			redraw = 1;
+		}
+		if (row.kind == ROW_DEBUG && left && debug_choice > 0) {
 			--debug_choice;
 			redraw = 1;
 		}
-		if (selected == debug_option && (pressed & PAD_RIGHT) && debug_choice < VITALS_DEBUG_LEVEL_COUNT - 1) {
+		if (row.kind == ROW_DEBUG && right && debug_choice < VITALS_DEBUG_LEVEL_COUNT - 1) {
 			++debug_choice;
 			redraw = 1;
 		}
-		if (selected == log_option && (pressed & PAD_LEFT) && log_state > 0) {
+		if (row.kind == ROW_LOG && left && log_state > 0) {
 			--log_state;
 			redraw = 1;
 		}
-		if (selected == log_option && (pressed & PAD_RIGHT) && log_state + 1 < logs->state_count) {
+		if (row.kind == ROW_LOG && right && log_state + 1 < logs->state_count) {
 			++log_state;
 			redraw = 1;
 		}
@@ -393,8 +563,9 @@ static int run_options(void)
 			redraw = 1;
 		}
 		if (pressed & back_button) {
-			/* Nothing applied: the level the console has */
+			/* Nothing applied: the level and crypto the console has */
 			debug_choice = known_level;
+			crypto_choice = known_crypto;
 			return 0;
 		}
 		platform_sleep_ms(16);

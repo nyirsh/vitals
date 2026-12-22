@@ -1318,6 +1318,13 @@ static int connect_now(VsSsl *ssl)
 	ssl->handshake_done = 1;
 	VITALS_LOG("ssl %p connected %s %s", (void *)ssl, mbedtls_ssl_get_version(&ssl->tls),
 	       mbedtls_ssl_get_ciphersuite(&ssl->tls));
+#if VITALS_DEBUG >= 2
+	/* The heap after the handshake, as the PSP's and the Vita's: in use, and the most it has been */
+	VitalsPoolUse use;
+	if (vitals_pool_use(&use) == 0)
+		VITALS_VERBOSE("ssl %p heap: %u in use, at most %u of %u", (void *)ssl, (unsigned)(use.size - use.free_now),
+		       (unsigned)(use.size - use.lowest_free), (unsigned)use.size);
+#endif
 	return 1;
 }
 

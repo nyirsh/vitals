@@ -469,13 +469,12 @@ static void header(uint32_t *p, const AppStatus *s)
 #define CHOICE_ARROW_SIZE 16
 #define CHOICE_ARROW_DROP 2
 
-/* A menu's cards from y down; size 0 the tallest, 1 shorter, 2 shorter still */
-static void menu(uint32_t *p, const AppMenuItem *items, unsigned count, unsigned selected_item, int y, int size)
+/* One of a menu's cards at y; size 0 the tallest, 1 shorter, 2 shorter still */
+static void menu_item(uint32_t *p, const AppMenuItem *items, unsigned i, int selected, int y, int size)
 {
 	int compact = size >= 1, tight = size >= 2;
-	int height = Y(tight ? 46 : compact ? 54 : 62), step = Y(tight ? 50 : compact ? 62 : 72);
-	for (unsigned i = 0; i < count; ++i) {
-		int selected = i == selected_item;
+	int height = Y(tight ? 46 : compact ? 54 : 62);
+	{
 		card(p, X(28), y, X(904), height, selected ? highlight : panel);
 		if (selected)
 			rect(p, X(28), y + Y(12), 5, height - 2 * Y(12), blue);
@@ -499,8 +498,12 @@ static void menu(uint32_t *p, const AppMenuItem *items, unsigned count, unsigned
 			if (!items[i].choice_last)
 				text(p, x, label_y + CHOICE_ARROW_DROP, right, color, CHOICE_ARROW_SIZE);
 			x += width(right, CHOICE_ARROW_SIZE);
-			if (items[i].choice_current)
+			if (items[i].choice_current) {
 				text(p, x + X(12), label_y + Y(4), "(current)", faded, 16);
+				x += X(12) + width("(current)", 16);
+			}
+			if (items[i].value != NULL && items[i].value[0] != '\0')
+				text(p, x + X(18), label_y + Y(4), items[i].value, items[i].value_alert ? red : faded, 16);
 		} else if (items[i].value != NULL && items[i].value[0] != '\0') {
 			/* Small, as "(current)" is: "Last update: 2026-11-04", the date red when alert */
 			static const char lead[] = "Last update: ";
@@ -509,7 +512,100 @@ static void menu(uint32_t *p, const AppMenuItem *items, unsigned count, unsigned
 			text(p, x + width(lead, 16), label_y + Y(4), items[i].value, items[i].value_alert ? red : faded, 16);
 		}
 		text(p, X(48), y + Y(tight ? 25 : compact ? 30 : 37), items[i].description, faded, 16);
-		y += step;
+	}
+}
+
+/* A menu's cards from y down */
+static void menu(uint32_t *p, const AppMenuItem *items, unsigned count, unsigned selected_item, int y, int size)
+{
+	int step = Y(size >= 2 ? 50 : size >= 1 ? 62 : 72);
+	for (unsigned i = 0; i < count; ++i, y += step)
+		menu_item(p, items, i, i == selected_item, y, size);
+}
+
+/* The Options' list: tight cards from OPTIONS_TOP to OPTIONS_BOTTOM, a section's heading above its
+ * first card, and the heading of the one the list starts in at the top when it starts inside it
+ * (in the 960x544 units X and Y scale) */
+#define OPTIONS_TOP 135
+#define OPTIONS_BOTTOM 505
+#define OPTIONS_STEP 50
+#define OPTIONS_HEADING 24
+
+/* The item whose heading starts the section item i is in, or -1 */
+static int options_section_start(const AppOptions *o, unsigned i)
+{
+	if (o->sections == NULL)
+		return -1;
+	for (unsigned j = i + 1; j-- > 0;)
+		if (o->sections[j] != NULL)
+			return (int)j;
+	return -1;
+}
+
+static const char *options_section(const AppOptions *o, unsigned i)
+{
+	int start = options_section_start(o, i);
+	return start >= 0 ? o->sections[start] : NULL;
+}
+
+/* How tall items first to last are, shown from first */
+static int options_span(const AppOptions *o, unsigned first, unsigned last)
+{
+	int span = options_section(o, first) != NULL ? OPTIONS_HEADING : 0;
+	for (unsigned i = first; i <= last; ++i)
+		span += (i > first && o->sections != NULL && o->sections[i] != NULL ? OPTIONS_HEADING : 0) + OPTIONS_STEP;
+	return span - (OPTIONS_STEP - 46);
+}
+
+unsigned app_options_first(const AppOptions *o)
+{
+	if (o->count == 0)
+		return 0;
+	const int room = OPTIONS_BOTTOM - OPTIONS_TOP;
+	unsigned selected = o->selected < o->count ? o->selected : o->count - 1;
+	unsigned first = o->first < o->count ? o->first : o->count - 1;
+	if (selected < first)
+		first = selected;
+	while (first < selected && options_span(o, first, selected) > room)
+		++first;
+	/* Nothing left empty below when the list got shorter */
+	while (first > 0 && options_span(o, first - 1, o->count - 1) <= room)
+		--first;
+	return first;
+}
+
+static void options_list(uint32_t *p, const AppOptions *o)
+{
+	const int room = OPTIONS_BOTTOM - OPTIONS_TOP;
+	int y = OPTIONS_TOP;
+	for (unsigned i = o->first; i < o->count; ++i) {
+		int start = i == o->first ? options_section_start(o, i)
+		            : o->sections != NULL && o->sections[i] != NULL ? (int)i
+		                                                             : -1;
+		const char *heading = start >= 0 ? o->sections[start] : NULL;
+		const char *note = start >= 0 && o->section_notes != NULL ? o->section_notes[start] : NULL;
+		int need = (heading != NULL ? OPTIONS_HEADING : 0) + 46;
+		if (y + need > OPTIONS_TOP + room)
+			break;
+		if (heading != NULL) {
+			text(p, X(32), Y(y + 3), heading, blue, 15);
+			if (note != NULL && note[0] != '\0')
+				text(p, X(932) - width(note, 15), Y(y + 3), note, faded, 15);
+			y += OPTIONS_HEADING;
+		}
+		menu_item(p, o->items, i, i == o->selected, Y(y), 2);
+		y += OPTIONS_STEP;
+	}
+	/* Where the list is when it doesn't all fit: a bar at the right */
+	if (options_span(o, 0, o->count - 1) > room) {
+		int track = Y(room), total = options_span(o, 0, o->count - 1);
+		rect(p, X(938), Y(OPTIONS_TOP), 4, track, panel);
+		int thumb = track * room / total;
+		int above = o->first > 0 ? options_span(o, 0, o->first - 1) : 0;
+		int top = (track - thumb) * above / (total - room > 0 ? total - room : 1);
+		if (top > track - thumb)
+			top = track - thumb;
+		rect(p, X(938), Y(OPTIONS_TOP) + top, 4, thumb, dim_blue);
 	}
 }
 
@@ -541,11 +637,18 @@ void app_draw_options(uint32_t *p, const AppOptions *options)
 {
 	header(p, &options->status);
 	text(p, X(28), Y(97), "Options", white, 23);
-	/* The note on the title's line, at the right. The cards are the home screen's, whatever their
-	 * count: Options is on it only with seven items, which are drawn tight */
-	static const char note[] = "Reboot the console to apply the changes";
-	text(p, X(932) - width(note, 15), Y(104), note, muted, 15);
-	menu(p, options->items, options->count, options->selected, Y(135), 2);
+	/* On the title's line, at the right, once something is chosen that the console doesn't have:
+	 * START, on its key cap as in the bar below, applies it */
+	if (options->changed) {
+		static const char before[] = "Press ", after[] = "to apply the changes and reboot";
+		int x = X(932) - width(before, 16) - glyph_width(APP_GLYPH_START) - width(after, 16);
+		text(p, x, Y(102), before, amber, 16);
+		x += width(before, 16);
+		glyph(p, x, Y(104) + 1, APP_GLYPH_START);
+		x += glyph_width(APP_GLYPH_START);
+		text(p, x, Y(102), after, amber, 16);
+	}
+	options_list(p, options);
 	footer(p, options->hints, options->hint_count);
 }
 

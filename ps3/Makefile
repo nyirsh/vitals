@@ -2,10 +2,13 @@
 # console modules in the vitals-ps3-sdk Docker image, nyirsh/vitals-ps3-sdk from Docker Hub (docker
 # pulls it the first time; make pull gets a newer one; github.com/nyirsh/vitals-ps3-sdk builds it)
 #   make                    everything: the vitals app with all it carries (make app), as the Vita's
-#   make ssl [DEBUG=N]      only libssl (build/vitals-ssl, or -debugN: 1 the calls, the CA store, each
+#   make ssl [DEBUG=N] [CRYPTO=FULL] [PQ=ON]
+#                           only libssl (build/vitals-ssl, or -debugN: 1 the calls, the CA store, each
 #                           handshake's result, why a chain was refused, the server's alerts; 2 also
 #                           which CA the chain comes from, every read and write, the pool and the HTTP
-#                           headers that go by, secrets as their length)
+#                           headers that go by, secrets as their length); CRYPTO=FULL and PQ=ON
+#                           builds go in their own folders, build/vitals-ssl-full-pq-debugN and the like
+#                           (the suffix -full, -pq or -full-pq before the debug level's)
 #   make http [DEBUG=N] [USER_AGENT=...]   vitals' libhttp (build/vitals-http, or -debugN: 1 calls
 #                           and handshakes, 2 also sockets, cookies, reads and header values, secrets as
 #                           their length); USER_AGENT replaces "libhttp/4.9.3-000 (CellOS)" in the
@@ -22,8 +25,12 @@
 #                           -debugN's (1 what it did, 2 also where it is)
 #   make http-probe         the libhttp probe (build/http-probe); tools/http_probe.sh runs it in RPCS3
 #   make app [SIGNED=1]     the vitals app, build/vitals-app/vitals-app.pkg: the three debug levels'
-#                           builds of libssl, libhttp, the boot plugin (XMB=1) and its XMB image and the DNS kernel plugin, Mozilla's CA bundle, the example
-#                           redirects.txt and dns.txt and the changelog inside
+#                           builds of libhttp, the boot plugin (XMB=1) and the DNS kernel plugin, and of
+#                           libssl each of its four crypto builds at each level (Lite or Full, classic
+#                           or post-quantum key exchange: twelve) with an XMB image each, Mozilla's CA
+#                           bundle, the example redirects.txt and dns.txt and the changelog inside. The
+#                           app's Options pick the debug level, Crypto (Lite, Full) and Key exchange
+#                           (Classic, Post-quantum); Lite and Classic are the defaults
 #   make update-certs       refreshes both apps' Mozilla CA bundle (shared/assets/) from curl, checked
 #                           against curl's SHA-256; review and commit the result
 #   make preview            the app's screens drawn on this Mac with made-up data (build/preview/), at
@@ -32,9 +39,11 @@
 #                           the libhttp probe against vitals' libhttp and libssl (PS3DK's cell/http
 #                           and cell/ssl headers copied out of the SDK image first), the app's
 #                           (vitals-app/tests)
-#   make xmb-image [DEBUG=N]   libssl and libhttp as one image for the XMB's own code (build/xmb_image.bin)
+#   make xmb-image [DEBUG=N] [CRYPTO=FULL] [PQ=ON]   libssl and libhttp as one image for the XMB's own
+#                           code (build/xmb_image.bin, or with libssl's suffix: xmb_image-pq-debug1.bin);
+#                           none for a libssl too big for the XMB's block (Full but at debug level 0 with the classic key exchange)
 #   make rpcs3 APP=<app.elf> [DEBUG=N] [SECONDS=60]   runs the app in RPCS3 with that libssl in Sony's place
-#   make install [DEBUG=N] [SIGNED=1]   puts that libssl and libhttp, the boot plugin (XMB=1) and its XMB image, the DNS
+#   make install [DEBUG=N] [CRYPTO=FULL] [PQ=ON] [SIGNED=1]   puts that libssl and libhttp, the boot plugin (XMB=1) and its XMB image, the DNS
 #                           kernel plugin, Mozilla's CA bundle and the example lists on the console
 #                           (tools/ps3_comms.py); not SIGNED=1 on a console: the PlayStation Store
 #                           app hangs on a black screen loading the real-signed libssl and libhttp
@@ -46,7 +55,9 @@
 #   make editor             VS Code's navigation and errors with the image's headers (after make)
 # CRYPTO=FULL (any of these) builds Mbed TLS's full crypto set at -O2, as before; LITE, the default,
 # leaves out what no console client needs and builds it smaller; CIPHERS=LITE|FULL and OPTIMIZE=SIZE|SPEED
-# set each half on its own (../shared/mbedtls/crypto.mk)
+# set each half on its own (../shared/mbedtls/crypto.mk); PQ=ON builds in TLS 1.3's post-quantum key
+# exchange (X25519MLKEM768, offered first), OFF the default. They make libssl's builds (make app builds
+# them all) and the app's own Mbed TLS
 # The console is PS3_HOST in the repository's .env (cp ../.env.example ../.env), or make's or the environment's PS3_HOST
 
 DEBUG ?= 0
@@ -70,7 +81,12 @@ include ../shared/mbedtls/crypto.mk
 # The console: on make's command line (make reboot PS3_HOST=...), else tools/ps3_comms.py reads ../.env
 $(foreach v,PS3_HOST PS3_PORT PS3_HTTP_PORT,$(if $($(v)),$(eval export $(v))))
 
-SSL_DIR = build/vitals-ssl$(if $(filter-out 0,$(DEBUG)),-debug$(DEBUG))
+# A build's suffix for its debug level, and libssl's for its crypto, as the app names its files
+# (shared/app/installed.h's vitals_crypto_suffix): "", -pq, -full, -full-pq; CIPHERS and OPTIMIZE set
+# apart from CRYPTO's pairs add -full-size or -speed, folders of their own too
+DEBUG_SUFFIX = $(if $(filter-out 0,$(DEBUG)),-debug$(DEBUG))
+CRYPTO_SUFFIX = $(if $(filter FULL,$(CIPHERS)),-full)$(if $(filter-out $(if $(filter FULL,$(CIPHERS)),SPEED,SIZE),$(OPTIMIZE)),-$(if $(filter SPEED,$(OPTIMIZE)),speed,size))$(if $(filter ON,$(PQ)),-pq)
+SSL_DIR = build/vitals-ssl$(CRYPTO_SUFFIX)$(DEBUG_SUFFIX)
 SSL_MODULE = $(SSL_DIR)/libssl.fake.sprx
 HTTP_DIR = build/vitals-http$(if $(filter-out 0,$(DEBUG)),-debug$(DEBUG))
 BOOT_DIR = build/vitals-boot$(if $(filter-out 0,$(DEBUG)),-debug$(DEBUG))$(if $(filter 1,$(XMB)),-xmb)$(if $(filter dry,$(XMB)),-xmb-dry-run)
@@ -85,7 +101,8 @@ BUNDLE = ../shared/assets/mozilla-certs.pem
 SPRX = $(if $(filter 1,$(SIGNED)),.sprx,.fake.sprx)
 APP_STAGING = build/vitals-app/pkg_files
 VERSION = $(shell cat ../VERSION)
-INSTALL_FLAGS =$(if $(filter 1,$(SIGNED)),--signed) $(if $(filter-out 0,$(DEBUG)),--debug $(DEBUG))
+INSTALL_FLAGS =$(if $(filter 1,$(SIGNED)),--signed) $(if $(filter-out 0,$(DEBUG)),--debug $(DEBUG)) \
+	$(if $(filter FULL,$(CIPHERS)),--crypto full) $(if $(filter ON,$(PQ)),--pq)
 
 all: app
 
@@ -115,11 +132,13 @@ http-burst:
 		-DCMAKE_TOOLCHAIN_FILE=$(TOOLCHAIN) && cmake --build build/http-burst'
 
 # libssl and libhttp as one image for the XMB's own code, in place of its SSL-C and libhttp
-# (vitals-xmb/tools/xmb_image.py): build/xmb_image[-debugN].bin, from that level's modules
-XMB_IMAGE = build/xmb_image$(if $(filter-out 0,$(DEBUG)),-debug$(DEBUG)).bin
+# (vitals-xmb/tools/xmb_image.py): build/xmb_image[-full][-pq][-debugN].bin, from that libssl and that
+# level's libhttp. None when they're too big for the XMB's block (CRYPTO=FULL but with DEBUG=0 and PQ=OFF): the
+# XMB then gets the Lite build's image of the same key exchange and level (the app, ps3_comms.py)
+XMB_IMAGE = build/xmb_image$(CRYPTO_SUFFIX)$(DEBUG_SUFFIX).bin
 xmb-image: ssl http
-	python3 vitals-xmb/tools/xmb_image.py --libssl $(SSL_DIR)/libssl.prx --libhttp $(HTTP_DIR)/libhttp.prx \
-		--out $(XMB_IMAGE)
+	python3 vitals-xmb/tools/xmb_image.py --skip-too-big --libssl $(SSL_DIR)/libssl.prx \
+		--libhttp $(HTTP_DIR)/libhttp.prx --out $(XMB_IMAGE)
 
 # The crypto timing (tests/crypto-timing): what a handshake's key exchange and signature checks cost on
 # the PS3; its lines go to /dev_hdd0/vitals-timing/vitals-timing.txt
@@ -137,18 +156,18 @@ plugin: $(if $(filter 1 dry,$(XMB)),xmb-image)
 		"-DVITALS_XMB_MODULES=$(if $(filter 1 dry,$(XMB)),/src/ps3/$(SSL_DIR)/libssl.prx;/src/ps3/$(HTTP_DIR)/libhttp.prx)" \
 		&& cmake --build $(BOOT_DIR)'
 
-# The app carries every debug level's libssl, libhttp, boot plugin (the XMB build, with the XMB image
-# made from that level's libssl and libhttp) and DNS plugin, so all fifteen are built first
+# The app carries every debug level's libhttp, boot plugin (the XMB build) and DNS plugin, and every
+# libssl build (four crypto builds at each level: make app-libssl) with the XMB image made from it and
+# that level's libhttp, so all twenty-one modules are built first. The boot plugin is one per level
+# whatever libssl's crypto: what it takes from libssl, its imports (vitals-boot/CMakeLists.txt), is the
+# same in all four
 app:
-	$(MAKE) ssl DEBUG=0
-	$(MAKE) ssl DEBUG=1
-	$(MAKE) ssl DEBUG=2
 	$(MAKE) http DEBUG=0
 	$(MAKE) http DEBUG=1
 	$(MAKE) http DEBUG=2
-	$(MAKE) plugin DEBUG=0 XMB=1
-	$(MAKE) plugin DEBUG=1 XMB=1
-	$(MAKE) plugin DEBUG=2 XMB=1
+	$(MAKE) plugin DEBUG=0 XMB=1 CRYPTO=LITE PQ=OFF
+	$(MAKE) plugin DEBUG=1 XMB=1 CRYPTO=LITE PQ=OFF
+	$(MAKE) plugin DEBUG=2 XMB=1 CRYPTO=LITE PQ=OFF
 	$(MAKE) dns-plugin DEBUG=0
 	$(MAKE) dns-plugin DEBUG=1
 	$(MAKE) dns-plugin DEBUG=2
@@ -156,18 +175,14 @@ app:
 	@# The package's rule doesn't see the staged files change: without the old package, it's built again
 	rm -f build/vitals-app/vitals-app*.pkg
 	mkdir -p $(APP_STAGING)/USRDIR
-	cp build/vitals-ssl/libssl$(SPRX) $(APP_STAGING)/USRDIR/libssl.sprx
-	cp build/vitals-ssl-debug1/libssl$(SPRX) $(APP_STAGING)/USRDIR/libssl-debug1.sprx
-	cp build/vitals-ssl-debug2/libssl$(SPRX) $(APP_STAGING)/USRDIR/libssl-debug2.sprx
+	for crypto in LITE FULL; do for pq in OFF ON; do for level in 0 1 2; do \
+		$(MAKE) app-libssl CRYPTO=$$crypto PQ=$$pq DEBUG=$$level || exit 1; done; done; done
 	cp build/vitals-http/libhttp$(SPRX) $(APP_STAGING)/USRDIR/libhttp.sprx
 	cp build/vitals-http-debug1/libhttp$(SPRX) $(APP_STAGING)/USRDIR/libhttp-debug1.sprx
 	cp build/vitals-http-debug2/libhttp$(SPRX) $(APP_STAGING)/USRDIR/libhttp-debug2.sprx
 	cp build/vitals-boot-xmb/vitals_boot$(SPRX) $(APP_STAGING)/USRDIR/vitals_boot.sprx
 	cp build/vitals-boot-debug1-xmb/vitals_boot$(SPRX) $(APP_STAGING)/USRDIR/vitals_boot-debug1.sprx
 	cp build/vitals-boot-debug2-xmb/vitals_boot$(SPRX) $(APP_STAGING)/USRDIR/vitals_boot-debug2.sprx
-	cp build/xmb_image.bin $(APP_STAGING)/USRDIR/xmb_image.bin
-	cp build/xmb_image-debug1.bin $(APP_STAGING)/USRDIR/xmb_image-debug1.bin
-	cp build/xmb_image-debug2.bin $(APP_STAGING)/USRDIR/xmb_image-debug2.bin
 	cp build/vitals-dns/vitals_dns.bin $(APP_STAGING)/USRDIR/vitals_dns.bin
 	cp build/vitals-dns-debug1/vitals_dns.bin $(APP_STAGING)/USRDIR/vitals_dns-debug1.bin
 	cp build/vitals-dns-debug2/vitals_dns.bin $(APP_STAGING)/USRDIR/vitals_dns-debug2.bin
@@ -182,6 +197,17 @@ app:
 	cp vitals-app/pkg/PIC0.PNG vitals-app/pkg/PIC1.PNG vitals-app/pkg/PIC2.PNG $(APP_STAGING)/
 	$(DOCKER) '$(ENV) && cmake -Wno-deprecated -G Ninja -S vitals-app -B build/vitals-app $(CRYPTO_CMAKE) -DCMAKE_TOOLCHAIN_FILE=$(TOOLCHAIN) -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
 		-DSTAGING=/src/ps3/$(APP_STAGING) && cmake --build build/vitals-app'
+
+# One libssl build, of CRYPTO, PQ and DEBUG, into the app's staging as libssl<crypto><debug>.sprx with
+# its XMB image, xmb_image<crypto><debug>.bin, when it fits the XMB's block (make app, which builds that
+# level's libhttp first; the app installs the Lite build's image of the same key exchange and level
+# for one that doesn't)
+app-libssl: ssl
+	python3 vitals-xmb/tools/xmb_image.py --skip-too-big --libssl $(SSL_DIR)/libssl.prx \
+		--libhttp $(HTTP_DIR)/libhttp.prx --out $(XMB_IMAGE)
+	mkdir -p $(APP_STAGING)/USRDIR
+	cp $(SSL_DIR)/libssl$(SPRX) $(APP_STAGING)/USRDIR/libssl$(CRYPTO_SUFFIX)$(DEBUG_SUFFIX).sprx
+	if [ -f $(XMB_IMAGE) ]; then cp $(XMB_IMAGE) $(APP_STAGING)/USRDIR/xmb_image$(CRYPTO_SUFFIX)$(DEBUG_SUFFIX).bin; fi
 
 # The screens as BMPs and PNGs (sips), with CoreText's Helvetica Neue for the PS3's font
 preview:
@@ -213,6 +239,7 @@ rpcs3: ssl
 
 # The boot plugin as the app installs it, the XMB build (with its image)
 install: ssl http dns-plugin
+	$(if $(filter-out x x-pq x-full x-full-pq,x$(CRYPTO_SUFFIX)),$(error make install: CRYPTO=LITE|FULL and PQ, not CIPHERS or OPTIMIZE apart))
 	$(MAKE) plugin XMB=1
 	python3 tools/ps3_comms.py install $(INSTALL_FLAGS)
 
@@ -236,9 +263,9 @@ editor:
 pull:
 	docker pull $(IMAGE)
 
-# Every build folder (each debug level's and the XMB builds' too); not build/'s other files
+# Every build folder (each debug level's and crypto's, and the XMB builds' too); not build/'s other files
 clean:
-	rm -rf build/vitals-ssl build/vitals-ssl-debug* build/vitals-boot build/vitals-boot-* build/vitals-dns \
+	rm -rf build/vitals-ssl build/vitals-ssl-* build/vitals-boot build/vitals-boot-* build/vitals-dns \
 		build/vitals-dns-debug* build/vitals-http build/vitals-http-debug* build/vitals-app build/http-probe build/preview \
 		build/tests-host build/vitals-app-tests
 
@@ -249,4 +276,4 @@ build/ps3dk-include/cell/http.h:
 		tar cf - cell/http.h cell/http cell/ssl.h cell/ssl cell/rtc.h cell/error.h' | tar xf - -C build/ps3dk-include
 	$(DOCKER) 'cat /opt/ps3dk-src/LICENSE' > build/ps3dk-include/LICENSE
 
-.PHONY: dns-plugin update-certs all ssl http xmb-image http-probe http-burst crypto-timing plugin app upload-app preview test rpcs3 install uninstall reboot log app-log status fetch pull editor clean
+.PHONY: dns-plugin update-certs all ssl http xmb-image http-probe http-burst crypto-timing plugin app app-libssl upload-app preview test rpcs3 install uninstall reboot log app-log status fetch pull editor clean

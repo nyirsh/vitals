@@ -73,6 +73,11 @@ BRIDGE = (0x7C0802A6, 0xF8010010, 0xF821FF81, 0xF8410028, 0x800B0000, 0x804B0004
 ISLAND_WORDS = 6
 
 
+class TooBig(SystemExit):
+    """The modules' code doesn't fit the XMB's block (a SystemExit, so it ends the script with its
+    message unless --skip-too-big catches it)"""
+
+
 def lis(register, value):
     return 0x3C000000 | register << 21 | (value & 0xFFFF)
 
@@ -237,7 +242,7 @@ def build(libssl, libhttp, defines, xmb_exports):
     keep = align(islands + 4 * ISLAND_WORDS * len(xmb_exports), 16)
     code_end = keep + defines["XMB_KEEP_SIZE"]
     if code_end > block_end:
-        sys.exit(f"the image's code ends at {code_end:#x}, past the block's end at {block_end:#x}")
+        raise TooBig(f"the image's code ends at {code_end:#x}, past the block's end at {block_end:#x}")
     data_offsets, size = [], 0
     for module in modules:
         size = align(size, module.data_align, module.data_vaddr % module.data_align)
@@ -384,9 +389,21 @@ def main():
     parser.add_argument("--libhttp", required=True)
     parser.add_argument("--header", default=os.path.join(HERE, "..", "src", "xmb_493.h"))
     parser.add_argument("--out", required=True)
+    # make app: a libssl build too big for the block (Full crypto, but for its classic release build) gets no image,
+    # and the app gives the XMB the Lite build's of the same key exchange and level instead
+    parser.add_argument("--skip-too-big", action="store_true",
+                        help="when the code doesn't fit the block, say so, delete --out and succeed")
     arguments = parser.parse_args()
     defines, xmb_exports = read_header(arguments.header)
-    image, layout = build(Module(arguments.libssl), Module(arguments.libhttp), defines, xmb_exports)
+    try:
+        image, layout = build(Module(arguments.libssl), Module(arguments.libhttp), defines, xmb_exports)
+    except TooBig as too_big:
+        if not arguments.skip_too_big:
+            raise
+        if os.path.exists(arguments.out):
+            os.remove(arguments.out)
+        print(f"{arguments.out}: none, {too_big.code}")
+        return
     with open(arguments.out, "wb") as file:
         file.write(image)
     parts = parse(image)

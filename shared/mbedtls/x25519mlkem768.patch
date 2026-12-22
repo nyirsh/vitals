@@ -1,0 +1,311 @@
+vitals: TLS 1.3's post-quantum hybrid key exchange, X25519MLKEM768 (draft-ietf-tls-ecdhe-mlkem),
+client side, offered first when MBEDTLS_SSL_X25519MLKEM768 is defined (crypto.cmake's VITALS_PQ):
+its key share is ML-KEM-768's public key then X25519's, the server's ML-KEM-768's ciphertext then
+X25519's, and the shared secret ML-KEM's then X25519's. ML-KEM itself is x25519mlkem768.c's
+(mlkem-native). Without the option, nothing changes.
+
+diff --color -ru a/include/mbedtls/ssl.h b/include/mbedtls/ssl.h
+--- a/include/mbedtls/ssl.h	2026-12-21 21:00:56
++++ b/include/mbedtls/ssl.h	2026-12-21 21:01:22
+@@ -231,6 +231,9 @@
+ #define MBEDTLS_SSL_IANA_TLS_GROUP_BP512R1       0x001C
+ #define MBEDTLS_SSL_IANA_TLS_GROUP_X25519        0x001D
+ #define MBEDTLS_SSL_IANA_TLS_GROUP_X448          0x001E
++/* vitals: the post-quantum hybrid of ML-KEM-768 and X25519 (draft-ietf-tls-ecdhe-mlkem), offered
++ * with MBEDTLS_SSL_X25519MLKEM768 */
++#define MBEDTLS_SSL_IANA_TLS_GROUP_X25519MLKEM768 0x11EC
+ /* Finite Field Groups (DHE) */
+ #define MBEDTLS_SSL_IANA_TLS_GROUP_FFDHE2048     0x0100
+ #define MBEDTLS_SSL_IANA_TLS_GROUP_FFDHE3072     0x0101
+diff --color -ru a/library/ssl_client.c b/library/ssl_client.c
+--- a/library/ssl_client.c	2026-12-21 21:00:56
++++ b/library/ssl_client.c	2026-12-21 21:01:59
+@@ -265,6 +265,9 @@
+                 propose_group = 1;
+             }
+ #endif
++            if (mbedtls_ssl_tls13_named_group_is_hybrid(*group_list)) {
++                propose_group = 1;
++            }
+         }
+ #endif /* MBEDTLS_SSL_TLS1_3_KEY_EXCHANGE_MODE_SOME_EPHEMERAL_ENABLED */
+ 
+diff --color -ru a/library/ssl_misc.h b/library/ssl_misc.h
+--- a/library/ssl_misc.h	2026-12-21 21:00:56
++++ b/library/ssl_misc.h	2026-12-21 21:01:22
+@@ -10,6 +10,12 @@
+ #ifndef MBEDTLS_SSL_MISC_H
+ #define MBEDTLS_SSL_MISC_H
+ 
++/* vitals: ML-KEM-768's sizes (FIPS 203), for X25519MLKEM768 */
++#define MBEDTLS_SSL_MLKEM768_PUBLIC_KEY_BYTES    1184
++#define MBEDTLS_SSL_MLKEM768_SECRET_KEY_BYTES    2400
++#define MBEDTLS_SSL_MLKEM768_CIPHERTEXT_BYTES    1088
++#define MBEDTLS_SSL_MLKEM768_SHARED_SECRET_BYTES 32
++
+ #include "mbedtls_common.h"
+ #include "mbedtls/build_info.h"
+ 
+@@ -762,6 +768,14 @@
+     size_t xxdh_psa_peerkey_len;
+ #endif /* MBEDTLS_KEY_EXCHANGE_SOME_XXDH_PSA_ANY_ENABLED */
+ 
++#if defined(MBEDTLS_SSL_X25519MLKEM768)
++    /* vitals: X25519MLKEM768's ML-KEM half, its X25519 half being the xxdh fields' (X25519): the
++     * secret key from the ClientHello to the ServerHello, then the shared secret it decapsulated */
++    unsigned char *mlkem_secret_key;
++    unsigned char mlkem_shared_secret[MBEDTLS_SSL_MLKEM768_SHARED_SECRET_BYTES];
++    uint8_t mlkem_shared_secret_ready;
++#endif
++
+ #if defined(MBEDTLS_KEY_EXCHANGE_ECJPAKE_ENABLED)
+     psa_pake_operation_t psa_pake_ctx;        /*!< EC J-PAKE key exchange */
+     mbedtls_svc_key_id_t psa_pake_password;
+@@ -2198,6 +2212,19 @@
+                                          size_t *olen);
+ 
+ /*
++ * vitals: ML-KEM-768 for X25519MLKEM768 (the vitals build's x25519mlkem768.c, on mlkem-native):
++ * a key pair from PSA's random generator, its secret key allocated with mbedtls_calloc (freed with
++ * mbedtls_ssl_mlkem768_free_secret_key), and decapsulation; 0, or an MBEDTLS_ERR_SSL_ error
++ */
++int mbedtls_ssl_mlkem768_keypair(unsigned char public_key[MBEDTLS_SSL_MLKEM768_PUBLIC_KEY_BYTES],
++                                 unsigned char **secret_key);
++int mbedtls_ssl_mlkem768_decapsulate(
++    unsigned char shared_secret[MBEDTLS_SSL_MLKEM768_SHARED_SECRET_BYTES],
++    const unsigned char ciphertext[MBEDTLS_SSL_MLKEM768_CIPHERTEXT_BYTES],
++    const unsigned char *secret_key);
++void mbedtls_ssl_mlkem768_free_secret_key(unsigned char *secret_key);
++
++/*
+  * Helper functions for NamedGroup.
+  */
+ static inline int mbedtls_ssl_tls12_named_group_is_ecdhe(uint16_t named_group)
+@@ -2232,6 +2259,17 @@
+            named_group <= MBEDTLS_SSL_IANA_TLS_GROUP_FFDHE8192;
+ }
+ 
++/* vitals: whether a group is X25519MLKEM768, when it's built in (its X25519 half needs Curve25519) */
++static inline int mbedtls_ssl_tls13_named_group_is_hybrid(uint16_t named_group)
++{
++#if defined(MBEDTLS_SSL_X25519MLKEM768) && defined(PSA_WANT_ECC_MONTGOMERY_255)
++    return named_group == MBEDTLS_SSL_IANA_TLS_GROUP_X25519MLKEM768;
++#else
++    (void) named_group;
++    return 0;
++#endif
++}
++
+ static inline int mbedtls_ssl_named_group_is_offered(
+     const mbedtls_ssl_context *ssl, uint16_t named_group)
+ {
+@@ -2252,6 +2290,9 @@
+ 
+ static inline int mbedtls_ssl_named_group_is_supported(uint16_t named_group)
+ {
++    if (mbedtls_ssl_tls13_named_group_is_hybrid(named_group)) {
++        return 1;
++    }
+ #if defined(PSA_WANT_ALG_ECDH)
+     if (mbedtls_ssl_tls13_named_group_is_ecdhe(named_group)) {
+         if (mbedtls_ssl_get_ecp_group_id_from_tls_id(named_group) !=
+diff --color -ru a/library/ssl_tls.c b/library/ssl_tls.c
+--- a/library/ssl_tls.c	2026-12-21 21:00:56
++++ b/library/ssl_tls.c	2026-12-21 21:01:22
+@@ -2423,6 +2423,10 @@
+  * about this list.
+  */
+ static const uint16_t ssl_preset_default_groups[] = {
++#if defined(MBEDTLS_SSL_X25519MLKEM768) && defined(PSA_WANT_ECC_MONTGOMERY_255)
++    /* vitals: first, so it's the key share a TLS 1.3 ClientHello carries */
++    MBEDTLS_SSL_IANA_TLS_GROUP_X25519MLKEM768,
++#endif
+ #if defined(PSA_WANT_ECC_MONTGOMERY_255)
+     MBEDTLS_SSL_IANA_TLS_GROUP_X25519,
+ #endif
+@@ -4593,6 +4597,10 @@
+         psa_destroy_key(handshake->xxdh_psa_privkey);
+     }
+ #endif /* MBEDTLS_KEY_EXCHANGE_SOME_XXDH_PSA_ANY_ENABLED */
++#if defined(MBEDTLS_SSL_X25519MLKEM768)
++    mbedtls_ssl_mlkem768_free_secret_key(handshake->mlkem_secret_key);
++    handshake->mlkem_secret_key = NULL;
++#endif
+ 
+ #if defined(MBEDTLS_SSL_PROTO_TLS1_3)
+     mbedtls_ssl_transform_free(handshake->transform_handshake);
+diff --color -ru a/library/ssl_tls13_client.c b/library/ssl_tls13_client.c
+--- a/library/ssl_tls13_client.c	2026-12-21 21:00:56
++++ b/library/ssl_tls13_client.c	2026-12-21 21:16:07
+@@ -181,10 +181,16 @@
+ 
+ #if defined(MBEDTLS_SSL_TLS1_3_KEY_EXCHANGE_MODE_SOME_EPHEMERAL_ENABLED)
+     if (mbedtls_ssl_tls13_named_group_is_ecdhe(group_id) ||
+-        mbedtls_ssl_tls13_named_group_is_ffdh(group_id)) {
++        mbedtls_ssl_tls13_named_group_is_ffdh(group_id) ||
++        mbedtls_ssl_tls13_named_group_is_hybrid(group_id)) {
+         int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
+         psa_status_t status = PSA_ERROR_CORRUPTION_DETECTED;
+ 
++#if defined(MBEDTLS_SSL_X25519MLKEM768)
++        mbedtls_ssl_mlkem768_free_secret_key(ssl->handshake->mlkem_secret_key);
++        ssl->handshake->mlkem_secret_key = NULL;
++#endif
++
+         /* Destroy generated private key. */
+         status = psa_destroy_key(ssl->handshake->xxdh_psa_privkey);
+         if (status != PSA_SUCCESS) {
+@@ -223,6 +229,10 @@
+     }
+ 
+     for (; *group_list != 0; group_list++) {
++        if (mbedtls_ssl_tls13_named_group_is_hybrid(*group_list)) {
++            *group_id = *group_list;
++            return 0;
++        }
+ #if defined(PSA_WANT_ALG_ECDH)
+         if ((mbedtls_ssl_get_psa_curve_info_from_tls_id(
+                  *group_list, NULL, NULL) == PSA_SUCCESS) &&
+@@ -286,7 +296,8 @@
+     /* HRR could already have requested something else. */
+     group_id = ssl->handshake->offered_group_id;
+     if (!mbedtls_ssl_tls13_named_group_is_ecdhe(group_id) &&
+-        !mbedtls_ssl_tls13_named_group_is_ffdh(group_id)) {
++        !mbedtls_ssl_tls13_named_group_is_ffdh(group_id) &&
++        !mbedtls_ssl_tls13_named_group_is_hybrid(group_id)) {
+         MBEDTLS_SSL_PROC_CHK(ssl_tls13_get_default_group_id(ssl,
+                                                             &group_id));
+     }
+@@ -328,6 +339,33 @@
+         MBEDTLS_PUT_UINT16_BE(key_exchange_len, group, 2);
+     } else
+ #endif /* PSA_WANT_ALG_ECDH || PSA_WANT_ALG_FFDH */
++#if defined(MBEDTLS_SSL_X25519MLKEM768)
++    if (mbedtls_ssl_tls13_named_group_is_hybrid(group_id)) {
++        /* vitals: X25519MLKEM768's key_exchange is ML-KEM-768's public key, then X25519's */
++        unsigned char *group = p;
++        size_t x25519_len = 0;
++
++        MBEDTLS_SSL_CHK_BUF_PTR(p, end, 4 + MBEDTLS_SSL_MLKEM768_PUBLIC_KEY_BYTES);
++        p += 4;
++        mbedtls_ssl_mlkem768_free_secret_key(ssl->handshake->mlkem_secret_key);
++        ssl->handshake->mlkem_secret_key = NULL;
++        ssl->handshake->mlkem_shared_secret_ready = 0;
++        ret = mbedtls_ssl_mlkem768_keypair(p, &ssl->handshake->mlkem_secret_key);
++        if (ret != 0) {
++            return ret;
++        }
++        p += MBEDTLS_SSL_MLKEM768_PUBLIC_KEY_BYTES;
++        ret = mbedtls_ssl_tls13_generate_and_write_xxdh_key_exchange(
++            ssl, MBEDTLS_SSL_IANA_TLS_GROUP_X25519, p, end, &x25519_len);
++        if (ret != 0) {
++            MBEDTLS_SSL_DEBUG_MSG(1, ("client hello: failed generating X25519MLKEM768's X25519"));
++            return ret;
++        }
++        p += x25519_len;
++        MBEDTLS_PUT_UINT16_BE(group_id, group, 0);
++        MBEDTLS_PUT_UINT16_BE(MBEDTLS_SSL_MLKEM768_PUBLIC_KEY_BYTES + x25519_len, group, 2);
++    } else
++#endif /* MBEDTLS_SSL_X25519MLKEM768 */
+     if (0 /* other KEMs? */) {
+         /* Do something */
+     } else {
+@@ -407,6 +445,10 @@
+         if (*group_list != selected_group) {
+             continue;
+         }
++        if (mbedtls_ssl_tls13_named_group_is_hybrid(*group_list)) {
++            found = 1;
++            break;
++        }
+ #if defined(PSA_WANT_ALG_ECDH)
+         if (mbedtls_ssl_tls13_named_group_is_ecdhe(*group_list)) {
+             if (mbedtls_ssl_get_psa_curve_info_from_tls_id(
+@@ -504,6 +546,36 @@
+         }
+     } else
+ #endif /* MBEDTLS_SSL_TLS1_3_KEY_EXCHANGE_MODE_SOME_EPHEMERAL_ENABLED */
++#if defined(MBEDTLS_SSL_X25519MLKEM768)
++    if (mbedtls_ssl_tls13_named_group_is_hybrid(group)) {
++        /* vitals: X25519MLKEM768's server share is ML-KEM-768's ciphertext, then X25519's public
++         * key; the ciphertext is decapsulated here, the X25519 half kept as an X25519 share */
++        mbedtls_ssl_handshake_params *handshake = ssl->handshake;
++        uint16_t length;
++
++        MBEDTLS_SSL_CHK_BUF_READ_PTR(p, end, 2);
++        length = MBEDTLS_GET_UINT16_BE(p, 0);
++        p += 2;
++        MBEDTLS_SSL_CHK_BUF_READ_PTR(p, end, length);
++        if (length != MBEDTLS_SSL_MLKEM768_CIPHERTEXT_BYTES + 32 ||
++            handshake->mlkem_secret_key == NULL) {
++            MBEDTLS_SSL_PEND_FATAL_ALERT(MBEDTLS_SSL_ALERT_MSG_ILLEGAL_PARAMETER,
++                                         MBEDTLS_ERR_SSL_ILLEGAL_PARAMETER);
++            return MBEDTLS_ERR_SSL_ILLEGAL_PARAMETER;
++        }
++        ret = mbedtls_ssl_mlkem768_decapsulate(handshake->mlkem_shared_secret, p,
++                                               handshake->mlkem_secret_key);
++        mbedtls_ssl_mlkem768_free_secret_key(handshake->mlkem_secret_key);
++        handshake->mlkem_secret_key = NULL;
++        if (ret != 0) {
++            return ret;
++        }
++        handshake->mlkem_shared_secret_ready = 1;
++        p += MBEDTLS_SSL_MLKEM768_CIPHERTEXT_BYTES;
++        handshake->xxdh_psa_peerkey_len = length - MBEDTLS_SSL_MLKEM768_CIPHERTEXT_BYTES;
++        memcpy(handshake->xxdh_psa_peerkey, p, handshake->xxdh_psa_peerkey_len);
++    } else
++#endif /* MBEDTLS_SSL_X25519MLKEM768 */
+     if (0 /* other KEMs? */) {
+         /* Do something */
+     } else {
+diff --color -ru a/library/ssl_tls13_keys.c b/library/ssl_tls13_keys.c
+--- a/library/ssl_tls13_keys.c	2026-12-21 21:00:56
++++ b/library/ssl_tls13_keys.c	2026-12-21 21:01:59
+@@ -1431,10 +1431,11 @@
+      */
+     if (mbedtls_ssl_tls13_key_exchange_mode_with_ephemeral(ssl)) {
+         if (mbedtls_ssl_tls13_named_group_is_ecdhe(handshake->offered_group_id) ||
+-            mbedtls_ssl_tls13_named_group_is_ffdh(handshake->offered_group_id)) {
++            mbedtls_ssl_tls13_named_group_is_ffdh(handshake->offered_group_id) ||
++            mbedtls_ssl_tls13_named_group_is_hybrid(handshake->offered_group_id)) {
+ #if defined(PSA_WANT_ALG_ECDH) || defined(PSA_WANT_ALG_FFDH)
+             psa_algorithm_t alg =
+-                mbedtls_ssl_tls13_named_group_is_ecdhe(handshake->offered_group_id) ?
++                !mbedtls_ssl_tls13_named_group_is_ffdh(handshake->offered_group_id) ?
+                 PSA_ALG_ECDH : PSA_ALG_FFDH;
+ 
+             /* Compute ECDH shared secret. */
+@@ -1472,6 +1473,33 @@
+             }
+ 
+             handshake->xxdh_psa_privkey = MBEDTLS_SVC_KEY_ID_INIT;
++#if defined(MBEDTLS_SSL_X25519MLKEM768)
++            if (mbedtls_ssl_tls13_named_group_is_hybrid(handshake->offered_group_id)) {
++                /* vitals: X25519MLKEM768's shared secret is ML-KEM's, then X25519's */
++                unsigned char *hybrid;
++                size_t hybrid_len = MBEDTLS_SSL_MLKEM768_SHARED_SECRET_BYTES + shared_secret_len;
++
++                if (!handshake->mlkem_shared_secret_ready) {
++                    ret = MBEDTLS_ERR_SSL_HANDSHAKE_FAILURE;
++                    goto cleanup;
++                }
++                hybrid = mbedtls_calloc(1, hybrid_len);
++                if (hybrid == NULL) {
++                    ret = MBEDTLS_ERR_SSL_ALLOC_FAILED;
++                    goto cleanup;
++                }
++                memcpy(hybrid, handshake->mlkem_shared_secret,
++                       MBEDTLS_SSL_MLKEM768_SHARED_SECRET_BYTES);
++                memcpy(hybrid + MBEDTLS_SSL_MLKEM768_SHARED_SECRET_BYTES, shared_secret,
++                       shared_secret_len);
++                mbedtls_platform_zeroize(handshake->mlkem_shared_secret,
++                                         sizeof(handshake->mlkem_shared_secret));
++                handshake->mlkem_shared_secret_ready = 0;
++                mbedtls_zeroize_and_free(shared_secret, shared_secret_len);
++                shared_secret = hybrid;
++                shared_secret_len = hybrid_len;
++            }
++#endif /* MBEDTLS_SSL_X25519MLKEM768 */
+ #endif /* PSA_WANT_ALG_ECDH || PSA_WANT_ALG_FFDH */
+         } else {
+             MBEDTLS_SSL_DEBUG_MSG(1, ("Group not supported."));

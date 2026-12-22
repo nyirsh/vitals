@@ -124,42 +124,68 @@ int main(int argc, char **argv)
 	app_draw_home(canvas, &searching);
 	save(out, "home-searching-release");
 
+	/* As the app lays them out: by section, libssl's builds after TLS */
 	static const AppMenuItem options[] = {
 	    {"TLS", "vitals TLS enabled", "On", 1, 1, 0, APP_TONE_USUAL, NULL, 0},
+	    {"Crypto", "Recommended: what consoles need, smaller", "Lite", 1, 1, 0, APP_TONE_USUAL, NULL, 0},
+	    {"Key exchange", "Also X25519MLKEM768: safe from future quantum computers, bigger handshakes", "Post-quantum", 0, 0, 1,
+	     APP_TONE_USUAL, NULL, 0},
+	    {"Resumption", "TLS 1.3 sessions resumed with a fresh key exchange", "Safe", 1, 1, 0, APP_TONE_USUAL, NULL, 0},
 	    {"HTTP", "Sony HTTP enabled", "Off", 1, 0, 1, APP_TONE_RED, NULL, 0},
 	    {"DNS rules", "vitals DNS rules disabled", "Off", 0, 0, 1, APP_TONE_RED, NULL, 0},
 	    {"XMB", "vitals TLS and HTTP for the XMB", "On", 1, 1, 0, APP_TONE_USUAL, NULL, 0},
-	    {"Resumption", "TLS 1.3 sessions resumed with a fresh key exchange", "Safe", 1, 1, 0, APP_TONE_USUAL, NULL, 0},
 	    {"Debug output", "For debugging only: logs the calls and any failures", "Basic debug", 1, 0, 0, APP_TONE_ORANGE, NULL, 0},
 	    {"Logs", "Debug output goes to vitals.log and vitals-app.log in /dev_hdd0/vitals/logs", "File", 1, 1, 1, APP_TONE_USUAL, NULL, 0},
 	};
+	static const char *const sections[] = {"SSL", NULL, NULL, NULL, "HTTP", "DNS", "XMB", "Debug", NULL};
+	static const char *const notes[] = {"libssl in memory: 382 KB, Sony's 512 KB", NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL};
+	/* TLS Off: libssl's options hidden */
+	static const AppMenuItem tls_off[] = {
+	    {"TLS", "Sony TLS enabled", "Off", 0, 0, 1, APP_TONE_RED, NULL, 0},
+	    {"HTTP", "vitals HTTP and redirects enabled", "On", 1, 1, 0, APP_TONE_USUAL, NULL, 0},
+	    {"DNS rules", "vitals DNS rules enabled", "On", 1, 1, 0, APP_TONE_USUAL, NULL, 0},
+	    {"XMB", "vitals TLS and HTTP for the XMB", "On", 1, 1, 0, APP_TONE_USUAL, NULL, 0},
+	    {"Debug output", "Recommended", "Off", 1, 1, 0, APP_TONE_USUAL, NULL, 0},
+	};
+	static const char *const tls_off_sections[] = {"SSL", "HTTP", "DNS", "XMB", "Debug"};
+	static const char *const tls_off_notes[] = {NULL, "libhttp in memory: 106 KB, Sony's 320 KB", NULL, NULL, NULL};
 	static const AppHint switching[] = {
 	    {APP_GLYPH_DPAD, APP_GLYPH_STICK, "Choose"},
 	    {APP_GLYPH_START, APP_GLYPH_NONE, "Apply and reboot"},
 	    {APP_GLYPH_BACK, APP_GLYPH_NONE, "Back"},
 	};
 
-	AppOptions screen = {{1, 0, "2.0", "Basic debug", "4.93 CEX, Cobra 8.5", NULL, 0}, options, 7, 0, switching, 3};
+	AppOptions screen = {{1, 0, "2.0", "Basic debug", "4.93 CEX, Cobra 8.5", NULL, 0}, options, 9, 0, switching, 3,
+	                     sections, notes, 0, 1};
+	screen.first = app_options_first(&screen);
 	app_draw_options(canvas, &screen);
 	save(out, "options");
-	screen.selected = 5;
+	/* Scrolled down to the debug output */
+	screen.selected = 8;
+	screen.first = app_options_first(&screen);
 	app_draw_options(canvas, &screen);
 	save(out, "options-debug");
-	/* Debug output off: no Logs line, the cards the same size */
-	screen.count = 6;
+	/* Debug output off: no Logs line */
+	screen.count = 8;
+	screen.selected = 7;
 	screen.status.debug_output = NULL;
+	screen.first = app_options_first(&screen);
 	app_draw_options(canvas, &screen);
 	save(out, "options-no-debug");
+	AppOptions off = {{1, 0, "2.0", NULL, "4.93 CEX, Cobra 8.5", NULL, 0}, tls_off, 5, 0, switching, 3, tls_off_sections, tls_off_notes, 0, 0};
+	app_draw_options(canvas, &off);
+	save(out, "options-tls-off");
 	static const char *const applying[] = {"DNS rules off: wrote /dev_hdd0/vitals/flags/dns.off",
 	                                       "Debug output: Full debug",
-	                                       "Copied libssl-debug2.sprx to /dev_hdd0/vitals/system/libssl.sprx",
+	                                       "Crypto: Lite, key exchange: post-quantum",
+	                                       "Copied libssl-pq-debug2.sprx to /dev_hdd0/vitals/system/libssl.sprx",
 	                                       "Copied libhttp-debug2.sprx to /dev_hdd0/vitals/system/libhttp.sprx",
 	                                       "Copied vitals_boot-debug2.sprx to /dev_hdd0/plugins/vitals_boot.sprx",
-	                                       "Copied xmb_image-debug2.bin to /dev_hdd0/vitals/system/xmb_image.bin",
+	                                       "Copied xmb_image-pq-debug2.bin to /dev_hdd0/vitals/system/xmb_image.bin",
 	                                       "Copied vitals_dns-debug2.bin to /dev_hdd0/vitals/system/vitals_dns.bin",
 	                                       "The log will be /dev_hdd0/vitals/logs/vitals.log"};
 	static const AppHint rebooting = {APP_GLYPH_NONE, APP_GLYPH_NONE, "The console reboots by itself."};
-	AppTask apply = {{1, 0, "2.0", "Full debug", "4.93 CEX, Cobra 8.5", NULL, 0}, "Applying options", applying, 8, CHECK_PASS, "Done. Rebooting in 3 seconds...",
+	AppTask apply = {{1, 0, "2.0", "Full debug", "4.93 CEX, Cobra 8.5", NULL, 0}, "Applying options", applying, 9, CHECK_PASS, "Done. Rebooting in 3 seconds...",
 	                 &rebooting, 1};
 	app_draw_task(canvas, &apply);
 	save(out, "options-applying");

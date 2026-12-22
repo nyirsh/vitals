@@ -16,10 +16,16 @@ all: modules
 	cmake --build $(OUT_DIR) --parallel $(JOBS)
 
 # The plugin, vitals-http, vitals-ssl and the providers have their own Makefiles; CMake decides what
-# to rebuild. All of them are built at every debug level, which the app lets users switch between
+# to rebuild. All of them are built at every debug level, which the app lets users switch between,
+# and vitals-ssl also in every crypto (CRYPTO LITE or FULL, PQ OFF or ON), which the app's Options
+# choose: each sets its crypto settings itself, whatever this make was given. The default (LITE, PQ
+# OFF) comes first, as the others link its stubs
+LIBSSL_VARIANTS = LITE:OFF LITE:ON FULL:OFF FULL:ON
+libssl_crypto = CRYPTO=$(1) CIPHERS=$(1) OPTIMIZE=$(if $(filter FULL,$(1)),SPEED,SIZE) PQ=$(2)
 modules:
 	$(foreach level,0 1 2,$(MAKE) -C ../vitals-boot DEBUG=$(level) &&) true
-	$(foreach level,0 1 2,$(MAKE) -C ../vitals-ssl DEBUG=$(level) &&) true
+	$(foreach variant,$(LIBSSL_VARIANTS),$(foreach level,0 1 2,$(MAKE) -C ../vitals-ssl DEBUG=$(level) \
+		$(call libssl_crypto,$(word 1,$(subst :, ,$(variant))),$(word 2,$(subst :, ,$(variant)))) &&)) true
 	$(foreach level,0 1 2,$(MAKE) -C ../vitals-http DEBUG=$(level) &&) true
 	$(foreach level,0 1 2,$(MAKE) -C ../vitals-browser DEBUG=$(level) &&) true
 

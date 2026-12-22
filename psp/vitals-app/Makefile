@@ -13,7 +13,7 @@ BUILD_PRX = 1
 PSP_FW_VERSION = 660
 
 APP_OBJS = app ui font model changelog switches check_run check_service check_report input \
-	release_version release_check release_fetch installed app_log ca_update download
+	release_version release_check release_fetch installed module_memory app_log ca_update download
 SRC_OBJS = host_map redirect_list store_certs
 PSP_OBJS = main platform_psp files_psp font_psp app_log_psp console_psp install_psp plugins_txt http check \
 	check_model crypto_psp
@@ -51,13 +51,24 @@ obj/%.o: %.c
 # What the installer copies (install_psp.c), staged by ../Makefile in the app's install/ folder, and
 # each file's size, which it checks them against before changing anything (tools/app_files.sh)
 STAGING ?= ../build/vitals/install
-APP_INSTALL_FILES = vitals_boot.prx vitals_dns.prx libssl.prx libhttp.prx libssl-debug1.prx libhttp-debug1.prx \
-	libssl-debug2.prx libhttp-debug2.prx sony-certs.pem mozilla-certs.pem redirects.txt dns.txt
+# libssl of every crypto variant (../Makefile's) at every debug level, libhttp at every level
+LIBSSL_BUILDS = libssl.prx libssl-debug1.prx libssl-debug2.prx libssl-pq.prx libssl-pq-debug1.prx \
+	libssl-pq-debug2.prx libssl-full.prx libssl-full-debug1.prx libssl-full-debug2.prx libssl-full-pq.prx \
+	libssl-full-pq-debug1.prx libssl-full-pq-debug2.prx
+APP_INSTALL_FILES = vitals_boot.prx vitals_dns.prx $(LIBSSL_BUILDS) libhttp.prx libhttp-debug1.prx \
+	libhttp-debug2.prx sony-certs.pem mozilla-certs.pem redirects.txt dns.txt
 obj/app_files.h: $(addprefix $(STAGING)/,$(APP_INSTALL_FILES)) ../tools/app_files.sh
 	@mkdir -p obj
 	sh ../tools/app_files.sh $(STAGING) $(APP_INSTALL_FILES) > $@
 
-obj/install_psp.o: obj/app_files.h
+# How much memory each libssl and libhttp build takes once loaded, for the Options
+# (../../shared/tools/module_memory.py)
+MEMORY_BUILDS = $(LIBSSL_BUILDS) libhttp.prx libhttp-debug1.prx libhttp-debug2.prx
+obj/module_memory_table.h: $(addprefix $(STAGING)/,$(MEMORY_BUILDS)) $(SHARED)/tools/module_memory.py
+	@mkdir -p obj
+	python3 $(SHARED)/tools/module_memory.py --out $@ $(foreach b,$(MEMORY_BUILDS),$(b)=$(STAGING)/$(b))
+
+obj/install_psp.o: obj/app_files.h obj/module_memory_table.h
 
 # The version is built into the objects and the EBOOT's title: a new one rebuilds them
 $(OBJS) PARAM.SFO: ../../VERSION

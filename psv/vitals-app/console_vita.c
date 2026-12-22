@@ -75,13 +75,15 @@ int vitals_install_detect(void)
     return vitals_install_complete() || vitals_install_plugin_current() >= 0;
 }
 
-int vitals_install_read(char *version, size_t size, int *debug_level)
+int vitals_install_read(char *version, size_t size, int *debug_level, VitalsCrypto *crypto)
 {
     /* An earlier layout's install reads as unknown, so the menu offers to update it */
     if (vitals_install_old_layout())
         return -1;
     /* The level's marker in flags/, as on the PS3 (shared/app/installed.c), none for Off */
     *debug_level = vitals_debug_read();
+    /* and libssl's crypto, as markers next to it */
+    *crypto = vitals_crypto_read();
     /* The release the install recorded, or, from an earlier release that recorded nothing, its
      * plugin's */
     if (vitals_installed_read(version, size) == 0)
@@ -92,16 +94,18 @@ int vitals_install_read(char *version, size_t size, int *debug_level)
 /* Every operation replaces vitals' modules or the certificate store, so the test's HTTP libraries
  * are released first and nothing of vitals' is in use */
 
-int vitals_install_run(int debug_level, VitalsNote note)
+int vitals_install_run(int debug_level, VitalsCrypto crypto, VitalsNote note)
 {
     vitals_check_close();
     /* config.txt lists vitals first in the first *KERNEL section, so it loads before the other
      * kernel plugins */
     vitals_install_set_placement(VITALS_PLACEMENT_FIRST);
+    /* libssl's release build of the chosen crypto */
+    vitals_install_set_crypto(crypto);
     int result = vitals_install_apply(VITALS_OPTION_FULL, 0, note);
     /* An install puts the release modules in place; the debug output's builds go over them */
     if (result >= 0 && debug_level > 0)
-        result = vitals_install_debug_modules(debug_level, note);
+        result = vitals_install_debug_modules(debug_level, crypto, note);
     return result;
 }
 
@@ -111,10 +115,10 @@ int vitals_uninstall_run(VitalsNote note)
     return vitals_install_apply(VITALS_OPTION_FULL, 1, note);
 }
 
-int vitals_install_set_debug_level(int debug_level, VitalsNote note)
+int vitals_install_set_builds(int debug_level, VitalsCrypto crypto, VitalsNote note)
 {
     vitals_check_close();
-    return vitals_install_debug_modules(debug_level, note);
+    return vitals_install_debug_modules(debug_level, crypto, note);
 }
 
 int vitals_update_certificates(VitalsNote note)
@@ -204,10 +208,10 @@ static const ConsoleSwitchState resumption_states[] = {
     {"Off", "No session resumed: every handshake a full one", CONSOLE_TONE_RED, 1},
 };
 static const ConsoleSwitch switches[] = {
-    {"TLS", {VITALS_TLS_OFF, NULL, NULL}, tls_states, 2},
-    {"HTTP", {VITALS_HTTP_OFF, VITALS_REDIRECTS_OFF, NULL}, http_states, 3},
-    {"DNS rules", {VITALS_DNS_OFF, NULL, NULL}, dns_states, 2},
-    {"Resumption", {VITALS_RESUMPTION_OFF, VITALS_RESUMPTION_FAST, NULL}, resumption_states, 3},
+    {"TLS", {VITALS_TLS_OFF, NULL, NULL}, tls_states, 2, CONSOLE_SECTION_SSL},
+    {"HTTP", {VITALS_HTTP_OFF, VITALS_REDIRECTS_OFF, NULL}, http_states, 3, CONSOLE_SECTION_HTTP},
+    {"DNS rules", {VITALS_DNS_OFF, NULL, NULL}, dns_states, 2, CONSOLE_SECTION_DNS},
+    {"Resumption", {VITALS_RESUMPTION_OFF, VITALS_RESUMPTION_FAST, NULL}, resumption_states, 3, CONSOLE_SECTION_SSL},
 };
 
 /* The debug console, which a network logger (catlog) reads, or a file */
@@ -215,7 +219,7 @@ static const ConsoleSwitchState log_states[] = {
     {"Network", "Debug output goes to a network logger", CONSOLE_TONE_USUAL, 0},
     {"File", "Debug output goes to vitals.log and vitals-app.log in " VITALS_LOGS_DIRECTORY, CONSOLE_TONE_USUAL, 1},
 };
-static const ConsoleSwitch log_switch = {"Logs", {VITALS_LOG_TO_FILE, NULL, NULL}, log_states, 2};
+static const ConsoleSwitch log_switch = {"Logs", {VITALS_LOG_TO_FILE, NULL, NULL}, log_states, 2, NULL};
 
 const ConsoleSwitch *console_log_switch(void)
 {

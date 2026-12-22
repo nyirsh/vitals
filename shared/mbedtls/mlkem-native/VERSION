@@ -1,0 +1,4 @@
+mlkem-native v2.1.0 (https://github.com/pq-code-package/mlkem-native, commit 4d69d6b0358e678e3a694ea1bb8404a41770f68e)
+Only mlkem/ and LICENSE are kept, without the assembly backends (mlkem/src/native/<arch>,
+mlkem/src/fips202/native/<arch>, mlkem/mlkem_native_asm.S): vitals builds the portable C
+(MLK_CONFIG_NO_ASM), on every console. Unmodified otherwise.

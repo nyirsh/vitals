@@ -140,7 +140,18 @@ debug_level() {
 
 level_name() { case $1 in 1) echo "Basic debug" ;; 2) echo "Full debug" ;; *) echo "Off" ;; esac; }
 
-build_name() { if [ "$2" = 0 ]; then echo "$1.sprx"; else echo "$1-debug$2.sprx"; fi; }
+build_name() { if [ "$2" = 0 ]; then echo "$1$3.sprx"; else echo "$1$3-debug$2.sprx"; fi; }
+
+# libssl's crypto, as the app's flags/crypto.full and crypto.pq: its builds' suffix ("", -pq, -full,
+# -full-pq, before the debug level's) and its name
+crypto_suffix() {
+	local suffix=""
+	[ -f "$(flags_dir)/crypto.full" ] && suffix="-full"
+	[ -f "$(flags_dir)/crypto.pq" ] && suffix="$suffix-pq"
+	echo "$suffix"
+}
+crypto_name() { if [ -f "$(flags_dir)/crypto.full" ]; then echo "Full"; else echo "Lite"; fi; }
+exchange_name() { if [ -f "$(flags_dir)/crypto.pq" ]; then echo "Post-quantum"; else echo "Classic"; fi; }
 
 flag() { [ -f "$(flags_dir)/$1" ]; }
 
@@ -184,11 +195,20 @@ copy_builds() {
 	local level=$1
 	payload || return 1
 	mkdir -p "$(system_dir)" "$(flags_dir)" || return 1
-	put "$PAYLOAD/$(build_name libssl "$level")" "$(system_dir)/libssl.sprx" &&
+	put "$PAYLOAD/$(build_name libssl "$level" "$(crypto_suffix)")" "$(system_dir)/libssl.sprx" &&
 		put "$PAYLOAD/$(build_name libhttp "$level")" "$(system_dir)/libhttp.sprx" || return 1
 	rm -f -- "$(flags_dir)/debug.1" "$(flags_dir)/debug.2"
 	[ "$level" = 0 ] || : >"$(flags_dir)/debug.$level"
 	say "Debug output: $(level_name "$level")"
+	say "Crypto: $(crypto_name), key exchange: $(exchange_name)"
+}
+
+# libssl's crypto (crypto.full) or key exchange (crypto.pq) switched, and the build changed when vitals
+# is installed
+switch_crypto() {
+	if [ -n "$(installed_version)" ] && rpcs3_running; then fail "RPCS3 is running: close it first"; return 1; fi
+	if flag "$1"; then set_flag "$1" 0; else set_flag "$1" 1; fi || return 1
+	[ -z "$(installed_version)" ] || { copy_builds "$(debug_level)" && apply; }
 }
 
 # Sony's CAs one after another, as RPCS3's flash has them
@@ -283,7 +303,8 @@ do_uninstall() {
 	done
 	rm -f -- "$(system_dir)/sony/libssl.sprx" "$(system_dir)/sony/libhttp.sprx" "$(system_dir)/libssl.sprx" \
 		"$(system_dir)/libhttp.sprx" "$(system_dir)/mozilla-certs.pem" "$(system_dir)/installed.txt" \
-		"$(flags_dir)/debug.1" "$(flags_dir)/debug.2" "$(vitals_dir)/logs/vitals.log" "$(vitals_dir)/logs/vitals-app.log"
+		"$(flags_dir)/debug.1" "$(flags_dir)/debug.2" "$(flags_dir)/crypto.full" "$(flags_dir)/crypto.pq" \
+		"$(vitals_dir)/logs/vitals.log" "$(vitals_dir)/logs/vitals-app.log"
 	# The user's lists and the Options' switches stay, as the app leaves them
 	rmdir "$(system_dir)/sony" "$(system_dir)" "$(vitals_dir)/logs" "$(flags_dir)" "$(vitals_dir)" 2>/dev/null
 	say "vitals uninstalled"
@@ -383,6 +404,8 @@ options_menu() {
 		say "  1) TLS: $(tls_state)"
 		say "  2) HTTP: $(http_state)"
 		say "  3) Debug output: $(level_name "$(debug_level)") (the log goes to $(vitals_dir)/logs/vitals.log)"
+		say "  4) Crypto: $(crypto_name) (Lite: what consoles need, smaller; Full: every algorithm, faster)"
+		say "  5) Key exchange: $(exchange_name) (Post-quantum also offers X25519MLKEM768)"
 		say "     DNS rules aren't in RPCS3: use its own Configuration, Network, IP/Hosts switches"
 		say "  0) Back"
 		printf 'Choose: '
@@ -407,6 +430,8 @@ options_menu() {
 				set_flag debug.1 0 && set_flag debug.2 0 && { [ "$level" = 0 ] || set_flag "debug.$level" 1; }
 			fi
 			;;
+		4) switch_crypto crypto.full ;;
+		5) switch_crypto crypto.pq ;;
 		0 | "") return 0 ;;
 		esac
 	done
@@ -434,7 +459,7 @@ menu() {
 		esac
 		[ -n "$version" ] && say "  2) Uninstall: puts Sony's libraries back and removes vitals' files"
 		say "  3) Update certificates: downloads the latest trusted websites certificates"
-		say "  4) Options: turns each part of vitals on or off, and picks the debug output"
+		say "  4) Options: turns each part of vitals on or off, and picks the debug output and crypto"
 		say "  5) Changelog"
 		say "  6) Credits"
 		say "  0) Exit"

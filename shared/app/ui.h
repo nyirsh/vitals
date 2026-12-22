@@ -43,7 +43,8 @@ typedef struct {
 	 * (Uninstall, a debug build) or turns a part of vitals off */
 	enum { APP_TONE_USUAL, APP_TONE_ORANGE, APP_TONE_RED } choice_tone;
 	/* A date shown small after the label, as "Last update: 2026-11-04" (the certificates'); in red
-	 * when alert is set (they're old) */
+	 * when alert is set (they're old). On an item with a choice, a note shown small after it as it
+	 * is */
 	const char *value;
 	int value_alert;
 } AppMenuItem;
@@ -94,14 +95,22 @@ typedef struct {
 	unsigned hint_count;
 } AppHome;
 
-/* The Options screen: the switches, the debug output and, while it's on, where its lines go, with
- * the note that a reboot applies them */
+/* The Options screen: the switches, libssl's builds, the debug output and, while it's on, where its
+ * lines go, in sections, with the note that START applies the changes while there are some. The list scrolls when it doesn't
+ * fit, from item first on (app_options_first) */
 typedef struct {
 	AppStatus status;
 	const AppMenuItem *items;
 	unsigned count, selected;
 	const AppHint *hints;
 	unsigned hint_count;
+	/* Each item's section heading when it starts one ("SSL"), else NULL; NULL for no headings. And
+	 * a note at the right of a heading ("libssl 366 KB, installed 271 KB"), or NULL */
+	const char *const *sections;
+	const char *const *section_notes;
+	unsigned first;
+	/* Something chosen differs from what the console has: the note that START applies it */
+	int changed;
 } AppOptions;
 
 /* An install, uninstall or certificate update in progress or finished */
@@ -138,5 +147,9 @@ void app_draw_changelog(uint32_t *pixels, const AppChangelog *changelog);
 /* The connection test */
 void check_draw(uint32_t *pixels, const CheckService *service, int page, unsigned scroll, int busy,
                 const char *notice);
+
+/* The first item to show for the selected one to be in view, from the one shown first before:
+ * the list moves only as far as it must, and shows as much as fits */
+unsigned app_options_first(const AppOptions *options);
 
 #endif

@@ -163,6 +163,30 @@ int main(void)
 	assert(vitals_debug_write(3) == -1 && vitals_debug_write(-1) == -1);
 	(void)level;
 
+	/* libssl's crypto: a marker each for Full and post-quantum, none for the defaults, and the file
+	 * name suffix of each of the four builds */
+	VitalsCrypto crypto = vitals_crypto_read();
+	assert(crypto.full == 0 && crypto.post_quantum == 0);
+	assert(vitals_crypto_write((VitalsCrypto){1, 0}) == 0 && platform_file_exists(VITALS_CRYPTO_FULL_MARKER) &&
+	       !platform_file_exists(VITALS_CRYPTO_PQ_MARKER));
+	crypto = vitals_crypto_read();
+	assert(crypto.full == 1 && crypto.post_quantum == 0);
+	assert(vitals_crypto_write((VitalsCrypto){0, 1}) == 0 && !platform_file_exists(VITALS_CRYPTO_FULL_MARKER) &&
+	       platform_file_exists(VITALS_CRYPTO_PQ_MARKER));
+	crypto = vitals_crypto_read();
+	assert(crypto.full == 0 && crypto.post_quantum == 1);
+	assert(vitals_crypto_write((VitalsCrypto){1, 1}) == 0);
+	crypto = vitals_crypto_read();
+	assert(crypto.full == 1 && crypto.post_quantum == 1);
+	/* The debug level's markers are left alone */
+	assert(vitals_debug_write(1) == 0 && vitals_crypto_write((VitalsCrypto){0, 0}) == 0 && vitals_debug_read() == 1);
+	assert(!platform_file_exists(VITALS_CRYPTO_FULL_MARKER) && !platform_file_exists(VITALS_CRYPTO_PQ_MARKER));
+	assert(vitals_debug_write(0) == 0);
+	assert(strcmp(vitals_crypto_suffix((VitalsCrypto){0, 0}), "") == 0);
+	assert(strcmp(vitals_crypto_suffix((VitalsCrypto){0, 1}), "-pq") == 0);
+	assert(strcmp(vitals_crypto_suffix((VitalsCrypto){1, 0}), "-full") == 0);
+	assert(strcmp(vitals_crypto_suffix((VitalsCrypto){1, 1}), "-full-pq") == 0);
+
 	/* Earlier reports: the PS3's moved as they are, the Vita's renamed, one already moved kept, and
 	 * everything else left */
 	put(VITALS_DIRECTORY "/connection-test-2026-01-01_00-00-00.txt", "a PS3 report\n");
@@ -189,6 +213,6 @@ int main(void)
 	char command[300];
 	snprintf(command, sizeof(command), "rm -rf '%s'", root);
 	assert(system(command) == 0);
-	puts("installers: installed.txt, the debug level's marker, earlier reports moved PASS");
+	puts("installers: installed.txt, the debug level's and crypto's markers, earlier reports moved PASS");
 	return 0;
 }

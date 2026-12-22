@@ -29,7 +29,11 @@ Nothing is injected after it, and nothing hooks it.
 
 | File on the console                      | Comes from                                                                          | Installed by                                                   |
 | ---------------------------------------- | ----------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| `ux0:data/vitals/system/libssl.suprx` | `app0:libssl.suprx` (`build/vitals-ssl/libssl.suprx`), or `app0:debug/<level>/libssl.suprx` for Debug output | `install_http_modules` and the debug level switch in [install.c](../vitals-app/install.c) |
+| `ux0:data/vitals/system/libssl.suprx` | `app0:libssl<variant>.suprx` (`build/vitals-ssl<variant>/libssl.suprx`), or `app0:debug/<level>/libssl<variant>.suprx` for Debug output; `<variant>` is the Options' Crypto and Key exchange: none (Lite, Classic, the defaults), `-pq`, `-full` or `-full-pq` | `install_http_modules` and the Options' switch (`vitals_install_debug_modules`) in [install.c](../vitals-app/install.c) |
+
+The app carries all 12 builds (4 cryptos, each at the 3 debug levels) and records the installed
+crypto as markers next to the level's, `ux0:data/vitals/flags/crypto.full` and `crypto.pq` (neither
+for the defaults), which installing, reinstalling and updating keep.
 
 Sony's own `vs0:sys/external/libssl.suprx` is never modified; the replacement happens at load
 time. Uninstalling removes vitals' copy with the HTTP modules. Earlier versions installed a copy of

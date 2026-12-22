@@ -13,7 +13,11 @@ DEBUG ?= 0
 # Where there's no kernel plugin (Vita3K, ../../vita3k): the file that makes its calls in the module
 # itself, built in place of its stub
 USER_CALLS ?=
-OUT_DIR = $(BUILD_DIR)/vitals-ssl$(if $(filter 0,$(DEBUG)),,-debug$(DEBUG))
+# Each build of the crypto has its own folder, named as the app names its file (libssl<variant>.suprx):
+# -full for CIPHERS=FULL, -pq for PQ=ON, then -speed or -size when OPTIMIZE isn't CIPHERS' usual one;
+# the defaults (CRYPTO=LITE, PQ=OFF) keep build/vitals-ssl, whose stubs the other modules link
+VARIANT = $(if $(filter FULL,$(CIPHERS)),-full)$(if $(filter ON,$(PQ)),-pq)$(if $(filter FULL,$(CIPHERS)),$(if $(filter SIZE,$(OPTIMIZE)),-size),$(if $(filter SPEED,$(OPTIMIZE)),-speed))
+OUT_DIR = $(BUILD_DIR)/vitals-ssl$(VARIANT)$(if $(filter 0,$(DEBUG)),,-debug$(DEBUG))
 
 all:
 	# -Wno-deprecated: upstream Mbed TLS still declares cmake_minimum_required(VERSION 3.5)
@@ -37,6 +41,7 @@ else
 endif
 
 clean:
-	rm -rf $(BUILD_DIR)/vitals-ssl $(BUILD_DIR)/vitals-ssl-debug1 $(BUILD_DIR)/vitals-ssl-debug2 $(TEST_DIR)
+	# Every variant's and debug level's folder, and the tests'
+	rm -rf $(BUILD_DIR)/vitals-ssl $(BUILD_DIR)/vitals-ssl-* $(TEST_DIR)
 
 .PHONY: all clean test

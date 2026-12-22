@@ -7,7 +7,8 @@ builds the PS3 app first):
     build/rpcs3-windows-install.bat  install.ps1, a .bat that runs its PowerShell
 
 What they carry is the PS3 app's own (its staged USRDIR, make app in ps3/): the three debug
-levels' libssl and libhttp, fake-signed as RPCS3 and a console's custom firmware load them, Mozilla's bundle, the
+levels' libhttp and libssl, libssl's in each of its four crypto builds (Lite or Full, classic or
+post-quantum key exchange: libssl-full-pq-debug1.sprx and the like, as the Options pick), fake-signed as RPCS3 and a console's custom firmware load them, Mozilla's bundle, the
 example redirects.txt, the changelog, the credits and the third-party notices with their licenses.
 Sony's CAs, which Mozilla's certificates leave out, are ps3/common/sony_cas.h's. The payload follows a
 line __VITALS_PAYLOAD__ as base64: a .tar.gz for the shell script, a .zip for Windows', both the same
@@ -26,7 +27,11 @@ HERE = Path(__file__).resolve().parent
 REPOSITORY = HERE.parent
 PS3 = REPOSITORY / "ps3"
 MARKER = "__VITALS_PAYLOAD__"
-MODULES = [f"{module}{suffix}.sprx" for module in ("libssl", "libhttp") for suffix in ("", "-debug1", "-debug2")]
+LEVELS = ("", "-debug1", "-debug2")
+# libssl's crypto suffixes, before the debug level's (shared/app/installed.h's vitals_crypto_suffix)
+CRYPTO = ("", "-pq", "-full", "-full-pq")
+MODULES = ([f"libssl{crypto}{level}.sprx" for crypto in CRYPTO for level in LEVELS] +
+           [f"libhttp{level}.sprx" for level in LEVELS])
 FILES = MODULES + ["cacert.pem", "redirects.txt", "CHANGELOG.md", "CREDITS.md", "THIRD_PARTY_NOTICES.md"]
 # A zip's earliest date, for builds that don't depend on when they ran
 ZIP_DATE = (1980, 1, 1, 0, 0, 0)

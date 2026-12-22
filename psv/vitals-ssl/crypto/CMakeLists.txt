@@ -29,7 +29,8 @@ endif()
 # certificate request (certificate-request-callback.patch); and so that a PKCS#8 RSA key has its
 # public half, as its certificate check needs (pkcs8-rsa-public-key.patch); and to remember the
 # certificate signatures already found good (signature-memo.patch), and to say how a handshake went
-# once it's done (handshake-facts.patch), for libssl's session cache
+# once it's done (handshake-facts.patch), for libssl's session cache; and to offer TLS 1.3's
+# post-quantum X25519MLKEM768 when VITALS_PQ is ON (x25519mlkem768.patch)
 FetchContent_Declare(vitals_mbedtls
     URL "${VITALS_MBEDTLS_ARCHIVE}"
     URL_HASH SHA256=${VITALS_MBEDTLS_SHA256}
@@ -53,6 +54,10 @@ FetchContent_Declare(vitals_mbedtls
         -P ${VITALS_SHARED_MBEDTLS}/apply_patch.cmake
     COMMAND ${CMAKE_COMMAND} -DPATCH_FILE=${VITALS_SHARED_MBEDTLS}/handshake-facts.patch
         -DPATCH_MARKER=mbedtls_ssl_vitals_resumed
+        -P ${VITALS_SHARED_MBEDTLS}/apply_patch.cmake
+    COMMAND ${CMAKE_COMMAND} -DPATCH_FILE=${VITALS_SHARED_MBEDTLS}/x25519mlkem768.patch
+        -DPATCH_MARKER=MBEDTLS_SSL_IANA_TLS_GROUP_X25519MLKEM768
+        -DPATCH_SOURCE=include/mbedtls/ssl.h
         -P ${VITALS_SHARED_MBEDTLS}/apply_patch.cmake
 )
 FetchContent_MakeAvailable(vitals_mbedtls)

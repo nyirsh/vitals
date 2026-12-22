@@ -68,18 +68,18 @@ static const ConsoleSwitchState resumption_states[] = {
 /* The XMB's place in switches[] */
 #define XMB_SWITCH 3u
 static const ConsoleSwitch switches[] = {
-    {"TLS", {VITALS_TLS_OFF, NULL, NULL}, tls_states, 2},
-    {"HTTP", {VITALS_HTTP_OFF, VITALS_REDIRECTS_OFF, NULL}, http_states, 3},
-    {"DNS rules", {VITALS_DNS_OFF, NULL, NULL}, dns_states, 2},
-    {"XMB", {VITALS_XMB_TLS_OFF, NULL, NULL}, xmb_states, 2},
-    {"Resumption", {VITALS_RESUMPTION_OFF, VITALS_RESUMPTION_FAST, NULL}, resumption_states, 3},
+    {"TLS", {VITALS_TLS_OFF, NULL, NULL}, tls_states, 2, CONSOLE_SECTION_SSL},
+    {"HTTP", {VITALS_HTTP_OFF, VITALS_REDIRECTS_OFF, NULL}, http_states, 3, CONSOLE_SECTION_HTTP},
+    {"DNS rules", {VITALS_DNS_OFF, NULL, NULL}, dns_states, 2, CONSOLE_SECTION_DNS},
+    {"XMB", {VITALS_XMB_TLS_OFF, NULL, NULL}, xmb_states, 2, CONSOLE_SECTION_XMB},
+    {"Resumption", {VITALS_RESUMPTION_OFF, VITALS_RESUMPTION_FAST, NULL}, resumption_states, 3, CONSOLE_SECTION_SSL},
 };
 
 /* Only a file here: the PS3 has no way to send its lines over the network */
 static const ConsoleSwitchState log_states[] = {
     {"File", "Debug output goes to vitals.log and vitals-app.log in " VITALS_LOGS_DIRECTORY, CONSOLE_TONE_USUAL, 0},
 };
-static const ConsoleSwitch log_switch = {"Logs", {NULL, NULL, NULL}, log_states, 1};
+static const ConsoleSwitch log_switch = {"Logs", {NULL, NULL, NULL}, log_states, 1, NULL};
 
 const ConsoleSwitch *console_log_switch(void)
 {

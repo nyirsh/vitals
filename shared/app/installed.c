@@ -72,6 +72,35 @@ int vitals_debug_write(int debug_level)
 	return platform_file_exists(path) ? 0 : platform_write_file(path, "", 0);
 }
 
+VitalsCrypto vitals_crypto_read(void)
+{
+	VitalsCrypto crypto = {platform_file_exists(VITALS_CRYPTO_FULL_MARKER) ? 1 : 0,
+	                       platform_file_exists(VITALS_CRYPTO_PQ_MARKER) ? 1 : 0};
+	return crypto;
+}
+
+static int crypto_marker(const char *path, int present)
+{
+	if (!present)
+		return platform_file_exists(path) && platform_remove_file(path) < 0 ? -1 : 0;
+	(void)platform_make_folder(VITALS_FLAGS_DIRECTORY);
+	return platform_file_exists(path) ? 0 : platform_write_file(path, "", 0);
+}
+
+int vitals_crypto_write(VitalsCrypto crypto)
+{
+	return crypto_marker(VITALS_CRYPTO_FULL_MARKER, crypto.full) < 0 ||
+	               crypto_marker(VITALS_CRYPTO_PQ_MARKER, crypto.post_quantum) < 0
+	           ? -1
+	           : 0;
+}
+
+const char *vitals_crypto_suffix(VitalsCrypto crypto)
+{
+	static const char *const suffixes[2][2] = {{"", "-pq"}, {"-full", "-full-pq"}};
+	return suffixes[crypto.full ? 1 : 0][crypto.post_quantum ? 1 : 0];
+}
+
 /* A report's name is under 64 characters ("vitals-testresults-2026-11-05_21-40-00.txt") */
 #define REPORTS_MAX 32
 typedef struct {

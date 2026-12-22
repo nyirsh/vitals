@@ -21,8 +21,15 @@ TLS on it, in the browser engine's process, where the kernel plugin loads it.
 make            # build/vitals-ssl/libssl.suprx
 make DEBUG=1    # build/vitals-ssl-debug1/: connections, failures and every call to an export that isn't written yet
 make DEBUG=2    # also Mbed TLS's own messages
+make PQ=ON      # build/vitals-ssl-pq/: TLS 1.3's post-quantum key exchange (X25519MLKEM768) too
+make CRYPTO=FULL PQ=ON DEBUG=1  # build/vitals-ssl-full-pq-debug1/: each crypto has its own folders
+make test PQ=ON TEST_DIR=../build/vitals-ssl-tests-pq  # the host tests with it
 make test       # host tests (needs VITASDK for <psp2/libssl.h>; skipped without it)
 ```
+
+The app carries every build, `CRYPTO=LITE` or `FULL` with `PQ=OFF` or `ON` at each debug level (its
+`make modules`), and installs the one its Options choose ([docs/libssl.md](../docs/libssl.md)); the
+default crypto's build keeps `build/vitals-ssl/`, whose stubs vitals-http and the browser provider link.
 
 The host tests build the library for this machine ([tests/platform_posix.c](tests/platform_posix.c)
 in place of the Vita's) and call it as Sony's libhttp does, against a local TLS server

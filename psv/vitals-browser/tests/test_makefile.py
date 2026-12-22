@@ -66,6 +66,34 @@ class BrowserMakefileTests(unittest.TestCase):
             self.assertIn(f"-C ../vitals-browser DEBUG={level}", output)
             self.assertIn(f"-C ../vitals-boot DEBUG={level}", output)
 
+    def test_each_libssl_crypto_builds_apart(self):
+        # The app carries libssl in every crypto, each in its own folder; the default keeps build/vitals-ssl,
+        # whose stubs the other modules link
+        ssl = ROOT / "vitals-ssl"
+        for arguments, folder in (((), "vitals-ssl"), (("PQ=ON",), "vitals-ssl-pq"),
+                                  (("CRYPTO=FULL",), "vitals-ssl-full"),
+                                  (("CRYPTO=FULL", "PQ=ON"), "vitals-ssl-full-pq")):
+            self.assertIn(f"-B {BUILD}/{folder} ", dry_run(ssl, *arguments))
+            self.assertIn(f"-B {BUILD}/{folder}-debug2 ", dry_run(ssl, *arguments, "DEBUG=2"))
+        self.assertIn(f"-B {BUILD}/vitals-ssl-full-size ", dry_run(ssl, "CIPHERS=FULL"))
+        self.assertIn(f"-B {BUILD}/vitals-ssl-speed ", dry_run(ssl, "OPTIMIZE=SPEED"))
+
+    def test_the_app_builds_every_libssl_crypto(self):
+        # Each at every level, with its crypto set whatever the app's make was given
+        output = dry_run(ROOT / "vitals-app", "modules", "CRYPTO=FULL", "PQ=ON")
+        for crypto, optimize in (("LITE", "SIZE"), ("FULL", "SPEED")):
+            for pq in ("OFF", "ON"):
+                for level in ("0", "1", "2"):
+                    self.assertIn(f"-C ../vitals-ssl DEBUG={level} CRYPTO={crypto} CIPHERS={crypto} "
+                                  f"OPTIMIZE={optimize} PQ={pq}", output)
+        for folder in ("vitals-ssl", "vitals-ssl-debug1", "vitals-ssl-pq-debug2", "vitals-ssl-full-pq"):
+            self.assertIn(f"-B {BUILD}/{folder} ", output)
+
+    def test_the_stubs_are_the_default_cryptos(self):
+        output = dry_run(ROOT, "stubs-ssl", "CRYPTO=FULL", "PQ=ON", "NATIVE=0")
+        self.assertIn("make -C vitals-ssl", output)
+        self.assertIn("DEBUG=0 CRYPTO=LITE CIPHERS=LITE OPTIMIZE=SIZE PQ=OFF", output)
+
 
 if __name__ == "__main__":
     unittest.main()

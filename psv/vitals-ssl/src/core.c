@@ -159,10 +159,16 @@ int sceSslTerm(void)
     vitals_signature_memo_stop();
     mbedtls_psa_crypto_free();
     vitals_crypto_platform_free();
+    /* The most of the pool in use since sceSslInit, as libhttp logs its own at sceHttpEnd */
+    unsigned int capacity = 0, peak = 0, used = 0;
+    vs_platform_heap_stats(&capacity, &peak, &used);
     vs_platform_heap_destroy();
     g_initialized = 0;
     vs_unlock();
-    VITALS_LOG("term");
+    VITALS_LOG("term: the heap's most in use %u of %u (%u still in use)", peak, capacity, used);
+    (void)capacity;
+    (void)peak;
+    (void)used;
     return 0;
 }
 
