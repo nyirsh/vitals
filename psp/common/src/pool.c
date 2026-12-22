@@ -1,4 +1,4 @@
-/* A PSP module's memory (vitals_psp.h): one block of the user partition, handed out first-fit from
+/* A PSP module's memory (vitals_psp.h): one block of a partition (the user one unless asked), handed out first-fit from
  * a list of free pieces in address order, merged with their neighbours as they're freed. The C
  * library's malloc and Mbed TLS's allocations (vitals_crypto_calloc) come from it too */
 
@@ -42,13 +42,18 @@ static void unlock(void)
 
 int vitals_pool_create(const char *name, unsigned int size)
 {
+    return vitals_pool_create_in(PARTITION, name, size);
+}
+
+int vitals_pool_create_in(int partition, const char *name, unsigned int size)
+{
     uint32_t rounded = ((uint32_t)size + 4095u) & ~4095u;
     lock();
     if (g_block >= 0) {
         unlock();
         return -1;
     }
-    SceUID block = sceKernelAllocPartitionMemory(PARTITION, name, PSP_SMEM_Low, rounded, NULL);
+    SceUID block = sceKernelAllocPartitionMemory(partition, name, PSP_SMEM_Low, rounded, NULL);
     if (block < 0) {
         unlock();
         return block;

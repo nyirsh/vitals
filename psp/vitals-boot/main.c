@@ -188,6 +188,10 @@ static SceUID utility_load_to_block(const char *path, SceUID block, SceUID *new_
 	int queried = query_block != NULL ? query_block(block, info) : -1;
 	opened_ours = 0;
 	SceUID id = load_to_block(path, block, new_block, flag, option);
+	if (!opened_ours && log_level >= 2 && path != NULL) {
+		log_text("  into a utility block: ", path);
+		log_call("  (size, address)", queried < 0 ? (u32)queried : info[11], info[10], (u32)id);
+	}
 	if (opened_ours)
 		log_call("  into the utility's block (size, address)", queried < 0 ? (u32)queried : info[11], info[10],
 				 (u32)id);
@@ -198,6 +202,20 @@ static int flag_exists(const char *path)
 {
 	SceIoStat status;
 	return sceIoGetstat(path, &status) >= 0;
+}
+
+/* Diagnostic, at Full: every module file the module manager opens, with the user partition's free
+ * memory then (all of it, and its largest piece), to tell a load that has no room left */
+typedef SceSize (*FreeMemory)(void);
+static FreeMemory total_free, largest_free;
+
+static void log_other_open(const char *path, SceUID fd)
+{
+	if (log_level < 2 || path == NULL)
+		return;
+	log_text("open ", path);
+	log_call("  user memory free, largest ->", total_free != NULL ? total_free() : 0,
+			 largest_free != NULL ? largest_free() : 0, (u32)fd);
 }
 
 /* The module manager's sceIoOpen. Runs in the loader's (kernel) context */
@@ -218,7 +236,9 @@ static SceUID module_open(const char *path, int flags, SceMode mode)
 			break;
 		}
 	}
-	return sceIoOpen(path, flags, mode);
+	SceUID fd = sceIoOpen(path, flags, mode);
+	log_other_open(path, fd);
+	return fd;
 }
 
 /* What a module takes of the block it's loaded into: the module manager wants room for the larger
@@ -307,6 +327,9 @@ int module_start(SceSize args, void *argp)
 	(void)args;
 	(void)argp;
 	log_level = flag_exists(DEBUG_FULL_PATH) ? 2 : flag_exists(DEBUG_BASIC_PATH) ? 1 : 0;
+	/* sceKernelTotalFreeMemSize and sceKernelMaxFreeMemSize: the user partition's */
+	total_free = (FreeMemory)sctrlHENFindFunction("sceSystemMemoryManager", "SysMemUserForUser", 0xF919F628);
+	largest_free = (FreeMemory)sctrlHENFindFunction("sceSystemMemoryManager", "SysMemUserForUser", 0xA291F107);
 	/* ARK starts it in the XMB (PLUGINS.TXT's vsh line) and as each game starts (its game line) */
 	log_text(sceKernelInitKeyConfig() == PSP_INIT_KEYCONFIG_VSH ? "vitals-boot 0.2: starting in the XMB"
 	                                                            : "vitals-boot 0.2: starting in a game",

@@ -9,6 +9,8 @@
  * Mbed TLS's allocations come from it too, as a module has no heap of its own ---- */
 /* 0, or the kernel's error when the block can't be had; one pool at a time */
 int vitals_pool_create(const char *name, unsigned int size);
+/* The same in a given partition (2: the user one) */
+int vitals_pool_create_in(int partition, const char *name, unsigned int size);
 void vitals_pool_destroy(void);
 int vitals_pool_ready(void);
 void vitals_pool_stats(unsigned int *capacity, unsigned int *peak, unsigned int *used);

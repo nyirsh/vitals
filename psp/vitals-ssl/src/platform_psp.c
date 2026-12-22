@@ -72,13 +72,30 @@ void vs_unlock(void)
     }
 }
 
+/* The partition an address of this module is in, as Sony's sceSslInit asks (sceKernelQueryMemoryInfo,
+ * which a second import of SysMemUserForUser beside pspsdk's can't name): the volatile memory's (5),
+ * 0x08400000 to 0x08800000, or the user one (2) */
+static int own_partition(void)
+{
+    uintptr_t at = (uintptr_t)&g_lock & 0x1FFFFFFFu;
+    return at >= 0x08400000u && at < 0x08800000u ? 5 : 2;
+}
+
+/* As Sony's sceSslInit: the pool in the partition this module was loaded into. A game's utility
+ * loads it into the user partition, where the room for TLS is asked for on top, as before; the
+ * XMB's browser loads it elsewhere, and there it takes the app's size alone, as Sony's does, so
+ * the user partition keeps what the browser, its keyboard and the network dialog need */
 int vs_platform_heap_create(unsigned int size)
 {
-    int result = vitals_pool_create("SceSslHeap", size + VS_TLS_ROOM);
-    if (result < 0)
-        result = vitals_pool_create("SceSslHeap", size);
-    VITALS_LOG("pool: the app's %u bytes%s: %08X", size, result == 0 ? " and room for TLS" : "",
-               (unsigned int)result);
+    int partition = own_partition();
+    int room = partition == 2;
+    int result = room ? vitals_pool_create_in(partition, "SceSslHeap", size + VS_TLS_ROOM) : -1;
+    if (result < 0) {
+        room = 0;
+        result = vitals_pool_create_in(partition, "SceSslHeap", size);
+    }
+    VITALS_LOG("pool: the app's %u bytes%s in partition %d (the module at %p): %08X", size,
+               room ? " and room for TLS" : "", partition, (void *)&g_lock, (unsigned int)result);
     return result < 0 ? (int)VS_ERROR_OUT_OF_MEMORY : 0;
 }
 
