@@ -43,6 +43,7 @@ add_library(libhttp_code OBJECT
 	../../shared/src/host_map.c
 	../../shared/src/useragent_line.c
 	../../shared/src/redirect_list.c
+	../../shared/src/redirect_rules.c
 	../../shared/src/idle_list.c
 	src/spike.c
 	src/libc.c

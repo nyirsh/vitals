@@ -162,6 +162,8 @@ need vitals' kernel plugin, which Vita3K doesn't run.
 - `vita3k/`: the Vita's libssl and libhttp built for Vita3K, which runs no kernel plugin (their
   plugin calls made in the modules, `src/user_calls.c`), and the Vita3K installers that carry them
   (`make` in `vita3k/`, in VitaSDK's Docker image as `psv/`).
+- `shared/installer/`: what both emulators' installers share; `rpcs3/` and `vita3k/` each add an
+  `emulator.sh` and `emulator.ps1` with only what that emulator needs.
 
 `make` at the top builds both consoles, then the RPCS3 and Vita3K installers. Name one to work on just that console (`make ps3`, `make psv`, `make rpcs3`, `make vita3k`), and add a command to run it: `make clean` for all of them, `make ps3 clean` or `make psv test` for one. `make art` redraws every app's art, the PSP's included.
 

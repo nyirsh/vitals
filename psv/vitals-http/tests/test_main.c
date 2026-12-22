@@ -644,7 +644,10 @@ static void test_abort_and_errors(int template_)
     CHECK_EQ(sceHttpGetStatusCode(request, &status), SCE_HTTP_ERROR_BEFORE_SEND);
     CHECK_EQ(sceHttpSetRecvTimeOut(request, 200000), 0);
     sceHttpDeleteRequest(request);
-    request = sceHttpCreateRequestWithURL(connection, SCE_HTTP_METHOD_GET, url(g_base, "/slow"), 0);
+    /* 127.1 is 127.0.0.1, which the list's rewrites go to and so has VH_REDIRECT_RECV_TIMEOUT_US */
+    char quick[64];
+    snprintf(quick, sizeof(quick), "http://127.1:%d", g_port);
+    request = sceHttpCreateRequestWithURL(connection, SCE_HTTP_METHOD_GET, url(quick, "/slow"), 0);
     sceHttpSetRecvTimeOut(request, 200000);
     CHECK_EQ(sceHttpSendRequest(request, NULL, 0), SCE_HTTP_ERROR_TIMEOUT);
     sceHttpDeleteRequest(request);
@@ -1716,6 +1719,17 @@ static void test_rewrites(int template_)
     CHECK_EQ(sceHttpSendRequest(request, NULL, 0), 0);
     CHECK_EQ(read_all(request, body, sizeof(body) - 1, 64), 11);
     sceHttpDeleteConnection(connection);
+
+    /* Where a rewrite goes gets at least VH_REDIRECT_RECV_TIMEOUT_US to answer, as a redirected host
+     * does: /slow takes 5 s */
+    int own_template = sceHttpCreateTemplate("vitals", SCE_HTTP_VERSION_1_1, 1);
+    /* A template of its own, so no connection kept from before, with its own timeout, is reused */
+    connection = sceHttpCreateConnectionWithURL(own_template, moved, 1);
+    CHECK_EQ(sceHttpSetRecvTimeOut(connection, 2000000), 0);
+    request = sceHttpCreateRequestWithURL(connection, SCE_HTTP_METHOD_GET, url(moved, "/old/slow"), 0);
+    CHECK_EQ(sceHttpSendRequest(request, NULL, 0), 0);
+    CHECK_EQ(read_all(request, body, sizeof(body), 64), 4);
+    CHECK_EQ(sceHttpDeleteTemplate(own_template), 0);
 
     /* A path moved to another scheme: over TLS on the HTTPS port */
     connection = sceHttpCreateConnectionWithURL(template_, moved, 1);

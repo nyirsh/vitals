@@ -224,6 +224,15 @@ int vitals_probe_main(void)
 	fetch(client, "rewrite.vitals.test", "/old/redirect", &f);
 	CHECK(f.rc >= 0 && f.status == 200 && strcmp(f.body, "hello world") == 0);
 
+	/* Where a rewrite goes gets at least VH_REDIRECT_RECV_TIMEOUT to answer, as a redirected host
+	 * does: /slow takes 5 s */
+	CellHttpClientId impatient = 0;
+	CHECK(cellHttpCreateClient(&impatient) == 0);
+	CHECK(cellHttpClientSetRecvTimeout(impatient, 2 * 1000 * 1000) == 0);
+	fetch(impatient, "rewrite.vitals.test", "/old/slow", &f);
+	CHECK(f.rc >= 0 && f.status == 200 && strcmp(f.body, "late") == 0);
+	cellHttpDestroyClient(impatient);
+
 	/* A path moved to another scheme: over TLS on the HTTPS port */
 	fetch(client, "rewrite.vitals.test", "/secure/hello", &f);
 	CHECK(f.rc >= 0 && f.status == 200 && strcmp(f.body, "hello world") == 0 && f.tls);

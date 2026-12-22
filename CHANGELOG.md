@@ -6,6 +6,8 @@
 - (PSP) On a PSP Go, vitals can also be installed on the built-in storage: it goes where its app is started from. Not tested on a PSP Go yet
 - (PSP, Vita, PS3) New Options choice, Key exchange: Post-quantum also offers X25519MLKEM768, TLS 1.3's post-quantum hybrid key exchange, which keeps connections safe from future quantum computers at the cost of larger handshakes. Classic, the default, works as before
 - (PSP, Vita, PS3) New Options choice, Crypto: Full installs libssl with every algorithm Mbed TLS has, built for speed, using more memory. Lite, the default, is the smaller build as before
+- (Vita, PS3) A server that a URL rewrite in redirects.txt sends requests to gets at least 30 seconds to answer, as one from a host redirect already did
+- (RPCS3, Vita3K) The Windows installers know which version is installed again, so their menu offers Uninstall and Update
 
 ## 2.5
 

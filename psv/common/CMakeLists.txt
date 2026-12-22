@@ -37,5 +37,11 @@ add_executable(vitals_ca_scan_tests ../../shared/tests/test_ca_scan.c ../../shar
 target_link_libraries(vitals_ca_scan_tests PRIVATE vitals_core)
 target_compile_options(vitals_ca_scan_tests PRIVATE -Wall -Wextra -Werror -UNDEBUG)
 add_test(NAME vitals_ca_scan COMMAND vitals_ca_scan_tests)
+# The redirect list as each console's libhttp keeps it (../../shared/src/redirect_rules.c)
+add_executable(vitals_redirect_rules_tests ../../shared/tests/test_redirect_rules.c ../../shared/src/redirect_rules.c
+    ../../shared/src/redirect_list.c)
+target_link_libraries(vitals_redirect_rules_tests PRIVATE vitals_core)
+target_compile_options(vitals_redirect_rules_tests PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+add_test(NAME vitals_redirect_rules COMMAND vitals_redirect_rules_tests)
 # The user-mode runtime, with portable stand-ins for the Vita's memory and threads
 add_subdirectory(tests/runtime)
