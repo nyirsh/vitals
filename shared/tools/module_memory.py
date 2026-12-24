@@ -23,8 +23,9 @@ def field(data, offset, size, big):
     return int.from_bytes(data[offset:offset + size], "big" if big else "little")
 
 
-def elf_memory(data, elf, phdrs=None):
-    """The ELF header at elf, its program headers at phdrs (the ELF's own e_phoff when None)"""
+def elf_memory(data, elf, phdrs=None, page=1):
+    """The ELF header at elf, its program headers at phdrs (the ELF's own e_phoff when None); each
+    segment counted in whole pages of page bytes"""
     if data[elf:elf + 4] != b"\x7fELF" or elf + 0x40 > len(data):
         raise ValueError("no ELF header")
     wide, big = data[elf + 4] == 2, data[elf + 5] == 2
@@ -40,16 +41,17 @@ def elf_memory(data, elf, phdrs=None):
     for i in range(count):
         ph = start + i * entsize
         if field(data, ph, 4, big) == PT_LOAD:
-            total += field(data, ph + 0x28, 8, big) if wide else field(data, ph + 0x14, 4, big)
+            size = field(data, ph + 0x28, 8, big) if wide else field(data, ph + 0x14, 4, big)
+            total += (size + page - 1) // page * page
     if total == 0:
         raise ValueError("nothing loaded")
     return total
 
 
-def module_memory(data):
-    """How much memory the module in data takes once loaded"""
+def module_memory(data, page=1):
+    """How much memory the module in data takes once loaded, each segment in whole pages of page bytes"""
     if data[:4] == b"\x7fELF":
-        return elf_memory(data, 0)
+        return elf_memory(data, 0, page=page)
     if data[:4] == b"SCE\0":
         big = field(data, 4, 4, True) == 2
         if not big and field(data, 4, 4, False) != 3:
@@ -57,7 +59,7 @@ def module_memory(data):
         self_header = 0x20 if big else 0x30
         elf = field(data, self_header + 0x10, 8, big)
         phdrs = field(data, self_header + 0x18, 8, big)
-        return elf_memory(data, elf, phdrs)
+        return elf_memory(data, elf, phdrs, page)
     raise ValueError("neither an ELF nor a signed module")
 
 

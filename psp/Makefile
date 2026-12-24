@@ -19,8 +19,11 @@
 #   full      FULL    OFF
 #   full-pq   FULL    ON
 # libhttp doesn't link Mbed TLS: it has only its debug levels' builds
-# The build image, as published (also ghcr.io/nyirsh/vitals-psp-sdk); IMAGE= for another tag
-IMAGE ?= nyirsh/vitals-psp-sdk:latest
+# The build image, as published (also ghcr.io/nyirsh/vitals-psp-sdk); IMAGE= for another tag. Pinned to
+# a pspdev release, never latest: the default libssl barely takes less memory than Sony's, so another
+# compiler can fail the CI's memory check. To move to another, change it here and in ../.gitlab-ci.yml,
+# run ../shared/tools/memory_check.py psp after building, and test on a console
+IMAGE ?= nyirsh/vitals-psp-sdk:pspdev-v20261203
 # DOCKER= runs the build commands right here, as CI does, already in the image
 DOCKER = docker run --rm -v $(abspath ..):/vitals -w /vitals/psp $(IMAGE)
 MODULES = vitals-boot vitals-dns vitals-ssl vitals-http vitals-app
@@ -64,7 +67,7 @@ ifneq ($(DOCKER),)
 	@docker image inspect $(IMAGE) >/dev/null 2>&1 || docker pull $(IMAGE)
 endif
 
-# A newer image
+# The image again, as its tag can be republished
 pull:
 	docker pull $(IMAGE)
 

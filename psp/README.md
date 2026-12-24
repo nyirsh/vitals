@@ -140,12 +140,13 @@ Off writes none of them.
 Everything builds in a Docker image of pspdev's toolchain with what the build adds,
 [nyirsh/vitals-psp-sdk](https://hub.docker.com/r/nyirsh/vitals-psp-sdk) on Docker Hub (also
 `ghcr.io/nyirsh/vitals-psp-sdk`), for arm64 and amd64, so it runs natively on Apple silicon too.
-Docker pulls it the first time it's needed:
+The build is pinned to the image of one pspdev release (`pspdev-v20261203`, the Makefile's `IMAGE`),
+which `../.gitlab-ci.yml` names too. Docker pulls it the first time it's needed:
 
 ```
 make        # the modules and the app, into build/
 make test   # the host tests
-make pull   # a newer image
+make pull   # the pinned image again, if it was republished
 make clean
 ```
 

@@ -19,7 +19,7 @@
 #   make plugin|ssl|http|browser|app [DEBUG=N]   one module (the PS3's names), with what it links first
 #   make http-burst         the burst's VPK (tests/http-burst), for tools/http_burst.sh
 #   make crypto-timing      the crypto timing's VPK (tests/crypto-timing)
-#   make pull               pulls the newest published image (vitasdk/vitasdk:latest)
+#   make pull               pulls the pinned image (IMAGE, below)
 #   make editor             VS Code's navigation and errors with the image's headers (after make)
 #   make preview            the app's screens on this Mac with made-up data (../ps3/build/preview/)
 #   make log                prints vitals.log, and keeps it in ../fetched/psv/
@@ -31,10 +31,11 @@ COMPONENTS = common vitals-boot vitals-ssl vitals-browser vitals-http vitals-app
 
 # Built with this machine's VitaSDK when VITASDK names one (native, and several times faster on a
 # Mac than the image's amd64 tools under Rosetta), else in VitaSDK's Docker image, as the PS3's is in
-# its own (docker pulls it the first time; make pull gets a newer one; IMAGE= for another tag).
+# its own (docker pulls it the first time; IMAGE= for another tag). Pinned to one build of a VitaSDK
+# release, by its date, as 2026.08 alone moves; ../vita3k/Makefile and ../.gitlab-ci.yml name it too.
 # NATIVE=0 builds in the image even so, as CI and releases do: a local SDK's libraries may be older
 # or newer than the image's. The host tests and the console tools always run here
-IMAGE ?= vitasdk/vitasdk:latest
+IMAGE ?= vitasdk/vitasdk:2026.08-20261224
 REPOSITORY = $(abspath $(CURDIR)/..)
 NATIVE ?= $(if $(wildcard $(VITASDK)/bin/arm-vita-eabi-gcc),1,0)
 ifeq ($(NATIVE),1)

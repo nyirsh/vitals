@@ -6,9 +6,10 @@
 #                 build/vita3k-linux-install.sh, vita3k-macos-install.sh, vita3k-windows-install.bat
 #   make modules  only the modules
 #   make clean    removes build/
-# Built in VitaSDK's Docker image, as ../psv is (DOCKER= runs the commands here instead, as CI does)
+# Built in VitaSDK's Docker image, as ../psv is (DOCKER= runs the commands here instead, as CI does),
+# the same pinned one
 
-IMAGE ?= vitasdk/vitasdk:latest
+IMAGE ?= vitasdk/vitasdk:2026.08-20261224
 REPOSITORY = $(abspath $(CURDIR)/..)
 DOCKER = docker run --rm -v "$(REPOSITORY)":"$(REPOSITORY)" -w "$(CURDIR)" $(IMAGE) sh -lc
 BUILD := $(CURDIR)/build

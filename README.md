@@ -126,6 +126,10 @@ The releases pages on [GitHub](https://github.com/nyirsh/vitals/releases) and
 vitals lives on [GitLab](https://gitlab.com/nyirsh/vitals), which builds and publishes every
 release; the [GitHub](https://github.com/nyirsh/vitals) repository mirrors it, releases included.
 
+Nothing is released unless each console's default libssl and libhttp take less memory than Sony's.
+After building a console, `python3 shared/tools/memory_check.py psv` (or `ps3`, `psp`) runs the same
+check, and lists the other builds' memory too.
+
 For the RPCS3 emulator, download the installer for your system. Each is a single file with vitals
 inside it, and shows a menu like the app's: install, update or uninstall, update the certificates,
 the options, the changelog and the credits. Close RPCS3 first; the PS3 firmware must already be
