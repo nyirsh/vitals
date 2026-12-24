@@ -303,8 +303,11 @@ The screens are laid out at 1280x720 and drawn at the screen's own size when its
 
 The [Makefile](Makefile) runs everything; the console's modules are built in a Docker image of
 PS3DK, [nyirsh/vitals-ps3-sdk](https://hub.docker.com/r/nyirsh/vitals-ps3-sdk) on Docker Hub (also
-`ghcr.io/nyirsh/vitals-ps3-sdk`), for arm64 and amd64, about 1.5 GB. Docker pulls it the first time
-it's needed; to get a newer one:
+`ghcr.io/nyirsh/vitals-ps3-sdk`), for arm64 and amd64, about 2 GB. Docker pulls it the first time
+it's needed. The build is pinned to the image of one PS3DK release (`ps3dk-v0.39.0`, the Makefile's
+`IMAGE`) rather than `latest`, as a newer PS3DK can break the modules without failing their build.
+To move to another, change the tag in the Makefile, `../.gitlab-ci.yml` and `tools/ps3_disasm.py`,
+then test on a console. If the same tag is published again, this gets it:
 
 ```
 make pull
@@ -373,7 +376,7 @@ Not covered by it:
 - **Function names** in `tools/names/` come from RPCS3's module tables (GPL-2.0); they are the
   names of Sony's API, not RPCS3's code.
 - **PS3DK**, the build environment, is fetched and built by [vitals-ps3-sdk](https://gitlab.com/nyirsh/vitals-ps3-sdk) under its
-  own licenses (MIT for its own code, GPL for GCC and binutils), with vitals' patch to its prx-gen.
+  own licenses (MIT for its own code, GPL for GCC and binutils).
   Only the linker script derived from its own is in this repository, under its MIT license.
 - **Mbed TLS**, which libssl links, is under the Apache License 2.0, and is downloaded at build time;
   the patches to it, one of them devnoname120's, are in `vitals-ssl/crypto/`

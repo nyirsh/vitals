@@ -62,7 +62,7 @@ The Sony certificate bundle shipped in `psp/vitals-app/assets/` (`sony-certs.pem
 
 ### PS3DK
 
-The modules are built with PS3DK (RPCS3's PS3 SDK), which [vitals-ps3-sdk](https://github.com/nyirsh/vitals-ps3-sdk) fetches and builds into the `nyirsh/vitals-ps3-sdk` image, with vitals' patch to its prx-gen; none of it is in the repository or the modules beyond what follows. [ps3/cmake/vitals-prx.ld](ps3/cmake/vitals-prx.ld) is derived from PS3DK's `lv2-prx.ld`, under PS3DK's MIT license (`licenses/PS3DK-LICENSE.txt`).
+The modules are built with PS3DK (RPCS3's PS3 SDK), which [vitals-ps3-sdk](https://github.com/nyirsh/vitals-ps3-sdk) fetches and builds into the `nyirsh/vitals-ps3-sdk` image; none of it is in the repository or the modules beyond what follows. [ps3/cmake/vitals-prx.ld](ps3/cmake/vitals-prx.ld) is derived from PS3DK's `lv2-prx.ld`, under PS3DK's MIT license (`licenses/PS3DK-LICENSE.txt`).
 
 ### Function names
 

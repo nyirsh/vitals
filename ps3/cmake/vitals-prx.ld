@@ -2,12 +2,17 @@
  * vitals-prx.ld - a PRX with its code and its data in separate segments, as Sony's modules have
  * them: code (read, execute, 0x400005), data (read, write, 0x600006), relocations (0x700000A4).
  *
- * PS3DK's lv2-prx.ld (runtime/lv2/crt/lv2-prx.ld, MIT: ../../licenses/PS3DK-LICENSE.txt) with one change:
- * its single read-write-execute PT_LOAD is split in two. A console's kernel refuses a segment that
- * can be written and executed (4.93, Cobra); RPCS3 doesn't mind. Code and the module's own
+ * PS3DK's lv2-prx.ld (runtime/lv2/crt/lv2-prx.ld, MIT: ../../licenses/PS3DK-LICENSE.txt), as it was at
+ * 85c35f1, with one change: its single read-write-execute PT_LOAD is split in two. A console's kernel
+ * refuses a segment that can be written and executed (4.93, Cobra); RPCS3 doesn't mind. Code and the module's own
  * metadata go in the first; the second holds everything the code reaches through the TOC (r2):
  * .rodata as well as .data and .bss, .opd, .got and the import stubs, which the loader fills in.
- * prx-gen needs vitals' patch (vitals-ps3-sdk's patches/prx-gen-split-segments.patch) for that.
+ * PS3DK has split its own script the same way since.
+ *
+ * The import sections are laid out as PS3DK's stub archives have had them since e3d408f6 (a section
+ * for each function), and as before it. Unlike PS3DK's, they are all kept: tools/trim_stubs.py has
+ * already left out what isn't wanted, and the boot plugin's imports for the XMB image are never called,
+ * so --gc-sections would drop them.
  *
  * PS3DK's notes on the rest of the layout follow, unchanged.
  */
@@ -113,10 +118,11 @@ SECTIONS
 	PROVIDE (etext = .);
 
 
-	/* --- import metadata (nidgen stub archives, unchanged) --------------- */
-	.rodata.sceResident : { KEEP (*(.rodata.sceResident)) }
-	.rodata.sceFNID     : { KEEP (*(.rodata.sceFNID .rodata.sceFNID.*)) }
-	.rodata.sceVNID     : { KEEP (*(.rodata.sceVNID .rodata.sceVNID.*)) }
+	/* --- import metadata (nidgen stub archives) --------------------------- */
+	/* Sorted, so each library's NIDs are in the same order as its slots (.data.sceFStub) */
+	.rodata.sceResident : { KEEP (*(.rodata.sceResident)) KEEP (*(SORT(.rodata.sceResident.*))) }
+	.rodata.sceFNID     : { KEEP (*(.rodata.sceFNID)) KEEP (*(SORT(.rodata.sceFNID.*))) }
+	.rodata.sceVNID     : { KEEP (*(.rodata.sceVNID)) KEEP (*(SORT(.rodata.sceVNID.*))) }
 	.rodata.sceTNID     : { KEEP (*(.rodata.sceTNID .rodata.sceTNID.*)) }
 	.rodata.sceVStub    : { KEEP (*(.rodata.sceVStub)) KEEP (*(SORT(.rodata.sceVStub.*))) }
 
@@ -136,7 +142,7 @@ SECTIONS
 	. = ALIGN(4);
 	PROVIDE (__libstubstart = .);
 	.lib.stub.top : { KEEP (*(.lib.stub.top)) }
-	.lib.stub	  : { KEEP (*(.lib.stub)) }
+	.lib.stub	  : { KEEP (*(.lib.stub)) KEEP (*(SORT(.lib.import.*))) }
 	.lib.stub.btm : { KEEP (*(.lib.stub.btm)) }
 	PROVIDE (__libstubend = .);
 

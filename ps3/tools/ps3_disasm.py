@@ -24,7 +24,7 @@ from prx import Prx
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 CACHE = os.path.join(ROOT, "build", "disasm")
-IMAGE = os.environ.get("VITALS_PS3_SDK_IMAGE", "nyirsh/vitals-ps3-sdk:latest")
+IMAGE = os.environ.get("VITALS_PS3_SDK_IMAGE", "nyirsh/vitals-ps3-sdk:ps3dk-v0.39.0")
 
 LINE = re.compile(r"^\s*([0-9a-f]+):\t(?:[0-9a-f]{2} ){4}\t(.*)$")
 BRANCH = re.compile(r"\b(bl|b|bne|beq|blt|bgt|ble|bge)[+-]?\s+(?:cr\d,)?0x([0-9a-f]+)")

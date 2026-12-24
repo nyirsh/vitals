@@ -1,6 +1,6 @@
 # vitals-ps3's builds, as the Vita's vitals Makefile has them; everything is built in build/, the
 # console modules in the vitals-ps3-sdk Docker image, nyirsh/vitals-ps3-sdk from Docker Hub (docker
-# pulls it the first time; make pull gets a newer one; github.com/nyirsh/vitals-ps3-sdk builds it)
+# pulls it the first time; make pull gets it again; github.com/nyirsh/vitals-ps3-sdk builds it)
 #   make                    everything: the vitals app with all it carries (make app), as the Vita's
 #   make ssl [DEBUG=N] [CRYPTO=FULL] [PQ=ON]
 #                           only libssl (build/vitals-ssl, or -debugN: 1 the calls, the CA store, each
@@ -51,7 +51,7 @@
 #   make app-log            fetches the app's own log (vitals-app.log) into ../fetched/ps3/
 #   make fetch              the logs and the app's test reports, into ../fetched/ps3/
 #   make upload-app [SIGNED=1]   builds the app and puts it in the console's /dev_hdd0/packages/
-#   make pull               pulls the newest published image (nyirsh/vitals-ps3-sdk:latest)
+#   make pull               pulls the build image again (IMAGE below), as its tag can be republished
 #   make editor             VS Code's navigation and errors with the image's headers (after make)
 # CRYPTO=FULL (any of these) builds Mbed TLS's full crypto set at -O2, as before; LITE, the default,
 # leaves out what no console client needs and builds it smaller; CIPHERS=LITE|FULL and OPTIMIZE=SIZE|SPEED
@@ -64,8 +64,10 @@ DEBUG ?= 0
 SIGNED ?= 0
 USER_AGENT ?= libhttp/4.9.3-000 (CellOS)
 SECONDS ?= 60
-# The build image, as published (also ghcr.io/nyirsh/vitals-ps3-sdk); IMAGE= for another tag
-IMAGE ?= nyirsh/vitals-ps3-sdk:latest
+# The build image, as published (also ghcr.io/nyirsh/vitals-ps3-sdk); IMAGE= for another tag. Pinned to
+# a PS3DK release, never latest: a newer PS3DK can break the modules without failing their build. To
+# move to another, change it here, in ../.gitlab-ci.yml and in tools/ps3_disasm.py, then test on a console
+IMAGE ?= nyirsh/vitals-ps3-sdk:ps3dk-v0.39.0
 
 ifneq ($(filter rpcs3,$(MAKECMDGOALS)),)
 ifeq ($(APP),)

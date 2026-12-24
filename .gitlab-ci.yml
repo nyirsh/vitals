@@ -32,7 +32,8 @@ build-psv:
 
 build-ps3:
   stage: build
-  image: nyirsh/vitals-ps3-sdk:latest
+  # The PS3DK release ps3/Makefile's IMAGE pins
+  image: nyirsh/vitals-ps3-sdk:ps3dk-v0.39.0
   script:
     # The PS3's builds expect the repository at /src, as the Makefile mounts it
     - ln -sfn "$PWD" /src
