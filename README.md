@@ -120,8 +120,10 @@ nothing.
 ## Downloads
 
 The releases pages on [GitHub](https://github.com/nyirsh/vitals/releases) and
-[GitLab](https://gitlab.com/nyirsh/vitals/-/releases) have the Vita's `psv-vitals-app.vpk` and the PS3's
-`ps3-vitals-app.pkg`.
+[GitLab](https://gitlab.com/nyirsh/vitals/-/releases) have the Vita's `psv-vitals-app.vpk`, the PS3's
+`ps3-vitals-app.pkg` and the PSP's `psp-vitals-app.zip`. Unzip the PSP's and copy the whole `vitals`
+folder to `ms0:/PSP/GAME/` (`ef0:/PSP/GAME/` for a PSP go's own storage): the app installs from the
+files next to its `EBOOT.PBP`.
 
 vitals lives on [GitLab](https://gitlab.com/nyirsh/vitals), which builds and publishes every
 release; the [GitHub](https://github.com/nyirsh/vitals) repository mirrors it, releases included.
