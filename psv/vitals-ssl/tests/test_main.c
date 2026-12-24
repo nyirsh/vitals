@@ -350,7 +350,11 @@ static int nonblocking_send(void *context, const unsigned char *data, size_t siz
 static int nonblocking_receive(void *context, unsigned char *data, size_t size)
 {
     Transport *transport = context;
-    ++transport->receives;
+    /* The first finds nothing, however fast the server answers */
+    if (++transport->receives == 1) {
+        ++transport->would_block;
+        return VITALS_SSL_WOULD_BLOCK;
+    }
     ssize_t received = recv(transport->fd, data, size, 0);
     if (received < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
         ++transport->would_block;

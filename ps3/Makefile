@@ -271,11 +271,17 @@ clean:
 		build/vitals-dns-debug* build/vitals-http build/vitals-http-debug* build/vitals-app build/http-probe build/preview \
 		build/tests-host build/vitals-app-tests
 
-# PS3DK's headers the probe's host run needs (tests/host/CMakeLists.txt)
+# PS3DK's headers the probe's host run needs (tests/host/CMakeLists.txt), copied again when IMAGE isn't
+# the one they came from
+ifneq ($(shell cat build/ps3dk-include/IMAGE 2>/dev/null),$(IMAGE))
+.PHONY: build/ps3dk-include/cell/http.h
+endif
 build/ps3dk-include/cell/http.h:
+	rm -rf build/ps3dk-include
 	mkdir -p build/ps3dk-include
 	$(DOCKER) 'cd /opt/ps3dk-src/stage/ps3dev/ps3dk/ppu/include && \
-		tar cf - cell/http.h cell/http cell/ssl.h cell/ssl cell/rtc.h cell/error.h' | tar xf - -C build/ps3dk-include
+		tar cf - cell/http.h cell/http cell/ssl.h cell/ssl cell/rtc.h cell/rtc cell/error.h' | tar xf - -C build/ps3dk-include
 	$(DOCKER) 'cat /opt/ps3dk-src/LICENSE' > build/ps3dk-include/LICENSE
+	echo '$(IMAGE)' > build/ps3dk-include/IMAGE
 
 .PHONY: dns-plugin update-certs all ssl http xmb-image http-probe http-burst crypto-timing plugin app app-libssl upload-app preview test rpcs3 install uninstall reboot log app-log status fetch pull editor clean
