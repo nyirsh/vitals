@@ -31,7 +31,6 @@
 
 enum
 {
-    MODULE_COMPAT,
     MODULE_LIBHTTP,
     MODULE_LIBSSL,
     MODULE_COUNT
@@ -39,7 +38,6 @@ enum
 
 /* libhttp's is vitals-http, which does its own TLS (vitals-ssl's), in every process */
 static const char *const g_replacement_modules[MODULE_COUNT] = {
-    VITALS_COMPAT_PATH,
     VITALS_LIBHTTP_PATH,
     VITALS_LIBSSL_PATH,
 };
@@ -89,66 +87,75 @@ static int path_is(const char *path, const char *a, const char *b)
            (b != NULL && vitals_path_equals(path, b, VITALS_MAX_MODULE_PATH));
 }
 
-/* vitals' engine, when the process's own load of it failed: the browser's process sees its files
- * through a view of its own, without ux0 (0x80010013, no such device), so the kernel loads it with its
- * own call, as it loads the provider into that same process (private, as the browser starts it so on
- * the console; naming the process to the hooked load instead fails the same way). Its module ID, or
- * the error */
-static SceUID load_engine_for_process(SceUID target_pid, const char *path, SceUID failed)
+#if VITALS_DEBUG >= 1
+#define VITALS_ENGINE_LOG_WORKSPACE_SIZE UINT32_C(4096)
+_Static_assert(sizeof(SceKernelModuleInfo) <= VITALS_ENGINE_LOG_WORKSPACE_SIZE, "module info exceeds its workspace");
+
+/* How a process got its browser engine: the flags it asked with, and where the module was mapped. A
+ * shared module has its code at one address in every process, from 0xE0000000 up, and a hook in it would run in all of them; a private one is the process's own */
+static void log_engine(SceUID pid, SceUID module, const char *path, uint32_t flags)
 {
-    VITALS_LOG("browser engine: the process's load failed (0x%08X)", failed);
-    SceUID res = ksceKernelLoadModuleForPid(target_pid, path, 0, NULL);
-    VITALS_LOG("browser engine: kernel load for pid=0x%X: 0x%08X", target_pid, res);
-    return res;
+    /* Not on the stack, which the nested native loader needs */
+    void *allocation = NULL;
+    SceUID memory = ksceKernelAllocMemBlock("vitals engine log", SCE_KERNEL_MEMBLOCK_TYPE_KERNEL_RW,
+                                            VITALS_ENGINE_LOG_WORKSPACE_SIZE, NULL);
+
+    VITALS_LOG("browser engine: pid=0x%X modid=0x%X flags=0x%08X path=%s", pid, module, flags, path);
+    if (memory < 0)
+        return;
+    if (ksceKernelGetMemBlockBase(memory, &allocation) >= 0 && allocation != NULL)
+    {
+        SceKernelModuleInfo *info = allocation;
+        memset(info, 0, sizeof(*info));
+        info->size = sizeof(*info);
+        int res = ksceKernelGetModuleInfo(pid, module, info);
+        if (res < 0)
+            VITALS_LOG("browser engine: module info failed: 0x%08X", res);
+        else
+            VITALS_LOG("browser engine: %s text=0x%08X+0x%X data=0x%08X+0x%X %s", info->module_name,
+                       (unsigned int)(uintptr_t)info->segments[0].vaddr, (unsigned int)info->segments[0].memsz,
+                       (unsigned int)(uintptr_t)info->segments[1].vaddr, (unsigned int)info->segments[1].memsz,
+                       (uintptr_t)info->segments[0].vaddr >= UINT32_C(0xE0000000) ? "shared" : "private");
+    }
+    ksceKernelFreeMemBlock(memory);
 }
+#endif
 
 // load module for pid (0 for the caller), running in kernel context, path is in kernel
 static SceUID load_for_pid_patched(SceUID pid, const char *path, uint32_t flags, int *ptr_to_four)
 {
     const SceUID target_pid = pid == 0 ? ksceKernelGetProcessId() : pid;
-    const char *requested = path;
-    int module = -1;
+    int inject_browser = 0;
 
     if ((path_is(path, "vs0:sys/external/libhttp.suprx", "vs0:/sys/external/libhttp.suprx") ||
          path_is(path, "ur0:data/reAuth/libhttp.suprx", NULL)) &&
         replace_libhttp())
     {
         VITALS_LOG("libhttp load pid=0x%X flags=0x%08X path=%s", target_pid, flags, path);
-        module = MODULE_LIBHTTP;
-        path = g_replacement_modules[module];
+        path = g_replacement_modules[MODULE_LIBHTTP];
     }
     else if (path_is(path, "vs0:sys/external/libssl.suprx", "vs0:/sys/external/libssl.suprx") && replace_libssl())
     {
         VITALS_LOG("libssl load pid=0x%X flags=0x%08X", target_pid, flags);
-        module = MODULE_LIBSSL;
-        path = g_replacement_modules[module];
+        path = g_replacement_modules[MODULE_LIBSSL];
     }
-    /* The browser engine: from ux0:data/vitals/system too, looked for at each load as libhttp is; its
-     * TLS is vitals-ssl's, so tls.off keeps Sony's engine and its own TLS */
-    else if (vitals_browser_engine_request(path) && module_present(MODULE_COMPAT) && !switched_off(VITALS_TLS_OFF))
-    {
-        module = MODULE_COMPAT;
-        path = g_replacement_modules[module];
-    }
+    /* The browser engine is Sony's own, loaded as the process asked, and gets the provider, whose TLS
+     * is vitals' libssl: looked for at each load as libhttp is, and tls.off leaves it alone */
+    else if (vitals_browser_engine_request(path))
+        inject_browser = replace_libssl();
 
     /* vitals-http needs nothing injected, so libhttp keeps the mapping the loader asked for:
      * shared, as Sony's is, in the shell and everywhere else */
     SceUID res = TAI_CONTINUE(SceUID, g_loader_hook_ref, pid, path, flags, ptr_to_four);
-    if (res < 0 && module == MODULE_COMPAT)
-        res = load_engine_for_process(target_pid, path, res);
-    if (res < 0 && module == MODULE_COMPAT)
-    {
-        /* vitals' engine didn't load for this process: Sony's, so the browser still opens, without
-         * vitals' TLS (nothing is injected into it) */
-        VITALS_LOG("browser engine from %s failed (0x%08X), Sony's instead: %s", path, res, requested);
-        module = -1;
-        res = TAI_CONTINUE(SceUID, g_loader_hook_ref, pid, requested, flags, ptr_to_four);
-    }
     if (res < 0)
         return res;
+#if VITALS_DEBUG >= 1
+    if (vitals_browser_engine_request(path))
+        log_engine(target_pid, res, path, flags);
+#endif
 
     /* Injection waits until the native start hook reports that linking finished */
-    if (module == MODULE_COMPAT && vitals_kernel_browser_loader_ready())
+    if (inject_browser && vitals_kernel_browser_loader_ready())
         (void)vitals_post_start_defer(target_pid, res, VITALS_BROWSER_PROVIDER_BOOT_PATH);
     return res;
 }
@@ -201,8 +208,8 @@ int module_start(SceSize argc, const void *args)
     if (vitals_native_module_api_init() < 0)
         return SCE_KERNEL_START_FAILED;
 #endif
-    /* The browser provider, injected after vitals' browser engine starts; ready once it and the
-     * engine are found, now or at an engine load */
+    /* The browser provider, injected after the browser engine starts; ready once it is found, now or
+     * at an engine load */
     int init = vitals_kernel_loader_init();
     VITALS_VERBOSE("loader init=%d browser=%d", init, vitals_kernel_browser_loader_ready());
 

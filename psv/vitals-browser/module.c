@@ -135,8 +135,8 @@ int module_start(SceSize size, const void *data) {
     ops.socket_wait = (int (*)(int, int, int, int))(text + VITALS_BROWSER_WAIT_OFFSET + 1);
     ops.is_default_ctx_callback = vitals_webkit_is_default_ctx_callback;
     ops.default_ciphers = VITALS_BROWSER_DEFAULT_CIPHERS;
-    /* The engine's own OpenSSL, for the certificates a refused connection reports to WebKit (the
-     * kernel checked the module's hash, so these are where they should be) */
+    /* The engine's own OpenSSL, for the certificates a refused connection reports to WebKit (both
+     * are among the signatures checked above, so these are where they should be) */
     ops.d2i_x509 = (void *(*)(void **, const unsigned char **, long))(text + VITALS_BROWSER_D2I_X509_OFFSET + 1);
     ops.x509_free = (void (*)(void *))(text + VITALS_BROWSER_X509_FREE_OFFSET + 1);
     ops.record_calloc = calloc;

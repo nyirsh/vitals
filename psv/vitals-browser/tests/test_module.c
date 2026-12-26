@@ -131,6 +131,8 @@ int vitals_browser_init(const VitalsBrowserOps *ops) {
 
     assert(ops->timeleft == (void *)((uintptr_t)mapped.segments[0].vaddr + VITALS_BROWSER_TIMELEFT_OFFSET + 1));
     assert(ops->socket_wait == (void *)((uintptr_t)mapped.segments[0].vaddr + VITALS_BROWSER_WAIT_OFFSET + 1));
+    assert(ops->d2i_x509 == (void *)((uintptr_t)mapped.segments[0].vaddr + VITALS_BROWSER_D2I_X509_OFFSET + 1));
+    assert(ops->x509_free == (void *)((uintptr_t)mapped.segments[0].vaddr + VITALS_BROWSER_X509_FREE_OFFSET + 1));
     assert(ops->is_default_ctx_callback != NULL);
     assert(strcmp(ops->default_ciphers, VITALS_BROWSER_DEFAULT_CIPHERS) == 0);
     assert(ops->is_default_ctx_callback(callback, webkit_userdata));

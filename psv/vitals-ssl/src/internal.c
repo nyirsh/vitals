@@ -3,7 +3,7 @@
 /* The three SceSslInternal exports that do nothing in Sony's either, named after their NID as
  * nothing says what they were for. Every other one is written: core.c, connection.c,
  * certificate.c and vitals.c
- * "Sony" is the function's address in the libssl the app bundles (vitals-app/assets/lssl.suprx),
+ * "Sony" is the function's address in the Sony libssl the app used to bundle (README.md),
  * whose code is mapped at 0x81000000 */
 
 /* NID 0x33737FDC, Sony 0x810480A9: only returns 0, as Sony's */

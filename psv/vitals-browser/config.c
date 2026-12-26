@@ -4,6 +4,12 @@
 
 #include <string.h>
 
+/* SSL_VERIFYPEER or SSL_VERIFYHOST, at offset: anything but 0 asks for the check, in all 32 bits, as
+ * the low byte alone can be 0 */
+static uint8_t verify_setting(const uint8_t *easy, size_t offset) {
+    return vitals_read_u32(easy, offset) != 0;
+}
+
 static int legacy_configuration(size_t offset, int32_t value) {
     VITALS_VERBOSE("browser legacy option: offset=%u value=0x%08X",
         (unsigned int)offset, (unsigned int)value);
@@ -75,7 +81,8 @@ const char *vitals_browser_unverified_host(const void *connection) {
     if (connection == NULL) return NULL;
     easy = (const uint8_t *)(uintptr_t)vitals_read_u32(connection, VITALS_CURL_EASY_OFFSET);
     if (easy == NULL) return NULL;
-    if (easy[VITALS_CURL_VERIFY_PEER_OFFSET] != 0 && easy[VITALS_CURL_VERIFY_HOST_OFFSET] != 0) return NULL;
+    if (verify_setting(easy, VITALS_CURL_VERIFY_PEER_OFFSET) &&
+        verify_setting(easy, VITALS_CURL_VERIFY_HOST_OFFSET)) return NULL;
     hostname = (const char *)(uintptr_t)vitals_read_u32(connection, VITALS_CURL_HOST_OFFSET);
     length = bounded_length(hostname, 1024);
     return length == 0 || length == SIZE_MAX ? NULL : hostname;
@@ -85,7 +92,10 @@ static int read_options(const void *connection, unsigned int socket_index,
     const char *browser_default_ciphers,
     VitalsBrowserContextCallbackValidator callback_validator,
     VitalsBrowserOptions *options, int allow_unverified) {
-    static const size_t unsupported_material[] = {816, 820, 824, 828, 896, 920, 924};
+    /* A client certificate and its key, a folder of CAs, a revocation list and a required issuer */
+    static const uint16_t unsupported_material[] = {VITALS_CURL_CERT_OFFSET, VITALS_CURL_CERT_TYPE_OFFSET,
+        VITALS_CURL_KEY_OFFSET, VITALS_CURL_KEY_TYPE_OFFSET, VITALS_CURL_CAPATH_OFFSET,
+        VITALS_CURL_CRL_OFFSET, VITALS_CURL_ISSUER_OFFSET};
     const uint8_t *easy;
     const char *ciphers;
     const char *ca_file;
@@ -104,8 +114,8 @@ static int read_options(const void *connection, unsigned int socket_index,
     if (easy == NULL) return VITALS_BROWSER_CONFIG_INVALID;
     version = vitals_read_i32(easy, VITALS_CURL_VERSION_OFFSET);
     if (version != 0 && version != 1) return legacy_configuration(VITALS_CURL_VERSION_OFFSET, version);
-    verify_peer = easy[VITALS_CURL_VERIFY_PEER_OFFSET] != 0;
-    verify_host = easy[VITALS_CURL_VERIFY_HOST_OFFSET] != 0;
+    verify_peer = verify_setting(easy, VITALS_CURL_VERIFY_PEER_OFFSET);
+    verify_host = verify_setting(easy, VITALS_CURL_VERIFY_HOST_OFFSET);
     ca_file = (const char *)(uintptr_t)vitals_read_u32(easy, VITALS_CURL_CAFILE_OFFSET);
     ctx_callback = (const void *)(uintptr_t)vitals_read_u32(easy, VITALS_CURL_CTX_CALLBACK_OFFSET);
     ctx_userdata = (const void *)(uintptr_t)vitals_read_u32(easy, VITALS_CURL_CTX_CALLBACK_DATA_OFFSET);

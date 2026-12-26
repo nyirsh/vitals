@@ -5,8 +5,6 @@
 #include "native_module_api.h"
 
 #include <psp2kern/kernel/debug.h>
-#include <psp2/io/fcntl.h>
-#include <psp2kern/io/fcntl.h>
 #include <psp2kern/io/stat.h>
 #include <psp2kern/kernel/modulemgr.h>
 #include <psp2kern/kernel/sysclib.h>
@@ -14,7 +12,6 @@
 #include <psp2kern/kernel/sysroot.h>
 #include <psp2kern/kernel/threadmgr/misc.h>
 #include <psp2kern/kernel/threadmgr/mutex.h>
-#include <psp2kern/kernel/utils.h>
 
 #include <stddef.h>
 #include <stdint.h>
@@ -23,16 +20,11 @@
 #include "vitals/browser_abi.h"
 #include "vitals/path.h"
 
-/* VitaSDK supplies this native stub but omits its declaration from the kernel I/O header */
-SceUID ksceIoOpenForPid(SceUID pid, const char *filename, int flags, unsigned int mode);
-
 #include <taihen.h>
 #if defined(__arm__)
 _Static_assert(sizeof(tai_module_info_t) == 0x38, "taiHEN ARM32 module-info extent");
 #endif
 
-#define VITALS_HASH_BUFFER_SIZE UINT32_C(1024)
-#define VITALS_HASH_WORKSPACE_SIZE UINT32_C(4096)
 #define VITALS_MAX_PROCESS_MODULES UINT32_C(256)
 #define VITALS_QUERY_WORKSPACE_SIZE UINT32_C(4096)
 #define VITALS_ARGUMENT_WORKSPACE_SIZE UINT32_C(4096)
@@ -40,139 +32,12 @@ _Static_assert(sizeof(tai_module_info_t) == 0x38, "taiHEN ARM32 module-info exte
 _Static_assert(sizeof(SceKernelAllocMemBlockKernelOpt) == 0x58, "Native allocation option extent");
 _Static_assert(offsetof(SceKernelAllocMemBlockKernelOpt, pid) == 0x24, "Native allocation PID offset");
 
-static const uint8_t g_expected_browser_sha256[SCE_SHA256_DIGEST_SIZE] = {
-    0x73,
-    0x88,
-    0x62,
-    0x13,
-    0x38,
-    0x19,
-    0xfc,
-    0x37,
-    0xbc,
-    0x21,
-    0xf7,
-    0x14,
-    0xda,
-    0x7c,
-    0xa7,
-    0x6c,
-    0x72,
-    0xd7,
-    0x3a,
-    0x62,
-    0x0a,
-    0xfa,
-    0xfb,
-    0xe6,
-    0xa9,
-    0x40,
-    0xd8,
-    0x7d,
-    0xd4,
-    0xe6,
-    0xdc,
-    0x58,
-};
-
-typedef struct LoaderTarget
-{
-    const char *module_path;
-    const char *provider_path;
-    const char *provider_name;
-    const uint8_t *hash;
-    uint32_t start_magic;
-    uint32_t start_version;
-} LoaderTarget;
-
-/* The browser provider, injected after vitals' ScePsp2Compat (the browser engine's) starts */
-static const LoaderTarget g_browser_target = {
-    VITALS_COMPAT_PATH, VITALS_BROWSER_PROVIDER_BOOT_PATH,
-    "vitals", g_expected_browser_sha256, VITALS_BROWSER_START_MAGIC, VITALS_BROWSER_START_VERSION};
-
 static uint8_t ready;
 static struct
 {
     SceUID pid;
 } in_flight[64];
 static SceUID g_injection_mutex = -1;
-
-typedef struct HashWorkspace
-{
-    SceSha256Context context;
-    uint8_t buffer[VITALS_HASH_BUFFER_SIZE];
-} HashWorkspace;
-
-_Static_assert(sizeof(HashWorkspace) <= VITALS_HASH_WORKSPACE_SIZE,
-               "hash workspace exceeds its bounded allocation");
-
-static int hash_file_sha256(const char *path, uint8_t digest[SCE_SHA256_DIGEST_SIZE],
-                            SceUID namespace_pid)
-{
-    HashWorkspace *workspace = NULL;
-    void *allocation = NULL;
-    SceUID descriptor = -1, memory;
-    int result = -1;
-
-    /* The nested loader stack must not also hold the file buffer and SHA state */
-    memory = ksceKernelAllocMemBlock("vitals hash workspace", SCE_KERNEL_MEMBLOCK_TYPE_KERNEL_RW,
-                                     VITALS_HASH_WORKSPACE_SIZE, NULL);
-    if (memory < 0)
-        return memory;
-    int base_result = ksceKernelGetMemBlockBase(memory, &allocation);
-    if (base_result >= 0 && allocation != NULL)
-        workspace = allocation;
-    if (workspace == NULL)
-        goto cleanup;
-
-    descriptor = namespace_pid > 0 ? ksceIoOpenForPid(namespace_pid, path, SCE_O_RDONLY, 0)
-                                   : ksceIoOpen(path, SCE_O_RDONLY, 0);
-    if (descriptor < 0)
-    {
-        result = descriptor;
-        goto cleanup;
-    }
-
-    result = ksceSha256BlockInit(&workspace->context);
-    if (result < 0)
-        goto cleanup;
-    while (result >= 0)
-    {
-        int bytes_read = ksceIoRead(descriptor, workspace->buffer, sizeof(workspace->buffer));
-        if (bytes_read < 0)
-        {
-            result = bytes_read;
-            break;
-        }
-        if (bytes_read == 0)
-        {
-            result = 0;
-            break;
-        }
-        result = ksceSha256BlockUpdate(&workspace->context, workspace->buffer, (SceSize)bytes_read);
-    }
-    if (result >= 0)
-    {
-        result = ksceSha256BlockResult(&workspace->context, digest);
-    }
-
-cleanup:
-    if (descriptor >= 0)
-    {
-        int closed = ksceIoClose(descriptor);
-        if (closed < 0 && result >= 0)
-            result = -1;
-    }
-    if (workspace != NULL)
-        memset(workspace, 0, sizeof(*workspace));
-    if (memory >= 0)
-    {
-        int freed = ksceKernelFreeMemBlock(memory);
-        if (freed < 0 && result >= 0)
-            result = -1;
-    }
-    return result;
-}
 
 typedef struct QueryWorkspace
 {
@@ -182,6 +47,7 @@ typedef struct QueryWorkspace
     VitalsBrowserStartArgs argument_echo;
     tai_module_info_t name_info;
     SceUID name_target_uid;
+    uint32_t name_target_nid;
 } QueryWorkspace;
 
 _Static_assert(sizeof(QueryWorkspace) <= VITALS_QUERY_WORKSPACE_SIZE,
@@ -208,6 +74,7 @@ static int provider_is_loaded_by_name(SceUID pid, const char *target_name,
     if (result != 0 || !named_module_matches(info, target_name))
         return -1;
     workspace->name_target_uid = info->modid;
+    workspace->name_target_nid = info->module_nid;
     result = lookup_name(pid, provider_name, info);
     /* Only taiHEN's explicit not-found result establishes absence */
     if (result == (int32_t)UINT32_C(0x90010002))
@@ -241,17 +108,17 @@ static int ensure_libssl(SceUID pid, QueryWorkspace *workspace)
     return 0;
 }
 
-static int target_matches(const LoaderTarget *target, SceUID module_namespace_pid)
+/* Sony's ScePsp2Compat on 3.60 or 3.65, by the ID of the module that is loaded. The provider checks its
+ * sizes and its code at every place it uses before it hooks anything */
+static int known_engine(uint32_t module_nid)
 {
-    uint8_t digest[SCE_SHA256_DIGEST_SIZE];
+    return module_nid == VITALS_CONSOLE_COMPAT_NID_360 || module_nid == VITALS_CONSOLE_COMPAT_NID_365;
+}
+
+static int provider_present(void)
+{
     SceIoStat status;
-    int matches = 0;
-    if (ksceIoGetstat(target->provider_path, &status) < 0)
-        return 0;
-    if (hash_file_sha256(target->module_path, digest, module_namespace_pid) >= 0)
-        matches = timingsafe_memcmp(digest, target->hash, sizeof(digest)) == 0;
-    memset(digest, 0, sizeof(digest));
-    return matches;
+    return ksceIoGetstat(VITALS_BROWSER_PROVIDER_BOOT_PATH, &status) >= 0;
 }
 
 int vitals_kernel_loader_init(void)
@@ -265,7 +132,7 @@ int vitals_kernel_loader_init(void)
         return g_injection_mutex;
     /* The provider is on ux0, which may not be mapped yet when this plugin starts (an SD2Vita's):
      * when it isn't found now, vitals_kernel_browser_loader_ready looks again at each engine load */
-    ready = target_matches(&g_browser_target, 0);
+    ready = provider_present();
     return ready ? 0 : -1;
 }
 
@@ -282,15 +149,14 @@ void vitals_kernel_loader_destroy(void)
 int vitals_kernel_browser_loader_ready(void)
 {
     /* Once ready it stays so; until then, after an init that created the lock, it's checked again */
-    if (!ready && g_injection_mutex >= 0 && target_matches(&g_browser_target, 0))
+    if (!ready && g_injection_mutex >= 0 && provider_present())
         ready = 1;
     return ready;
 }
 
 static int inject_target(SceUID pid, SceUID module_id, const char *provider_path)
 {
-    const LoaderTarget *target = &g_browser_target;
-    const char *file_path = target->provider_path;
+    const char *file_path = VITALS_BROWSER_PROVIDER_BOOT_PATH;
     QueryWorkspace *workspace = NULL;
     void *allocation = NULL;
     SceUID query_memory = -1;
@@ -345,7 +211,7 @@ static int inject_target(SceUID pid, SceUID module_id, const char *provider_path
         workspace = allocation;
     if (workspace == NULL)
         goto cleanup;
-    loaded = provider_is_loaded_by_name(pid, "ScePsp2Compat", target->provider_name, workspace);
+    loaded = provider_is_loaded_by_name(pid, "ScePsp2Compat", "vitals", workspace);
     if (loaded < 0)
     {
         result = loaded;
@@ -359,10 +225,8 @@ static int inject_target(SceUID pid, SceUID module_id, const char *provider_path
         result = 0;
         goto cleanup;
     }
-    /* Both from ux0:data/vitals/system, in the system's view, not the process's: the engine
-     * there is the one whose layout the provider hooks */
     result = -1;
-    if (!target_matches(target, 0))
+    if (!known_engine(workspace->name_target_nid))
         goto cleanup;
     target_info = &workspace->info;
     memset(target_info, 0, sizeof(*target_info));
@@ -380,8 +244,8 @@ static int inject_target(SceUID pid, SceUID module_id, const char *provider_path
         goto cleanup;
     }
     memset(&arguments, 0, sizeof(arguments));
-    arguments.magic = target->start_magic;
-    arguments.version = target->start_version;
+    arguments.magic = VITALS_BROWSER_START_MAGIC;
+    arguments.version = VITALS_BROWSER_START_VERSION;
     arguments.compat_modid = target_info->modid;
     arguments.reserved = 0;
 

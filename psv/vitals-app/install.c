@@ -65,7 +65,6 @@ static const char dns_list[] = "ux0:data/vitals/dns.txt";
 
 enum
 {
-    MODULE_COMPAT,
     MODULE_LIBHTTP,
     MODULE_LIBSSL,
     MODULE_OLD_HTTP_PROVIDER,
@@ -75,7 +74,6 @@ enum
 
 /* vitals' modules, all in ux0:data/vitals/system (vitals/path.h) */
 static const char *const new_modules[] = {
-    [MODULE_COMPAT] = VITALS_COMPAT_PATH,
     /* vitals-http, which does its own TLS */
     [MODULE_LIBHTTP] = VITALS_LIBHTTP_PATH,
     [MODULE_LIBSSL] = VITALS_LIBSSL_PATH,
@@ -88,13 +86,15 @@ static const char *const new_modules[] = {
 
 /* Where earlier versions kept the modules that are in ux0:data/vitals/system now: libhttp, libssl and
  * the browser engine on vs0, and the browser provider twice, the kernel plugin's copy in ur0:tai and a
- * second on vs0. Every install and uninstall takes them out, and their folders when empty */
+ * second on vs0. And the browser engine in ux0:data/vitals/system, a newer build than Sony's own, which
+ * vitals uses now. Every install and uninstall takes them out, and their folders when empty */
 static const char *const old_layout[] = {
     "vs0:/data/external/vitals/libhttp.suprx",
     "vs0:/data/external/vitals/libssl.suprx",
     "vs0:/data/external/vitals/ScePsp2Compat.suprx",
     "vs0:/data/external/vitals/native/vitals.suprx",
     "ur0:tai/vitals-native/vitals.suprx",
+    VITALS_SYSTEM_DIRECTORY "/ScePsp2Compat.suprx",
 };
 static const char *const old_layout_folders[] = {
     "vs0:/data/external/vitals/native",
@@ -933,7 +933,7 @@ static int install_plugin(int requested_state)
     return result;
 }
 
-static int install_compat(int requested_state)
+static int install_browser_provider(int requested_state)
 {
     int result = remove_if_exists("vs0:/data/external/webcore/ScePsp2Compat.supr0");
     int removing = requested_state == 1;
@@ -942,19 +942,14 @@ static int install_compat(int requested_state)
         return result;
     if (removing)
     {
-        printf("Removing browser compatibility and TLS 1.3 modules... \n");
-        result = remove_if_exists(new_modules[MODULE_BROWSER_PROVIDER]);
-        if (result >= 0)
-            result = remove_if_exists(new_modules[MODULE_COMPAT]);
-        return result;
+        printf("Removing the browser's TLS 1.3 module... \n");
+        return remove_if_exists(new_modules[MODULE_BROWSER_PROVIDER]);
     }
 
-    printf("Installing browser compatibility and TLS 1.3 modules... \n");
+    printf("Installing the browser's TLS 1.3 module... \n");
     result = make_system_directory();
     if (result >= 0)
         result = replace_file("app0:vitals.suprx", new_modules[MODULE_BROWSER_PROVIDER]);
-    if (result >= 0)
-        result = replace_file("app0:compat.suprx", new_modules[MODULE_COMPAT]);
     return result;
 }
 
@@ -1307,7 +1302,7 @@ static int apply_component(void *context, unsigned component, int removing)
     case VITALS_COMPONENT_COORDINATOR:
         return install_plugin(removing);
     case VITALS_COMPONENT_BROWSER:
-        return install_compat(removing);
+        return install_browser_provider(removing);
     case VITALS_COMPONENT_SYSTEM:
         return install_http_modules(removing);
     case VITALS_COMPONENT_CERTIFICATES:
@@ -1333,7 +1328,7 @@ int vitals_install_complete(void)
     return !path_exists("vs0:sys/external/libhttp.supr0") &&
            !path_exists("vs0:/data/external/webcore/ScePsp2Compat.supr0") &&
            path_exists("ur0:tai/vitals.skprx") && plugin_configured() &&
-           path_exists(new_modules[MODULE_COMPAT]) && path_exists(new_modules[MODULE_BROWSER_PROVIDER]) &&
+           path_exists(new_modules[MODULE_BROWSER_PROVIDER]) &&
            path_exists(new_modules[MODULE_LIBHTTP]) && !vitals_install_old_layout() &&
            path_exists(new_modules[MODULE_LIBSSL]) && !path_exists(new_modules[MODULE_OLD_HTTP_PROVIDER]) &&
            !path_exists(new_modules[MODULE_OLD_REAUTH]) && path_exists(VITALS_CA_SONY_PATH) &&

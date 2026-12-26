@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.7
+
+- (Vita) The browser's TLS now works inside the console's own browser module, so vitals no longer installs a replacement for it
+
 ## 2.6
 
 - (PSP) Brought vitals to the PSP (firmware 6.61 with ARK-5), for games and the XMB's Internet Browser

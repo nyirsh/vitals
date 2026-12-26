@@ -28,6 +28,7 @@ int taiGetModuleInfoForKernel(SceUID pid, const char *name, tai_module_info_t *i
     int result = target ? target_name_result : provider_name_result;
     if (result != 0) return result;
     info->modid = target ? target_name_uid : provider_name_uid;
+    if (target) info->module_nid = target_name_nid;
     int bad_name = target ? wrong_target_name : wrong_provider_name;
     strcpy(info->name, bad_name ? "different" : name);
     if (target ? missing_target_nul : missing_provider_nul) memset(info->name, 'x', sizeof(info->name));

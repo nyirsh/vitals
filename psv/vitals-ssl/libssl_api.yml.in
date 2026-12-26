@@ -1,6 +1,6 @@
 # vitals-ssl: SceLibSsl's interface, implemented from scratch
-# The module NID and both library NIDs are those of the libssl the app bundles
-# (vitals-app/assets/lssl.suprx); the NID database's 3.60 entry gives the module 0x9CD6CA85
+# The module NID and both library NIDs are those of the Sony libssl the app
+# used to bundle (its SHA-256 is in README.md); the NID database's 3.60 entry gives the module 0x9CD6CA85
 SceLibSsl:
   attributes: 0
   nid: 0xB1620F91

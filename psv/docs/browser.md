@@ -1,24 +1,26 @@
 # The browser's TLS in vitals: its whole lifetime
 
-This document follows the two modules that give the browser modern TLS: vitals' copy of the
-browser engine's networking module (`ScePsp2Compat`, `compat.suprx`) and the browser provider
-(`vitals.suprx`). Its companion is [libssl.md](libssl.md); apps and games use `vitals-http`, described
-in [vitals-http.md](vitals-http.md).
+This document follows how the browser gets modern TLS: the browser engine's networking module
+(`ScePsp2Compat`), which is Sony's own, and the browser provider vitals puts in it (`vitals.suprx`). Its
+companion is [libssl.md](libssl.md); apps and games use `vitals-http`, described in
+[vitals-http.md](vitals-http.md). Where things are inside Sony's module is in
+[browser-sony-module.md](browser-sony-module.md).
 
 In one paragraph: the browser doesn't use libhttp; its engine does its networking through
-`ScePsp2Compat`, which carries its own libcurl. The kernel plugin swaps that module for vitals'
-known copy whenever a process loads it from a `webcore` folder, and once it has started, loads
-vitals' libssl ([vitals-ssl](../vitals-ssl/)) into that process, then injects the browser provider.
-The provider checks it has the exact module it expects, and hooks four functions of libcurl's TLS
-layer inside it. From then on libssl does the TLS of the browser's connections, as it does every
-app's through vitals-http, and the provider points each connection's send and receive at itself.
-Everything lives until the process exits.
+`ScePsp2Compat`, which carries its own libcurl. The kernel plugin sees a process load that module from a
+`webcore` folder, and once it has started, loads vitals' libssl ([vitals-ssl](../vitals-ssl/)) into that
+process, then injects the browser provider. The provider checks it has the exact module it expects, and
+hooks four functions of libcurl's TLS layer inside it, in memory. From then on libssl does the TLS of the
+browser's connections, as it does every app's through vitals-http, and the provider points each
+connection's send and receive at itself. Everything lives until the process exits.
+
+Versions up to 2.6 shipped a newer build of `ScePsp2Compat` and loaded it in place of Sony's.
 
 ## At a glance
 
 | Module                          | File loaded                                                                 | Loaded when                                                    | Into         | Shared or private                                     | Until                               |
 | ------------------------------- | --------------------------------------------------------------------------- | -------------------------------------------------------------- | ------------ | ----------------------------------------------------- | ----------------------------------- |
-| `ScePsp2Compat` (vitals' copy)  | `ux0:data/vitals/system/ScePsp2Compat.suprx`, in place of `…/webcore/ScePsp2Compat.suprx` | a process loads the browser engine's networking module         | that process | as the process asked; vitals doesn't change its flags | the process unloads it or exits     |
+| `ScePsp2Compat` (Sony's own)    | `…/webcore/ScePsp2Compat.suprx`                                          | a process loads the browser engine's networking module         | that process | as the process asked (the browser: private)           | the process unloads it or exits     |
 | `SceLibSsl` (vitals-ssl)        | `ux0:data/vitals/system/libssl.suprx`, in place of Sony's                | right after that `ScePsp2Compat` has started, unless there     | that process | **shared**, as the system loads it for apps           | the process exits                   |
 | `vitals` (the browser provider) | `ux0:data/vitals/system/vitals.suprx`                                        | right after libssl, once per process                           | that process | private                                               | the process exits; it never unloads |
 
@@ -26,8 +28,7 @@ Everything lives until the process exits.
 
 | File on the console                             | Comes from                                                                                | Installed by                                                    |
 | ----------------------------------------------- | ----------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| `ux0:data/vitals/system/ScePsp2Compat.suprx` | `app0:compat.suprx` ([vitals-app/assets/compat.suprx](../vitals-app/assets/compat.suprx)) | `install_compat` in [install.c](../vitals-app/install.c) |
-| `ux0:data/vitals/system/vitals.suprx`            | the browser provider, built from [vitals-browser/](../vitals-browser/)            | same function                                                   |
+| `ux0:data/vitals/system/vitals.suprx`            | the browser provider, built from [vitals-browser/](../vitals-browser/)            | `install_browser_provider` in [install.c](../vitals-app/install.c) |
 | `ux0:data/vitals/system/libssl.suprx`        | vitals-ssl, the system's libssl, which also does the provider's TLS                       | `install_http_modules`                                          |
 | `ux0:data/vitals/system/sony-certs.pem`, `mozilla-certs.pem` | the certificate store libssl trusts, with `ux0:data/vitals/custom-certs.pem` ([libssl.md](libssl.md)) | `install_certificates`                                          |
 
@@ -35,57 +36,37 @@ Everything lives until the process exits.
   (`VITALS_BROWSER_PROVIDER_BOOT_PATH`, [path.h](../common/include/vitals/path.h)). Earlier
   versions kept it in `ur0:tai/vitals-native/` with an unused second copy on `vs0:`; installing
   removes both.
-- **Everything in `ux0:data/vitals/system`**: the engine, the provider, libssl and the certificate
-  store. Earlier versions kept the engine on `vs0:`, next to Sony's, so the provider could find the
-  certificate store from the engine's own path; the store is vitals' own now, which libssl reads
-  through the kernel plugin (section 6, step 5), so no process needs a path to it. Installing
-  removes the old copy.
-- **Sony's own** `ScePsp2Compat.suprx` in the `webcore` folder is never modified. A leftover
-  `vs0:/data/external/webcore/ScePsp2Compat.supr0` from older tools is removed
-  ([install.c:834](../vitals-app/install.c#L834)), and while it exists vitals doesn't count as
-  installed ([install.c:1058](../vitals-app/install.c#L1058)).
-- **A fixed binary** — the bundled `compat.suprx` is checked by SHA-256 in the kernel and by sizes
-  and code bytes in the provider, which is what lets the provider hook it at fixed offsets.
+- **Everything in `ux0:data/vitals/system`**: the provider, libssl and the certificate store, which
+  libssl reads through the kernel plugin (section 6, step 5), so no process needs a path to it.
+- **Sony's own** `ScePsp2Compat.suprx` in the `webcore` folder is never modified. The one earlier versions
+  put in `ux0:data/vitals/system`, or on `vs0:` next to Sony's, is removed by an install or uninstall
+  (`old_layout` in [install.c](../vitals-app/install.c)), as is a leftover
+  `vs0:/data/external/webcore/ScePsp2Compat.supr0` from older tools; while any is there vitals doesn't count
+  as installed.
 
 ## 2. Boot: the kernel plugin gets ready
 
 The kernel plugin's `module_start` ([vitals-boot/main.c](../vitals-boot/main.c)):
 
-1. **Nothing looked for yet** — vitals' engine is in `ux0:data/vitals/system`, which may not be mapped
-   when the plugin starts, so it's looked for at each engine load (section 3), independently of the
-   libhttp and libssl pair.
-2. **Loader readiness** — `vitals_kernel_loader_init`
-   ([tls13_loader.c](../vitals-boot/tls13_loader.c)) runs `target_matches` for the
-   browser target ([tls13_loader.c](../vitals-boot/tls13_loader.c)): the provider
-   at `ux0:data/vitals/system/vitals.suprx` must exist, and the replacement module's SHA-256 must
-   equal `g_expected_browser_sha256` ([tls13_loader.c](../vitals-boot/tls13_loader.c)).
-   Only then is the loader ready (`browser=1` in `vitals-boot: loader init=…`). When the provider isn't
+1. **Loader readiness** — `vitals_kernel_loader_init`
+   ([tls13_loader.c](../vitals-boot/tls13_loader.c)) looks for the provider,
+   `ux0:data/vitals/system/vitals.suprx` (`browser=1` in `vitals-boot: loader init=…`). When it isn't
    there yet at boot (`ux0:` not mapped), `vitals_kernel_browser_loader_ready` looks again at each
    engine load.
-3. **The module manager hooks**: the load and start hooks every replacement goes through.
+2. **The module manager hooks**: the load and start hooks every replacement goes through.
 
 ## 3. A process asks for the browser engine: the load hook
 
 `load_for_pid_patched` ([main.c](../vitals-boot/main.c)) sees every load:
 
-1. **Path swap** ([main.c](../vitals-boot/main.c)) —
-   `vitals_browser_engine_request` ([path.c](../common/src/path.c)) matches any path ending in
-   `webcore/ScePsp2Compat.suprx` right after a `/` or `:`, on a device: a process may see
-   `vs0:data/external` under a device of its own (`sd062e8855c978:/webcore/…`). When
-   `ux0:data/vitals/system/ScePsp2Compat.suprx` is there, the load is swapped to it.
-2. **Flags left alone** — the load is shared or private as the process asked; there is no HTTP
-   policy for the browser engine.
-3. **The real load** — `TAI_CONTINUE` ([main.c](../vitals-boot/main.c)), as the process asked. The
-   browser's process sees its files through a view of its own, without `ux0:`, so there it fails
-   (`0x80010013`, no such device; naming the process instead of the caller fails the same way).
-   The kernel then loads vitals' engine with its own call, `ksceKernelLoadModuleForPid`, as it loads
-   the provider (`load_engine_for_process`; logged as `vitals-boot: browser engine: kernel load for
-   pid=…`). That call's ID differs between 3.60 and 3.63 and later, so it's looked up at start
-   ([native_module_api.c](../vitals-boot/native_module_api.c)) rather than imported, which would keep
-   the plugin from loading at all on the other family. It loads the engine private, which the
-   browser runs with. If that fails too, Sony's engine is loaded and nothing is injected, so the
-   browser still opens with its own TLS (`vitals-boot: browser engine from … failed`).
-4. **Queue the injection** ([main.c](../vitals-boot/main.c)): when the loader is ready,
+1. **The request** — `vitals_browser_engine_request` ([path.c](../common/src/path.c)) matches any path
+   ending in `webcore/ScePsp2Compat.suprx` right after a `/` or `:`, on a device: a process may see
+   `vs0:data/external` under a device of its own (`sd062e8855c978:/webcore/…`). The provider is for it
+   when vitals' libhttp and libssl are in `ux0:data/vitals/system` and TLS isn't switched off
+   (`replace_libssl`).
+2. **The real load** — `TAI_CONTINUE`, with the path and flags the process gave. The browser loads it
+   private, which matters: hooks in a shared module would run in every process that has it.
+3. **Queue the injection**: when the loader is ready,
    `vitals_post_start_defer(pid, module, VITALS_BROWSER_PROVIDER_BOOT_PATH)`
    ([post_start.c](../vitals-boot/post_start.c)) records the provider to inject once the engine
    has started.
@@ -109,8 +90,8 @@ for the queued module, through `inject_target`
    must not be ([tls13_loader.c](../vitals-boot/tls13_loader.c)).
 3. **The provider to load** — always `ux0:data/vitals/system/vitals.suprx`
    ([tls13_loader.c](../vitals-boot/tls13_loader.c)).
-4. **The module's hash** — `ux0:data/vitals/system/ScePsp2Compat.suprx`, the file the process loaded,
-   hashed in the system's view (`target_matches`, [tls13_loader.c](../vitals-boot/tls13_loader.c)).
+4. **The module's ID** — `0xB7A91A44` (3.60) or `0xC69549BB` (3.65), of the module loaded in the process
+   (`known_engine`). Any other gets nothing, and keeps its own TLS.
 5. **Still the right module** — the module ID handed over must be `ScePsp2Compat`.
 6. **Start arguments** — `VitalsBrowserStartArgs` (magic `0x42544C53`, version 1, the module's ID;
    [browser_abi.h](../common/include/vitals/browser_abi.h)) in a user memory block of that
@@ -130,19 +111,18 @@ for the queued module, through `inject_target`
 
 ## 6. The provider starts: checks and hooks
 
-`module_start` in [vitals-browser/module.c:106](../vitals-browser/module.c#L106), in the
+`module_start` in [vitals-browser/module.c](../vitals-browser/module.c), in the
 browser's process:
 
 1. **Once per process** — a second start is refused.
 2. **Start arguments** checked: magic, version, a module ID, nothing reserved set.
-3. **The module it was given** — `validate_module` ([module.c:69](../vitals-browser/module.c#L69)):
-   named `ScePsp2Compat`; code `0x39f508`/`0x39f630` bytes and data `0x9c28`/`0xd234`
-   ([module_descriptor.h:25-28](../vitals-browser/module_descriptor.h#L25-L28)); the code bytes
-   at six known functions matching their signatures
-   ([module_descriptor.h:12-19](../vitals-browser/module_descriptor.h#L12-L19)).
+3. **The module it was given** — `validate_module` ([module.c](../vitals-browser/module.c)):
+   named `ScePsp2Compat`; code `0x39bbb8`/`0x39bce0` bytes and data `0x9ef0`/`0xd4fc`; the code bytes at the
+   eight functions hooked or called matching their signatures
+   ([module_descriptor.h](../vitals-browser/module_descriptor.h)).
 4. **Two of the engine's own functions** the provider will call: libcurl's time-left and
-   socket-wait helpers, at fixed offsets ([module.c:135-136](../vitals-browser/module.c#L135-L136),
-   [browser_abi.h:13-14](../common/include/vitals/browser_abi.h#L13-L14)), so its handshakes
+   socket-wait helpers, at fixed offsets ([module.c](../vitals-browser/module.c),
+   [browser_abi.h](../common/include/vitals/browser_abi.h)), so its handshakes
    respect the browser's timeouts.
 5. **State** — `vitals_browser_init` ([backend.c](../vitals-browser/backend.c)): mutexes and
    the connection registry. The TLS is libssl's, imported through vitals-ssl's stub: on the first
@@ -152,14 +132,14 @@ browser's process:
    store itself, through an index, as for apps. Without a store the browser keeps its own TLS. The provider's own
    few allocations come from the process's C library (it links `SceLibc`).
 6. **The four hooks** — by offset in `ScePsp2Compat` (`taiHookFunctionOffset`, Thumb;
-   [module.c:147-161](../vitals-browser/module.c#L147-L161)), on libcurl's TLS layer:
+   [module.c](../vitals-browser/module.c)), on libcurl's TLS layer:
 
-   | Hook                            | Offset ([browser_abi.h:9-12](../common/include/vitals/browser_abi.h#L9-L12)) | Goes to                  |
+   | Hook                            | Offset ([browser_abi.h](../common/include/vitals/browser_abi.h)) | Goes to                  |
    | ------------------------------- | -------------------------------------------------------------------------------- | ------------------------ |
-   | connect (the handshake)         | `0xa5ece`                                                                        | `vitals_browser_connect` |
-   | close                           | `0xa36ba`                                                                        | `vitals_browser_close`   |
-   | pending (buffered data)         | `0xa6240`                                                                        | `vitals_browser_pending` |
-   | check (is the connection alive) | `0xa354c`                                                                        | `vitals_browser_check`   |
+   | connect (the handshake)         | `0xa3eb0`                                                                        | `vitals_browser_connect` |
+   | close                           | `0xa13b8`                                                                        | `vitals_browser_close`   |
+   | pending (buffered data)         | `0xa4258`                                                                        | `vitals_browser_pending` |
+   | check (is the connection alive) | `0xa123e`                                                                        | `vitals_browser_check`   |
 
    If a later hook fails, the ones already in place stay, as a thread may already be running them.
 
@@ -251,13 +231,13 @@ without the certificate check (`vitals_browser_read_unverified_options`). A host
 couldn't be reported (no browser callback, or the record couldn't be made) keeps its retries
 refused, with the same error, so nothing loads unasked.
 
-The record's layout and the engine's functions are at fixed places in the one ScePsp2Compat build
-vitals ships, whose hash the kernel checks: `d2i_X509` at `0x48d64` and `X509_free` at `0x48d84`
+The record's layout and the engine's functions are at fixed places in Sony's ScePsp2Compat, whose code the
+provider checks: `d2i_X509` at `0x48d58` and `X509_free` at `0x48d78`
 ([browser_abi.h](../common/include/vitals/browser_abi.h)).
 
 ## 9. The end
 
-- **The provider never unloads**: its `module_stop` refuses ([module.c:167-171](../vitals-browser/module.c#L167-L171)).
+- **The provider never unloads**: its `module_stop` refuses ([module.c](../vitals-browser/module.c)).
 - **Process exit**: the module, the provider, their hooks and every connection go away with the
   process.
 
@@ -282,9 +262,9 @@ vitals ships, whose hash the kernel checks: `d2i_X509` at `0x48d64` and `X509_fr
 
 | File                                                                                                                            | Role                                                |
 | ------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| [vitals-boot/main.c](../vitals-boot/main.c)                                                                                 | the load and start hooks, the module swap           |
+| [vitals-boot/main.c](../vitals-boot/main.c)                                                                                 | the load and start hooks                            |
 | [common/src/path.c](../common/src/path.c)                                                                               | the module, provider and certificate paths          |
-| [vitals-boot/tls13_loader.c](../vitals-boot/tls13_loader.c)                                                                 | hashes and injection                                |
+| [vitals-boot/tls13_loader.c](../vitals-boot/tls13_loader.c)                                                                 | the module's ID and the injection                   |
 | [vitals-boot/post_start.c](../vitals-boot/post_start.c)                                                                     | the queue between a load and its start              |
 | [common/include/vitals/browser_abi.h](../common/include/vitals/browser_abi.h)                                           | the engine's offsets and libcurl's structure fields |
 | [vitals-browser/module.c](../vitals-browser/module.c), [module_descriptor.h](../vitals-browser/module_descriptor.h) | provider start, module checks, the four hooks       |

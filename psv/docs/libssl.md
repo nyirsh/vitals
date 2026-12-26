@@ -19,16 +19,16 @@ and its pool's stats; the NetCheck dialog does its own TLS).
 
 ## At a glance
 
-| Module                    | File loaded                                                                           | Loaded when                   | Into                                                              | Shared or private | Until                                         |
-| ------------------------- | ------------------------------------------------------------------------------------- | ----------------------------- | ----------------------------------------------------------------- | ----------------- | --------------------------------------------- |
-| `SceLibSsl` (vitals-ssl)  | `ux0:data/vitals/system/libssl.suprx`, in place of `vs0:sys/external/libssl.suprx` | a process loads Sony's libssl | every process that loads it, mapped once (at `0xE…` in your logs) | always **shared** | the last process using it unloads it or exits |
+| Module                   | File loaded                                                                        | Loaded when                   | Into                                                              | Shared or private | Until                                         |
+| ------------------------ | ---------------------------------------------------------------------------------- | ----------------------------- | ----------------------------------------------------------------- | ----------------- | --------------------------------------------- |
+| `SceLibSsl` (vitals-ssl) | `ux0:data/vitals/system/libssl.suprx`, in place of `vs0:sys/external/libssl.suprx` | a process loads Sony's libssl | every process that loads it, mapped once (at `0xE…` in your logs) | always **shared** | the last process using it unloads it or exits |
 
 Nothing is injected after it, and nothing hooks it.
 
 ## 1. On disk
 
-| File on the console                      | Comes from                                                                          | Installed by                                                   |
-| ---------------------------------------- | ----------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| File on the console                   | Comes from                                                                                                                                                                                                                                                     | Installed by                                                                                                            |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | `ux0:data/vitals/system/libssl.suprx` | `app0:libssl<variant>.suprx` (`build/vitals-ssl<variant>/libssl.suprx`), or `app0:debug/<level>/libssl<variant>.suprx` for Debug output; `<variant>` is the Options' Crypto and Key exchange: none (Lite, Classic, the defaults), `-pq`, `-full` or `-full-pq` | `install_http_modules` and the Options' switch (`vitals_install_debug_modules`) in [install.c](../vitals-app/install.c) |
 
 The app carries all 12 builds (4 cryptos, each at the 3 debug levels) and records the installed
@@ -36,9 +36,7 @@ crypto as markers next to the level's, `ux0:data/vitals/flags/crypto.full` and `
 for the defaults), which installing, reinstalling and updating keep.
 
 Sony's own `vs0:sys/external/libssl.suprx` is never modified; the replacement happens at load
-time. Uninstalling removes vitals' copy with the HTTP modules. Earlier versions installed a copy of
-Sony's own libssl here ([vitals-app/assets/lssl.suprx](../vitals-app/assets/lssl.suprx), kept as the
-reference vitals-ssl was written from).
+time. Uninstalling removes vitals' copy with the HTTP modules.
 
 ## 2. Boot
 
@@ -69,11 +67,11 @@ Its memory is the pool the process gives `sceSslInit`, as Sony's is, and the CA 
 three files read as one, in this order, each followed by a line break
 ([ca_store.h](../common/include/vitals/ca_store.h)):
 
-| File                                        | What                                                      | Written by                                 |
-| ------------------------------------------- | --------------------------------------------------------- | ------------------------------------------ |
-| `ux0:data/vitals/system/sony-certs.pem`     | Sony's list from firmware 3.74, byte for byte              | the installer, from the app's copy         |
-| `ux0:data/vitals/system/mozilla-certs.pem`  | the Mozilla certificates Sony's list lacks                 | the installer and **Update certificates** |
-| `ux0:data/vitals/custom-certs.pem`          | the user's own, optional                                   | the user                                   |
+| File                                       | What                                          | Written by                                |
+| ------------------------------------------ | --------------------------------------------- | ----------------------------------------- |
+| `ux0:data/vitals/system/sony-certs.pem`    | Sony's list from firmware 3.74, byte for byte | the installer, from the app's copy        |
+| `ux0:data/vitals/system/mozilla-certs.pem` | the Mozilla certificates Sony's list lacks    | the installer and **Update certificates** |
+| `ux0:data/vitals/custom-certs.pem`         | the user's own, optional                      | the user                                  |
 
 No app or game may open `ux0:data` itself, so vitals-ssl reads the store through the kernel
 plugin's system call `vitals_ca_read` ([redirects.c](../vitals-boot/redirects.c)), which copies a
@@ -111,5 +109,5 @@ process left initialized.
 | File                                            | Role                            |
 | ----------------------------------------------- | ------------------------------- |
 | [vitals-ssl/](../vitals-ssl/)                   | the library                     |
-| [vitals-boot/main.c](../vitals-boot/main.c) | the path swap                   |
+| [vitals-boot/main.c](../vitals-boot/main.c)     | the path swap                   |
 | [vitals-app/install.c](../vitals-app/install.c) | putting the file on the console |

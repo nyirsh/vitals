@@ -45,7 +45,8 @@ vitals-app installs it as the system's libssl, and vitals-http uses it, so vital
 test runs on it: BrowserLeaks TLS 1.0 to 1.3 and the badssl.com battery. `sceHttpsLoadCert`,
 loaded CA certificates and client certificates are covered by vitals-http's host tests.
 
-The NIDs are those of the libssl the app bundles ([vitals-app/assets/lssl.suprx](../vitals-app/assets/lssl.suprx)),
+The NIDs are those of the Sony libssl earlier versions of the app bundled (`lssl.suprx`, SHA-256
+`850148bad6771619004835caf056f2303d8d77c99623ce247b07958391f72ae5`; no longer in the repository),
 read from its export table, and so is the module NID (`0xB1620F91`; the NID database's 3.60
 entry gives `0x9CD6CA85`). Each function's comment gives its NID and the address of Sony's
 function in that copy, whose code is mapped at `0x81000000`, as the starting point for working out

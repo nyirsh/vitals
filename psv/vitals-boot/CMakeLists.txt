@@ -59,7 +59,6 @@ target_link_libraries(vitals.elf
 	SceModulemgrForKernel_stub
 	SceSysrootForDriver_stub
 	SceSysrootForKernel_stub
-	SceKernelUtilsForDriver_stub
 )
 
 set_target_properties(vitals.elf

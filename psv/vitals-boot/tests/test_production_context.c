@@ -2,7 +2,6 @@
 
 static void clean_context(void) {
     assert(!query_live && query_allocations == query_frees);
-    assert(!workspace_live && allocations == frees && open_descriptors == 0);
     assert(!argument_live && argument_allocations == argument_frees);
     assert(!locked);
 }
@@ -35,11 +34,30 @@ static void test_libssl_first(void) {
     reset();
 }
 
+/* Sony's engine is known by its module ID, on 3.60 and 3.65; any other gets nothing */
+static void test_known_engines(void) {
+    const uint32_t known[] = {UINT32_C(0xb7a91a44), UINT32_C(0xc69549bb)};
+    const uint32_t others[] = {UINT32_C(0xc69549bc), UINT32_C(0x12345678), 0};
+    reset();
+    provider_name_result = NAME_NOT_FOUND;
+    assert(vitals_kernel_loader_init() == 0 && vitals_kernel_browser_loader_ready());
+    for (size_t i = 0; i < sizeof(known) / sizeof(known[0]); ++i) {
+        target_name_nid = known[i];
+        assert(vitals_kernel_inject_browser_for_pid(99, 88, expected_path) == 0 && loads == (int)i + 1);
+        clean_context();
+    }
+    for (size_t i = 0; i < sizeof(others) / sizeof(others[0]); ++i) {
+        target_name_nid = others[i];
+        assert(vitals_kernel_inject_browser_for_pid(99, 88, expected_path) < 0 && loads == 2);
+        clean_context();
+    }
+    reset();
+}
+
 int main(void) {
     reset();
     assert(vitals_kernel_loader_init() == 0);
     assert(vitals_kernel_browser_loader_ready());
-    runtime_namespace_required = 1;
     expected_path = VITALS_BROWSER_PROVIDER_BOOT_PATH;
     unsigned int before_loads = (unsigned int)loads, before_stack = stack_calls;
     unsigned int before_queries = target_queries;
@@ -66,16 +84,13 @@ int main(void) {
     clean_context();
     stack_skip = 0;
     assert(name_target_calls == 3 && name_provider_calls == 3);
-    /* Nothing is opened in the process's own view: the engine and the provider are both in the
-     * system's, in ux0:data/vitals/system */
-    assert(namespace_provider_opens == 0 && namespace_hash_opens == 0 && global_provider_stats == 1);
     reset();
     test_extended_stack_contract();
     test_query_workspace_failures();
-    test_workspace_failures();
     test_loader_failure_paths();
     test_provider_appears_later();
     test_libssl_first();
+    test_known_engines();
     puts("browser provider: native stack, narrow lookup, duplicate/failure gates PASS");
     return 0;
 }

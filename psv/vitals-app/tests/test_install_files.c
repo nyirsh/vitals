@@ -236,7 +236,6 @@ static int saved_index_matches(void)
 static const char *const installed[][2] = {
     {"ur0:tai/vitals.skprx", "app0:vitals.skprx"},
     {"ux0:data/vitals/system/vitals.suprx", "app0:vitals.suprx"},
-    {"ux0:data/vitals/system/ScePsp2Compat.suprx", "app0:compat.suprx"},
     {"ux0:data/vitals/system/libhttp.suprx", "app0:libhttp.suprx"},
     {"ux0:data/vitals/system/libssl.suprx", "app0:libssl.suprx"},
 };
@@ -248,6 +247,7 @@ static const char *const old_layout[] = {
     "vs0:/data/external/vitals/ScePsp2Compat.suprx",
     "vs0:/data/external/vitals/native/vitals.suprx",
     "ur0:tai/vitals-native/vitals.suprx",
+    "ux0:data/vitals/system/ScePsp2Compat.suprx",
 };
 #define OLD_LAYOUT_COUNT (sizeof(old_layout) / sizeof(old_layout[0]))
 #define INSTALLED_COUNT (sizeof(installed) / sizeof(installed[0]))
@@ -268,7 +268,7 @@ static void fresh_console(void)
     put(CA, SONY_CA);
     make_directories("ux0:data");
     make_directories("vs0:sys/external");
-    const char *app_files[] = {"vitals.skprx", "vitals.suprx", "compat.suprx", "libhttp.suprx", "libssl.suprx",
+    const char *app_files[] = {"vitals.skprx", "vitals.suprx", "libhttp.suprx", "libssl.suprx",
                                "libssl-pq.suprx", "libssl-full.suprx", "libssl-full-pq.suprx",
                                "redirects.txt", "dns.txt",
                                "sony-certs.pem", "mozilla-certs.pem"};
@@ -361,6 +361,15 @@ static void test_old_layout_moves(void)
     expect_uninstalled();
     expect_no_old_layout();
     assert(!exists("ux0:data/vitals/system"));
+
+    /* The browser engine 2.6 and earlier installed, alone among the current modules: the same */
+    fresh_console();
+    assert(vitals_install_apply(VITALS_OPTION_FULL, 0, note) >= 0);
+    put("ux0:data/vitals/system/ScePsp2Compat.suprx", "an earlier version's browser engine\n");
+    assert(vitals_install_old_layout() == 1 && vitals_install_complete() == 0);
+    assert(vitals_install_apply(VITALS_OPTION_FULL, 0, note) >= 0);
+    expect_installed();
+    expect_no_old_layout();
 
     /* The bundle alone on the system counts as the old layout; a certificate update puts the
      * system's own back too, whatever it holds (here the user's edit of Sony's), as it was */

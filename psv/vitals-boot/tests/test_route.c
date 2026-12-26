@@ -83,30 +83,13 @@ int ksceKernelUnlockMutex(SceUID id, int count) {
     return 0;
 }
 
-/* fail_first_loads: that many loads fail first (a process that can't load the path it's given) */
-static int fail_first_loads, loads_seen;
-/* The kernel's own load: its result, the pid and path it was given */
-static SceUID kernel_load_result = -78;
-static int kernel_loads;
-static SceUID kernel_load_pid;
-static char kernel_load_path[256];
-SceUID ksceKernelLoadModuleForPid(SceUID pid, const char *path, int flags, void *options) {
-    assert(flags == 0 && options == NULL);
-    kernel_load_pid = pid;
-    strcpy(kernel_load_path, path);
-    ++kernel_loads;
-    return kernel_load_result;
-}
+static int loads_seen;
 static SceUID original_load(SceUID pid, const char *path, uint32_t flags, int *options) {
     seen_pid = pid;
     seen_flags = flags;
     seen_options = options;
     strcpy(selected_path, path);
     ++loads_seen;
-    if (fail_first_loads > 0) {
-        --fail_first_loads;
-        return -77;
-    }
     return load_result;
 }
 static int original_start(SceUID pid, SceUID module, SceSize size, const void *data,
@@ -151,9 +134,7 @@ static void reset(void) {
     seen_flags = 0;
     injections = native_starts = 0;
     load_result = 88;
-    fail_first_loads = loads_seen = kernel_loads = 0;
-    kernel_load_result = -78;
-    kernel_load_path[0] = '\0';
+    loads_seen = 0;
     selected_path[0] = provider_path[0] = '\0';
     memset(switches_off, 0, sizeof(switches_off));
 }
@@ -220,44 +201,30 @@ static void test_routes(void) {
     assert(installed_load(0, libhttp_paths[0], 0, NULL) == -5);
     assert(finish_start(0) == 0 && injections == 0);
 
-    /* The browser engine from ux0:data/vitals/system, then vitals' provider from there too */
+    /* The browser engine: Sony's own, loaded as asked, then vitals' provider */
     reset();
-    assert(installed_load(0, "wb0:/webcore/ScePsp2Compat.suprx", 0x8001, &options) == 88);
-    assert(strcmp(selected_path, g_replacement_modules[MODULE_COMPAT]) == 0 && seen_flags == 0x8001);
-    assert(injections == 0);
+    assert(installed_load(0, "wb0:/webcore/ScePsp2Compat.suprx", 0x1000, &options) == 88);
+    assert(strcmp(selected_path, "wb0:/webcore/ScePsp2Compat.suprx") == 0 && seen_flags == 0x1000);
+    assert(loads_seen == 1 && seen_options == &options && injections == 0);
     assert(finish_start(0) == 0);
     assert(injections == 1 && injected_pid == 99);
     assert(strcmp(provider_path, VITALS_BROWSER_PROVIDER_BOOT_PATH) == 0);
-    /* Not there at this load: Sony's, nothing injected */
+    /* For an explicit pid, the provider goes into that one */
+    reset();
+    assert(installed_load(123, "wb0:/webcore/ScePsp2Compat.suprx", 0x1000, &options) == 88);
+    assert(finish_start(123) == 0 && injections == 1 && injected_pid == 123);
+    /* vitals' modules not there at this load: nothing injected */
     reset();
     stat_result = -1;
-    assert(installed_load(0, "wb0:/webcore/ScePsp2Compat.suprx", 0x8001, &options) == 88);
+    assert(installed_load(0, "wb0:/webcore/ScePsp2Compat.suprx", 0x1000, &options) == 88);
     assert(strcmp(selected_path, "wb0:/webcore/ScePsp2Compat.suprx") == 0);
     assert(finish_start(0) == 0 && injections == 0);
     stat_result = 0;
-    /* The process's own load can't reach ux0 (the browser's), but the kernel's own load can: vitals'
-     * engine, and the provider follows */
+    /* Its load failing is the browser's to see: no second load, nothing injected */
     reset();
-    current_pid = 99;
-    fail_first_loads = 1;
-    kernel_load_result = 88;
-    assert(installed_load(0, "wb0:/webcore/ScePsp2Compat.suprx", 0x8001, &options) == 88);
-    assert(kernel_loads == 1 && kernel_load_pid == 99 && loads_seen == 1);
-    assert(strcmp(kernel_load_path, g_replacement_modules[MODULE_COMPAT]) == 0);
-    assert(finish_start(0) == 0 && injections == 1);
-    /* Neither can: Sony's instead, nothing injected */
-    reset();
-    current_pid = 99;
-    fail_first_loads = 1;
-    assert(installed_load(0, "wb0:/webcore/ScePsp2Compat.suprx", 0x8001, &options) == 88);
-    assert(strcmp(selected_path, "wb0:/webcore/ScePsp2Compat.suprx") == 0 && loads_seen == 2 && kernel_loads == 1);
-    assert(finish_start(0) == 0 && injections == 0);
-    /* A load for an explicit pid goes to the kernel's call for that pid */
-    reset();
-    fail_first_loads = 1;
-    kernel_load_result = 88;
-    assert(installed_load(123, "wb0:/webcore/ScePsp2Compat.suprx", 0x8001, &options) == 88);
-    assert(loads_seen == 1 && kernel_loads == 1 && kernel_load_pid == 123);
+    load_result = -5;
+    assert(installed_load(0, "wb0:/webcore/ScePsp2Compat.suprx", 0x1000, &options) == -5);
+    assert(loads_seen == 1 && finish_start(0) == 0 && injections == 0);
 
     reset();
     assert(installed_load(0, "vs0:sys/external/np_commerce2.suprx", 0, NULL) == 88);
@@ -277,7 +244,7 @@ static void test_routes(void) {
     assert(installed_load(0, libhttp_paths[0], 0, NULL) == 88);
     assert(strcmp(selected_path, g_replacement_modules[MODULE_LIBHTTP]) == 0);
 
-    /* tls.off: Sony's libssl (vitals-http stays, on it) and Sony's browser engine, nothing injected */
+    /* tls.off: Sony's libssl (vitals-http stays, on it) and nothing injected into the browser engine */
     reset();
     switches_off[0] = VITALS_TLS_OFF;
     assert(installed_load(0, libhttp_paths[0], 0, NULL) == 88);
@@ -287,14 +254,14 @@ static void test_routes(void) {
     assert(installed_load(0, "wb0:/webcore/ScePsp2Compat.suprx", 0x8001, &options) == 88);
     assert(strcmp(selected_path, "wb0:/webcore/ScePsp2Compat.suprx") == 0);
     assert(finish_start(0) == 0 && injections == 0);
-    /* http.off: Sony's libhttp alone, on vitals-ssl, and vitals' browser engine stays */
+    /* http.off: Sony's libhttp alone, on vitals-ssl, and the browser's provider stays */
     reset();
     switches_off[0] = VITALS_HTTP_OFF;
     assert(installed_load(0, libhttp_paths[0], 0, NULL) == 88 && strcmp(selected_path, libhttp_paths[0]) == 0);
     assert(installed_load(0, "vs0:sys/external/libssl.suprx", 0, NULL) == 88);
     assert(strcmp(selected_path, g_replacement_modules[MODULE_LIBSSL]) == 0);
     assert(installed_load(0, "wb0:/webcore/ScePsp2Compat.suprx", 0x8001, &options) == 88);
-    assert(strcmp(selected_path, g_replacement_modules[MODULE_COMPAT]) == 0);
+    assert(strcmp(selected_path, "wb0:/webcore/ScePsp2Compat.suprx") == 0);
     assert(finish_start(0) == 0 && injections == 1);
     /* Both: Sony's two */
     reset();
@@ -338,7 +305,7 @@ int main(void) {
     reset_startup();
     assert(module_start(0, NULL) == SCE_KERNEL_START_SUCCESS);
     assert(hook_installations == 2 && loader_initializations == 1 && mutex_live);
-    assert(module_present(MODULE_COMPAT) && installed() && replace_libssl() && replace_libhttp());
+    assert(installed() && replace_libssl() && replace_libhttp());
     test_routes();
     test_shared_flags();
     assert(module_stop(0, NULL) == SCE_KERNEL_STOP_FAIL);

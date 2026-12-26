@@ -9,7 +9,7 @@
 /* SceSsl's certificate functions, as <psp2/libssl.h> declares them, on the certificates libhttp
  * gives an app's sceHttpsSetSslCallback (certificate.c's objects). sceSslInit, sceSslTerm and
  * sceSslGetMemoryPoolStats are in core.c. The stub every unwritten export calls is here too.
- * "Sony" is the function's address in the libssl the app bundles (vitals-app/assets/lssl.suprx) */
+ * "Sony" is the function's address in the Sony libssl the app used to bundle (README.md) */
 
 int ssl_not_implemented(const char *function)
 {

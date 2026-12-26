@@ -47,7 +47,6 @@ INSTALLED = [
     "/ur0:/tai/vitals.skprx",
     VITALS + "/system/libhttp.suprx",
     VITALS + "/system/libssl.suprx",
-    VITALS + "/system/ScePsp2Compat.suprx",
     VITALS + "/system/vitals.suprx",
     # vitals' certificate store, with the user's custom-certs.pem (the system's own on vs0 is left
     # as it was)

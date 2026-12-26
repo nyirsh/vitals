@@ -180,7 +180,6 @@ vita_create_vpk(vitals-app.vpk ${VITALS_TITLE_ID} eboot.bin
          sce_sys/livearea/contents/startup.png sce_sys/livearea/contents/startup.png
          sce_sys/livearea/contents/template.xml sce_sys/livearea/contents/template.xml
          ${VITALS_KERNEL_MODULE} vitals.skprx
-         assets/compat.suprx compat.suprx
          ${VITALS_LIBHTTP} libhttp.suprx
          ${VITALS_BROWSER_PROVIDER} vitals.suprx
          ${libssl_entries}
