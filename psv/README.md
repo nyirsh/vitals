@@ -67,16 +67,21 @@ TLS 1.0 and 1.1 are deliberately disabled.
 
 ## What's new compared to tls_fixer
 
-- **Sony's HTTP library, rewritten.** `tls_fixer` kept Sony's libhttp, giving each app a private copy of it and of libssl, and injected a provider into it to swap the TLS underneath. `vitals` replaces the whole library with `vitals-http`, written from scratch, and libssl with `vitals-ssl`, written from scratch on `Mbed TLS` 4.2, under the same functions and NIDs, so apps and games work unchanged. It's loaded shared, as Sony's is, in every process, the system shell and the PlayStation Store included, with nothing injected or hooked. How it works is in [docs/vitals-http.md](docs/vitals-http.md)
-- **Much less heap memory taken.** `tls_fixer` reserved a fixed 2 MiB heap inside every app that uses sceHttp, which is a lot on a console where games have little memory to spare. vitals-http reserves 64 KiB, and only once a process makes its first HTTPS connection; the TLS itself is in the pool the app gives libssl, as with Sony's: apps and system processes that never use HTTPS reserve nothing. That alone fixes most of the out-of-memory crashes.
-- **Certificates are looked up on demand.** `tls_fixer` parsed the whole certificate store into memory when each app started. `vitals` only builds a small index at start-up and reads a root certificate from the file when a handshake actually needs it. Apps and the browser start faster, and the parsed store no longer takes memory.
-- **Games with their own certificates work.** When an app loaded its own CA certificates, `tls_fixer` sent all of that app's new connections back to Sony's old TLS stack, which fails against current servers. `vitals` keeps its modern TLS and trusts the app's certificates in addition to the system store. This is what lets games redirected to community servers, such as Sound Shapes, sign in via https instead of http.
-- **A simpler kernel plugin**, modeled on `iTLS-Enso` module redirection, with the experimental, diagnostic and multi-firmware code removed. It targets firmware 3.60 and 3.65 only.
-- **Host redirects for servers:** a simple list lets you redirect connections for a given host to a new one (see [Host redirects](#host-redirects))
+Compared with `tls_fixer` 0.2.3. Both use the TLS memory each game already sets aside, look certificates up on demand, trust the certificates games load themselves, redirect hosts and include the PSN sign-in redirect. What `vitals` does differently:
+
+- **Sony's HTTP and SSL libraries, rewritten.** `tls_fixer` keeps Sony's libhttp, in a copy with Mbed TLS built into it, and Sony's libssl for its certificate calls and as a fallback. `vitals` replaces both: `vitals-http` and `vitals-ssl` are written from scratch, the second on `Mbed TLS` 4.2, under the same functions and NIDs, so apps and games work unchanged. They're loaded as Sony's are, the system shell and the PlayStation Store included, with nothing injected or hooked. How it works is in [docs/vitals-http.md](docs/vitals-http.md)
+- **The console's own browser module.** `tls_fixer` installs a bundled copy of the browser's networking module. Since 2.7, `vitals` works inside the one already on the console and ships no Sony module (see [docs/browser.md](docs/browser.md))
+- **Client certificates on modern TLS.** When an app logs in to a server with its own certificate and key, `tls_fixer` leaves that connection to Sony's TLS. `vitals` does it on Mbed TLS too
+- **More in the redirect list:** besides one host for another, rules can change the scheme, port and path (see [Host redirects](#host-redirects))
 - **Custom DNS resolutions:** you can set up how some host names are resolved, or even block them, especially useful for games that use UDP (see [DNS rules](#dns-rules))
 - **Custom User-Agent:** one line in a file replaces the `libhttp/3.74 (PS Vita)` part every app and game sends after its own User-Agent (see [User-Agent](#user-agent)). The browser keeps its own
-- **PSN sign-in redirect built in:** the shell and the Store are sent to the new PSN sign-in host, without a separate reAuth installation, saving even more memory.
-- **Easier to build and maintain:** refactored code, pinned and hash-verified `Mbed TLS` and curl downloads, a Makefile per component, `make update-certs` to refresh the bundled certificates, and `make test` to allow easy automated sanity checks.
+- **Your own certificates:** add them to a file and every app and the browser trusts them
+- **Options in the app:** TLS, HTTP and the DNS rules each have a switch, and you can pick how sessions are resumed, the crypto build and post-quantum key exchange
+
+What `tls_fixer` does and `vitals` doesn't:
+
+- **More firmwares:** it covers 3.60 to 3.74, testkits and devkits included (its author has tested 3.60 on a console, the rest by checking the firmware files). `vitals` runs on 3.60 and 3.65 only
+- **Partial installs:** the browser, the system part and the certificates can each be installed alone
 
 ## Host redirects
 
@@ -189,11 +194,11 @@ The parts match the PS3's (`../ps3`): its `vitals-boot`, `vitals-dns`, `vitals-h
 
 ## Why a separate project
 
-`vitals` started as a mashup of my URL redirector project and devnoname120's `tls_fixer`, and owes `tls_fixer` the idea and the first hard parts: running Mbed TLS where Sony's TLS was, the browser provider and the injection. Since then the HTTP side has been rewritten from scratch (`vitals-http`), and it's a separate project instead of a fork because the two have grown apart in ways that can't be merged back in either direction:
+`vitals` started as a mashup of my URL redirector project and devnoname120's `tls_fixer`, and owes `tls_fixer` the idea and the first hard parts: running Mbed TLS where Sony's TLS was, the browser provider and the injection. Both have changed a lot since then, and it's a separate project instead of a fork because they have grown apart in ways that can't be merged back in either direction:
 
-- **Different memory design.** `tls_fixer` gives every app its own private copy of Sony's HTTP and SSL libraries, which costs a game about 440 KiB on top of the provider. `vitals` keeps the SSL library shared and handles the certificates games load at the HTTP level instead, so games that were running out of memory (like Sound Shapes) now fit. The comments left in the code and in the specs made me feel like it was a deliberate choice from devnoname120 I was going against.
-- **Different scope.** `tls_fixer` supports several firmware versions, and keeps experimental, diagnostic and self-disarming code for testing on hardware. `vitals` targets firmware 3.60 and 3.65 only, with that code removed and a simpler kernel plugin modeled on `iTLS-Enso`.
-- **Features that don't exist upstream:** `vitals-http` in place of Sony's HTTP library, the configurable host redirects, the DNS rules, the custom User-Agent, the built-in PSN sign-in redirect, the redirect list read through the kernel for sandboxed games, and a single app for installing, updating certificates and testing.
+- **Different design.** `tls_fixer` puts modern TLS inside Sony's HTTP library and keeps the rest of it. `vitals` replaces Sony's HTTP and SSL libraries with its own.
+- **Different scope.** `tls_fixer` supports many Vita firmware versions, and keeps experimental, diagnostic and self-disarming code for testing on hardware. `vitals` targets firmware 3.60 and 3.65 only on the Vita, with that code removed and a simpler kernel plugin modeled on `iTLS-Enso`, and shares much of its code with its PS3 and PSP versions.
+- **Features of its own:** the DNS rules, the custom User-Agent, your own certificates, redirects that change more than the host, and a single app for installing, updating certificates, choosing options and testing.
 - **They replace each other.** Both take over the same system modules and use different install paths, so only one can be installed at a time. The `vitals` installer removes `tls_fixer` for that reason.
 
 Merging would mean asking `tls_fixer` to give up its multi-firmware and goals, or `vitals` to bring back what it removed. Keeping them apart lets each follow its own direction.

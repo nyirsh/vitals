@@ -238,6 +238,14 @@ The store works as the Vita's: Sony's CAs first (on the PS3, the system's own in
 out), then yours. Updating from a version that kept `system/cacert.pem`, with your certificates
 merged in, moves it there and takes the merged copy out.
 
+A game that brings its own CA list (`cellHttpsInit`) trusts it and the whole store. Sony's libhttp
+gives such a game only the CAs of Sony's its list has: LittleBigPlanet's has only Sony's DNAS CAs
+(CA01 to CA05), so Sony's other CAs, which hold public roots such as ISRG Root X1, would be refused
+it, while Mozilla's, which leaves those out as Sony's, aren't. vitals' libhttp asks libssl for
+Sony's CAs with the game's mask first, then with every CA allowed
+([tls.c](vitals-http/src/tls.c)'s `sony_ca_signed`), so a game reaches a community server with a
+Let's Encrypt certificate as on the Vita.
+
 A server's self-signed certificate is trusted as itself, exactly as it appears in the file, whether
 or not it's marked as a certificate authority. For a server whose certificate was issued by a
 certificate authority of your own, add that authority's certificate instead. Both were tried on the

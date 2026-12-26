@@ -234,18 +234,31 @@ static void *signer(void *cert, void *const *list, unsigned count)
 	return NULL;
 }
 
-/* One of Sony's own CAs for the issuer, as libhttp asks libssl for it (68D3409E with its mask) */
+/* Every bit of libssl's CA mask: 68D3409E then gives any of Sony's CAs */
+#define ANY_SONY_CA UINT64_MAX
+
+/* One of Sony's own CAs for the issuer, as libhttp asks libssl for it (68D3409E with its mask), then,
+ * unlike Sony's, with every bit: a game whose list has only Sony's DNAS CAs (CA01 to CA05, as
+ * LittleBigPlanet's) gets only those from Sony's mask, so the public roots in CA_LIST.cer (ISRG Root
+ * X1 among them) would be refused it, while Mozilla's bundle, which leaves those out as Sony's, is
+ * trusted whatever the mask. Trusted as the bundle's are, a game reaches the servers a community
+ * redirects it to, as on the Vita, where an app's own CAs are trusted in addition to the store */
 static int sony_ca_signed(void *cert)
 {
 	void *issuer = SSLCERT_get_issuer_name(cert);
 	size_t size = 0;
-	if (cellSsl_68D3409E(issuer, NULL, 0, &size, g_mask) != 0 || size == 0)
-		return 0;
+	uint64_t mask = g_mask;
+	if (cellSsl_68D3409E(issuer, NULL, 0, &size, mask) != 0 || size == 0) {
+		mask = ANY_SONY_CA;
+		size = 0;
+		if (cellSsl_68D3409E(issuer, NULL, 0, &size, mask) != 0 || size == 0)
+			return 0;
+	}
 	char *pem = vh_alloc(size + 1);
 	if (pem == NULL)
 		return 0;
 	int trusted = 0;
-	if (cellSsl_68D3409E(issuer, pem, size + 1, &size, g_mask) == 0) {
+	if (cellSsl_68D3409E(issuer, pem, size + 1, &size, mask) == 0) {
 		int used = 0;
 		void *ca = cellSsl_9447404F((const unsigned char *)pem, (const unsigned char *)pem + size, &used);
 		if (ca != NULL) {
