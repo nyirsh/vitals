@@ -36,6 +36,44 @@ def free_port():
     raise RuntimeError("no six free ports in a row")
 
 
+def start_server(directory, name):
+    """tests/server.py with name's certificate and key: the process, and its first port. The ports are
+    free when picked, but something else may take one before the server binds it; then the server stops,
+    and another set is tried"""
+    for _ in range(5):
+        port = free_port()
+        server = subprocess.Popen([sys.executable, "-I", str(HERE / "server.py"), str(port),
+                                   str(directory / f"{name}.pem"), str(directory / f"{name}.key"),
+                                   str(directory / "client.pem"), str(directory / f"{name}-hello.hex")],
+                                  stdout=subprocess.PIPE, text=True)
+        if server.stdout.readline().strip() == "ready":
+            return server, port
+        server.kill()
+        server.wait()
+    raise RuntimeError("the test server didn't start")
+
+
+def add_store_roots(directory):
+    """More roots after root.pem's, and site.pem, a certificate the last of them signed: it's past the
+    first 32 (vitals-ssl's groups), and the one before it has its name but another key"""
+    def root(name, key, out):
+        openssl(directory, "req", "-x509", "-key", key, "-days", "2", "-subj", f"/CN={name}",
+                "-addext", "basicConstraints=critical,CA:TRUE", "-out", out)
+        with open(directory / "root.pem", "a") as bundle:
+            bundle.write((directory / out).read_text())
+
+    for number in range(36):
+        root(f"vitals-http other root {number}", "root.key", "other.pem")
+    root("vitals-http site root", "root.key", "other.pem")
+    openssl(directory, "genrsa", "-out", "site-root.key", "2048")
+    root("vitals-http site root", "site-root.key", "site-root.pem")
+    openssl(directory, "req", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=127.0.0.1", "-keyout", "site.key",
+            "-out", "site.csr")
+    (directory / "site.cnf").write_text("subjectAltName=IP:127.0.0.1\nbasicConstraints=critical,CA:FALSE\n")
+    openssl(directory, "x509", "-req", "-in", "site.csr", "-CA", "site-root.pem", "-CAkey", "site-root.key",
+            "-set_serial", "1", "-days", "2", "-sha256", "-extfile", "site.cnf", "-out", "site.pem")
+
+
 def main():
     binary = sys.argv[1]
     with tempfile.TemporaryDirectory() as temporary:
@@ -44,7 +82,7 @@ def main():
         openssl(directory, "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-sha256", "-days", "2",
                 "-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1",
                 "-addext", "basicConstraints=critical,CA:FALSE", "-keyout", "server.key", "-out", "server.pem")
-        # The bundle has an unrelated root only, so the server is unknown until the test loads it
+        # The bundle has unrelated roots only, so the server is unknown until the test loads it
         openssl(directory, "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2",
                 "-subj", "/CN=vitals-http test root", "-keyout", "root.key", "-out", "root.pem")
         # A client certificate, PEM, and its key as DER, as an app may give either
@@ -55,20 +93,15 @@ def main():
         (directory / "redirects.txt").write_text("# test list\nold.vitals.test localhost\n")
         # A User-Agent suffix, after a comment and a blank line, with spaces and CRLF to trim
         (directory / "useragent.txt").write_text("# suffix\n\n  Custom/1.0 (Test) \r\nnot this\n")
-        # The ports are free when picked, but something else may take one before the server binds
-        # it; then the server stops, and another set is tried
-        for _ in range(5):
-            port = free_port()
-            server = subprocess.Popen([sys.executable, "-I", str(HERE / "server.py"), str(port),
-                                       str(directory / "server.pem"), str(directory / "server.key"),
-                                       str(directory / "client.pem"), str(directory / "hello.hex")],
-                                      stdout=subprocess.PIPE, text=True)
-            if server.stdout.readline().strip() == "ready":
-                break
+        add_store_roots(directory)
+        server, port = start_server(directory, "server")
+        try:
+            # Another, whose certificate the bundle's last root signed
+            site, site_port = start_server(directory, "site")
+        except RuntimeError:
             server.kill()
             server.wait()
-        else:
-            raise RuntimeError("the test server didn't start")
+            raise
         # URL rewrites, which need the ports: upgrades to https (a host that doesn't exist, all of it,
         # and one path of this machine's plain server), paths moved, and a downgrade
         with open(directory / "redirects.txt", "a") as redirects:
@@ -81,12 +114,14 @@ def main():
             time.sleep(0.1)
             return subprocess.run([binary, str(port), str(directory / "server.pem"),
                                    str(directory / "root.pem"), str(directory / "client.pem"),
-                                   str(directory / "client.der"), str(directory / "hello.hex"),
-                                   str(directory / "redirects.txt"), str(directory / "useragent.txt")],
+                                   str(directory / "client.der"), str(directory / "server-hello.hex"),
+                                   str(directory / "redirects.txt"), str(directory / "useragent.txt"),
+                                   str(site_port)],
                                   timeout=150).returncode
         finally:
-            server.kill()
-            server.wait()
+            for process in (server, site):
+                process.kill()
+                process.wait()
 
 
 sys.exit(main())

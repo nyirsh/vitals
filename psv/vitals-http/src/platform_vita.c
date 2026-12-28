@@ -573,6 +573,10 @@ static int vita3k_vitals_module(const char *path)
 }
 #endif
 
+/* Whether that libssl finds its roots by name; until it's found, taken for one that can't, as the
+ * lookup by number is in all of them */
+static int g_roots_by_name;
+
 /* The process's SceLibSsl, by where it was loaded from: vitals-ssl's place, or Sony's (the kernel
  * plugin keeps Sony's while the Options' tls.off is there); in Vita3K, by the file itself. Looked
  * for once, at the first https connection, which needs libssl loaded; until it's found it's taken
@@ -600,10 +604,19 @@ int vh_platform_vitals_ssl(void)
 #else
         found = strstr(info.path, "data/vitals/system/libssl.suprx") != NULL ? 1 : -1;
 #endif
+        /* Sony's got the lookup by name in 3.65, and its code grew: 0x635f4 bytes on 3.60 and 3.61,
+         * 0x63634 on 3.63, 0x63ca4 or more since */
+        g_roots_by_name = found > 0 || info.segments[0].memsz >= 0x63ca4;
         VITALS_LOG("libssl %s: %s", found > 0 ? "vitals-ssl" : "Sony's", info.path);
         return found > 0;
     }
     return 0;
+}
+
+int vh_platform_sony_roots_by_name(void)
+{
+    (void)vh_platform_vitals_ssl();
+    return g_roots_by_name;
 }
 
 int vh_transport_errno(VhTransport *transport)

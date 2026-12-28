@@ -20,6 +20,8 @@
 
 static int g_failures, g_checks;
 static int g_port;
+/* The server whose certificate a root of the store signed (run_tests.py) */
+static int g_site_port;
 static char g_base[64], g_secure_base[64];
 static const char *g_cert_path;
 static const char *g_client_cert_path, *g_client_key_path, *g_hello_path;
@@ -825,6 +827,20 @@ static int accept_anything(unsigned int verifyErr, void *const sslCert[], int ce
     (void)sslCert, (void)certNum;
     *(unsigned int *)userArg = verifyErr;
     return 0;
+}
+
+/* A server the store's roots vouch for, with no certificate loaded: its root is far down the store, after
+ * one with the same name and another key */
+static void test_store_root(int template_)
+{
+    char site[64], body[64];
+    int status;
+    printf("store root\n");
+    snprintf(site, sizeof(site), "https://127.0.0.1:%d", g_site_port + 1);
+    int connection = sceHttpCreateConnectionWithURL(template_, site, 1);
+    CHECK_EQ(fetch(connection, SCE_HTTP_METHOD_GET, url(site, "/hello"), NULL, &status, body, sizeof(body), NULL), 11);
+    CHECK_EQ(status, 200);
+    sceHttpDeleteConnection(connection);
 }
 
 static void test_https(int template_)
@@ -1978,7 +1994,7 @@ static void test_cert_check(void)
 
 int main(int argc, char **argv)
 {
-    if (argc < 9)
+    if (argc < 10)
         return 2;
     g_port = atoi(argv[1]);
     g_cert_path = argv[2];
@@ -1987,6 +2003,7 @@ int main(int argc, char **argv)
     g_client_key_path = argv[5];
     g_hello_path = argv[6];
     vh_test_redirects_path = argv[7];
+    g_site_port = atoi(argv[9]);
     snprintf(g_base, sizeof(g_base), "http://127.0.0.1:%d", g_port);
     snprintf(g_secure_base, sizeof(g_secure_base), "https://127.0.0.1:%d", g_port + 1);
 
@@ -2044,6 +2061,7 @@ int main(int argc, char **argv)
     test_auth(template_);
     test_abort_and_errors(template_);
     test_https(template_);
+    test_store_root(template_);
     test_nonblocking(template_);
     test_client_certificate(template_);
     test_private(template_);

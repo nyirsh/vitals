@@ -73,6 +73,9 @@ target_link_options(vitals_http_tests PRIVATE -fsanitize=address,undefined)
 target_link_libraries(vitals_http_tests PRIVATE mbedtls mbedx509 tfpsacrypto vitals_vita_mock ZLIB::ZLIB
     Threads::Threads)
 
+set_source_files_properties(${ROOT}/src/tls_sony.c PROPERTIES COMPILE_DEFINITIONS
+    sceSslInternalGetCertificateAuthorityByName=vh_test_roots_by_name)
+
 add_test(NAME vitals_http
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/run_tests.py $<TARGET_FILE:vitals_http_tests>)
 set_tests_properties(vitals_http PROPERTIES TIMEOUT 180)
@@ -81,3 +84,8 @@ set_tests_properties(vitals_http PROPERTIES TIMEOUT 180)
 add_test(NAME vitals_http_on_sony_libssl
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/run_tests.py $<TARGET_FILE:vitals_http_tests>)
 set_tests_properties(vitals_http_on_sony_libssl PROPERTIES TIMEOUT 180 ENVIRONMENT VH_TEST_SONY_SSL=1)
+# And as on 3.60 to 3.63, whose libssl only gives its roots by number
+add_test(NAME vitals_http_on_older_sony_libssl
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/run_tests.py $<TARGET_FILE:vitals_http_tests>)
+set_tests_properties(vitals_http_on_older_sony_libssl PROPERTIES TIMEOUT 180
+    ENVIRONMENT "VH_TEST_SONY_SSL=1;VH_TEST_SONY_ROOTS=number")

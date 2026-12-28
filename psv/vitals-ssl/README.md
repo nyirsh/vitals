@@ -106,7 +106,7 @@ of its functions, and the NetCheck dialog one more.
   indexed on the first connection that needs it), with SHA-1 signatures allowed and a self-signed certificate in the bundle trusted, as
   vitals-http does.
 - **The CA store**: Sony's libssl has its roots built in, served as PEM text by number
-  (`064DFC99`) and by name (`3746501F`); here they are the CA bundle's. Where Sony's has one root
+  (`064DFC99`) and, from 3.65, by name (`3746501F`); here they are the CA bundle's. Where Sony's has one root
   per name, the bundle can have several (cross-signed roots), so asking again for a name on the
   same thread gives the next, then none: libhttp asks again when the root it got doesn't verify the
   certificate, and with the same answer would ask forever. A version 3 certificate without

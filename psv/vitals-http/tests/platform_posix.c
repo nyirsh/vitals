@@ -394,6 +394,29 @@ int vh_platform_vitals_ssl(void)
     return sony == NULL || sony[0] == '\0' || sony[0] == '0';
 }
 
+/* By name, unless VH_TEST_SONY_ROOTS=number asks for Sony's libssl before 3.65, which can't */
+int vh_platform_sony_roots_by_name(void)
+{
+    const char *roots = getenv("VH_TEST_SONY_ROOTS");
+    return roots == NULL || strcmp(roots, "number") != 0;
+}
+
+/* What tls_sony.c calls for the lookup by name (CMakeLists.txt): the call that crashes the process on a
+ * libssl without it fails the test here */
+int sceSslInternalGetCertificateAuthorityByName(const void *name, char ***entries, char *buffer,
+                                                unsigned int size, unsigned int *total, int flag);
+int vh_test_roots_by_name(const void *name, char ***entries, char *buffer, unsigned int size,
+                          unsigned int *total, int flag);
+int vh_test_roots_by_name(const void *name, char ***entries, char *buffer, unsigned int size,
+                          unsigned int *total, int flag)
+{
+    if (!vh_platform_sony_roots_by_name()) {
+        fprintf(stderr, "the lookup by name was called on a libssl without it\n");
+        abort();
+    }
+    return sceSslInternalGetCertificateAuthorityByName(name, entries, buffer, size, total, flag);
+}
+
 int vh_transport_errno(VhTransport *transport)
 {
     return transport->error_number;

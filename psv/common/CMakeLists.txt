@@ -29,7 +29,7 @@ endfunction()
 core_test(vitals_registry_lifetime tests/test_registry_lifetime.c)
 core_test(vitals_cert_policy tests/test_cert_policy.c)
 core_test(vitals_browser_paths tests/test_browser_paths.c)
-# The firmware identities: 3.60's and 3.65's kernel and WebKit
+# The firmware identities: 3.60's to 3.74's kernel, ScePsp2Compat and WebKit
 core_test(vitals_firmware_profiles tests/test_firmware_profiles.c)
 core_test(vitals_host_map tests/test_host_map.c)
 # The CA store's scanner, shared with the PS3's libssl (../../shared/src/ca_scan.c)

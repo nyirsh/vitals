@@ -25,7 +25,7 @@ The Vita's own TLS stack (RSA BSAFE, 2014) can no longer connect to many current
 
 ## Installation
 
-You need a hacked PS Vita on **firmware 3.60 to 3.74** with taiHEN. 3.65 is the one `vitals` is tested on, and what [Vita Hacks Guide](https://vita.hacks.guide/) recommends. Where the hack has to be run again after each restart, `vitals` only starts with it, so apps opened before that keep Sony's TLS until they're closed. On any other firmware the installation simply won't start.
+You need a hacked PS Vita on **firmware 3.60 to 3.74** with taiHEN. `vitals` has been tested on 3.65, which [Vita Hacks Guide](https://vita.hacks.guide/) recommends, and on 3.60. Where the hack has to be run again after each restart, `vitals` only starts with it, so apps opened before that keep Sony's TLS until they're closed. On any other firmware the installation simply won't start.
 
 - Download `psv-vitals-app.vpk` from the releases page on [GitHub](https://github.com/nyirsh/vitals/releases) or [GitLab](https://gitlab.com/nyirsh/vitals/-/releases)
 - Transfer it to your vita and install it (`VitaShell` can do both)

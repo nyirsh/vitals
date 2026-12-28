@@ -4,8 +4,8 @@ Where things are in Sony's `ScePsp2Compat`, which the browser provider hooks ([b
 offsets in [browser_abi.h](../common/include/vitals/browser_abi.h) and
 [module_descriptor.h](../vitals-browser/module_descriptor.h) come from here.
 
-On a 3.65 Vita, pages load over TLS 1.2 and 1.3 and the prompt for an expired certificate works. The other
-firmwares haven't been tried on a console: their places come from the modules in Sony's update files,
+vitals has been tested on 3.65, where pages load over TLS 1.2 and 1.3 and the prompt for an expired
+certificate works, and on 3.60. The other firmwares haven't been tried on a console: their places come from the modules in Sony's update files,
 decrypted with Vita3K (**Other > Decrypt All SELF**), whose 3.65 modules are byte for byte the ones a
 console decrypts.
 

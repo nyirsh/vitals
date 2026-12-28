@@ -495,6 +495,9 @@ int vh_transport_network_error(VhTransport *transport, int error);
 /* 1 when the libssl this process loaded is vitals-ssl, 0 when it's Sony's (the Options' tls.off), or
  * there's none: vitals-http then does its TLS as Sony's libhttp does (tls_sony.c) */
 int vh_platform_vitals_ssl(void);
+/* 1 when that libssl finds its roots by name (3746501F), as vitals-ssl and Sony's from 3.65 do; 0 when
+ * it only gives them by number, as Sony's on 3.60 to 3.63, where calling the other crashes the process */
+int vh_platform_sony_roots_by_name(void);
 
 /* ---- tls.c: TLS over a transport, with vitals-ssl's Mbed TLS ---- */
 

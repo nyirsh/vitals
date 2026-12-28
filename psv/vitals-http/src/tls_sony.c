@@ -1,4 +1,5 @@
 #include "tls_sony.h"
+#include "vh.h"
 
 #include "vitals/log.h"
 #include "vitals/error_map.h"
@@ -64,6 +65,9 @@ int sceSslInternalTimeImport(void *time, int format, const void *value, unsigned
 int sceSslInternalCertNotAfter(void *cert, void *time);
 int sceSslInternalCertNotBefore(void *cert, void *time);
 int sceSslInternalTimeCompare(const void *a, const void *b, int *order);
+int sceSslInternalGetCertificateAuthority(unsigned int group, unsigned int mask, char ***entries, char *buffer,
+                                          unsigned int size, unsigned int *total);
+/* Only where vh_platform_sony_roots_by_name says so */
 int sceSslInternalGetCertificateAuthorityByName(const void *name, char ***entries, char *buffer,
                                                 unsigned int size, unsigned int *total, int flag);
 int sceSslInternalGetCaNameCount(void *ssl);
@@ -99,6 +103,8 @@ int sceSslInternalKeyMatches(void *cert, void *key);
 #define SONY_SIGNATURE_MD5 8
 /* The reason a refusal gives libssl: handshake_failure */
 #define SONY_REASON_REFUSED 10
+/* What the roots by number answer for one that isn't there */
+#define SONY_CA_NOT_FOUND ((int)0x80010086)
 /* The longest chain looked at */
 #define SONY_CHAIN_MAX 10
 
@@ -287,6 +293,22 @@ static int self_issued(void *cert)
     return names_meet(cert, 0, cert);
 }
 
+/* Whether the certificate's subject is the name */
+static int der_has_subject(SonyCheck *check, const unsigned char *der, size_t size, const void *name)
+{
+    void *cert = NULL, *subject = NULL;
+    unsigned int consumed = 0;
+    int same = 0;
+    if (sceSslInternalCertFromBinary(check->parse_c, 0, 1, (unsigned int)size, der, &consumed, &cert) == 0 && cert != NULL) {
+        if (sceSslInternalCertSubject(cert, 1, &subject) == 0 && subject != NULL) {
+            same = sceSslInternalNameEqual(subject, name) == 1;
+            (void)sceSslInternalNameFree(subject);
+        }
+        (void)sceSslInternalCertFree(cert);
+    }
+    return same;
+}
+
 /* The app's loaded CA certificates, made into certificates for the check */
 static void make_loaded(SonyCheck *check)
 {
@@ -306,12 +328,59 @@ static void make_loaded(SonyCheck *check)
     }
 }
 
-/* The store's root whose subject is the name, made into a certificate (asked again, libssl may give
- * the next with the name); NULL when there's none */
-static void *store_root(SonyCheck *check, void *name)
+/* store_root before 3.65, whose libssl has no lookup by name: the roots by number, one at a time, as
+ * Sony's libhttp goes through them there. Groups count from 1 and a group's roots are bits from 0; the
+ * first number a group hasn't got ends it, and the first group with none ends the store */
+static void *store_root_by_number(SonyCheck *check, void *name, int nth)
+{
+    void *found = NULL;
+    char *buffer = NULL;
+    unsigned int capacity = 0;
+    int result = 0;
+    for (unsigned int group = 1; found == NULL && result >= 0; ++group) {
+        unsigned int mask = 1;
+        for (; mask != 0 && found == NULL; mask <<= 1) {
+            unsigned int total = 0;
+            char **entries = NULL;
+            result = sceSslInternalGetCertificateAuthority(group, mask, NULL, NULL, 0, &total);
+            if (result < 0)
+                break;
+            if (total > capacity) {
+                free(buffer);
+                buffer = malloc(total);
+                capacity = buffer != NULL ? total : 0;
+            }
+            if (buffer == NULL || total == 0)
+                break;
+            result = sceSslInternalGetCertificateAuthority(group, mask, &entries, buffer, total, &total);
+            if (result != 1 || entries == NULL || entries[0] == NULL)
+                break;
+            size_t at = 0;
+            unsigned char *der = NULL;
+            size_t size = next_pem((const unsigned char *)entries[0], strlen(entries[0]), &at, &der);
+            if (size > 0 && der_has_subject(check, der, size, name) && nth-- == 0)
+                found = make_cert(check, der, size, 1);
+            free(der);
+            if (nth < 0)
+                break;
+        }
+        if (nth < 0 || mask == 1 || (result < 0 && result != SONY_CA_NOT_FOUND))
+            break;
+        result = 0;
+    }
+    free(buffer);
+    return found;
+}
+
+/* The store's root whose subject is the name, made into a certificate: the nth, from 0, of those that
+ * have it (by name libssl counts them itself: asked again, it may give the next); NULL when there's
+ * none */
+static void *store_root(SonyCheck *check, void *name, int nth)
 {
     unsigned int total = 0;
     char **entries = NULL;
+    if (!vh_platform_sony_roots_by_name())
+        return store_root_by_number(check, name, nth);
     if (sceSslInternalGetCertificateAuthorityByName(name, NULL, NULL, 0, &total, 0) != 1 || total == 0)
         return NULL;
     char *buffer = malloc(total);
@@ -340,7 +409,7 @@ static int is_anchor(SonyCheck *check, void *cert)
     void *subject = NULL;
     int anchor = 0;
     if (sceSslInternalCertSubject(cert, 1, &subject) == 0) {
-        void *root = store_root(check, subject);
+        void *root = store_root(check, subject, 0);
         anchor = root != NULL && same_der(root, cert);
         (void)sceSslInternalNameFree(subject);
     }
@@ -360,7 +429,7 @@ static int may_issue(SonyCheck *check, void *issuer, int depth)
         if (sceSslInternalExtensionInfo(extension, SONY_EXTENSION_CA, &ca) != 0 || !ca)
             allowed = 0;
         else if (sceSslInternalExtensionInfo(extension, SONY_EXTENSION_PATH_LENGTH, &path_length) == 0 &&
-                 path_length >= 0 && depth > path_length + 1)
+                 path_length >= 0 && depth - 1 > path_length)
             allowed = 0;
     }
     (void)sceSslInternalExtensionFree(extension);
@@ -400,9 +469,9 @@ static void *find_issuer(SonyCheck *check, void *cert, void *certificates[], int
     void *issuer_name = NULL;
     void *found = NULL;
     if (sceSslInternalCertIssuer(cert, 1, &issuer_name) == 0) {
-        /* libssl gives the next root with the name when asked again: cross-signed ones share it */
+        /* Cross-signed roots share a name */
         for (int attempt = 0; attempt < 4 && found == NULL; ++attempt) {
-            void *root = store_root(check, issuer_name);
+            void *root = store_root(check, issuer_name, attempt);
             if (root == NULL)
                 break;
             if (signed_by(cert, root) && may_issue(check, root, depth))
