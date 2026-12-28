@@ -90,7 +90,7 @@ for the queued module, through `inject_target`
    must not be ([tls13_loader.c](../vitals-boot/tls13_loader.c)).
 3. **The provider to load** — always `ux0:data/vitals/system/vitals.suprx`
    ([tls13_loader.c](../vitals-boot/tls13_loader.c)).
-4. **The module's ID** — `0xB7A91A44` (3.60) or `0xC69549BB` (3.65), of the module loaded in the process
+4. **The module's ID** — one of the twelve in [browser-sony-module.md](browser-sony-module.md), of the module loaded in the process
    (`known_engine`). Any other gets nothing, and keeps its own TLS.
 5. **Still the right module** — the module ID handed over must be `ScePsp2Compat`.
 6. **Start arguments** — `VitalsBrowserStartArgs` (magic `0x42544C53`, version 1, the module's ID;

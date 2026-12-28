@@ -15,7 +15,7 @@
  * Mozilla's certificates it lacks, which a certificate update rewrites, then the user's own */
 #include "vitals/ca_store.h"
 
-/* 1 on firmware 3.60 or 3.65; otherwise 0, with the detected firmware described in description */
+/* 1 on firmware 3.60 to 3.74; otherwise 0, with the detected firmware described in description */
 int vitals_install_firmware_supported(char *description, size_t size);
 /* 1 when an earlier version's modules are where it kept them (vs0, ur0:tai/vitals-native) rather than
  * in ux0:data/vitals/system, or its bundle is still the system's certificate store (CA_LIST.cer_old

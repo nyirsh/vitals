@@ -22,11 +22,11 @@ static int hook_ids[BROWSER_HOOK_COUNT];
 char vitals_browser_module_data[] = "vitals browser provider";
 static uint32_t starting;
 
-static int reject_identity(const char *check, uint32_t detail) {
+static const BrowserEngine *reject_identity(const char *check, uint32_t detail) {
     VITALS_LOG("browser module identity rejected: check=%s detail=0x%08X", check, detail);
     (void)check;
     (void)detail;
-    return -1;
+    return NULL;
 }
 
 static void *continuation(tai_hook_ref_t reference) {
@@ -70,7 +70,10 @@ static int hook_check(void *connection) {
     return result;
 }
 
-static int validate_module(int modid, uintptr_t *text) {
+/* Which build of the engine modid is, or NULL when it isn't one the provider knows; its code's address
+ * in text */
+static const BrowserEngine *validate_module(int modid, uintptr_t *text) {
+    const BrowserEngine *engine = NULL;
     SceKernelModuleInfo info;
     size_t signature = SIZE_MAX, byte = SIZE_MAX;
     int result;
@@ -83,34 +86,36 @@ static int validate_module(int modid, uintptr_t *text) {
         return reject_identity("module_name", 0);
     if (info.segments[0].vaddr == NULL || info.segments[1].vaddr == NULL)
         return reject_identity("segment_address", 0);
-    if (info.segments[0].filesz != VITALS_BROWSER_TEXT_FILESZ)
-        return reject_identity("text_filesz", info.segments[0].filesz);
-    if (info.segments[0].memsz != VITALS_BROWSER_TEXT_MEMSZ)
-        return reject_identity("text_memsz", info.segments[0].memsz);
-    if (info.segments[1].filesz != VITALS_BROWSER_DATA_FILESZ)
-        return reject_identity("data_filesz", info.segments[1].filesz);
-    if (info.segments[1].memsz != VITALS_BROWSER_DATA_MEMSZ)
-        return reject_identity("data_memsz", info.segments[1].memsz);
+    for (size_t i = 0; i < BROWSER_ENGINE_COUNT && engine == NULL; ++i) {
+        const BrowserEngine *candidate = &browser_engines[i];
+        if (info.segments[0].filesz == candidate->text.text_size &&
+            info.segments[0].memsz == candidate->text_memsz &&
+            info.segments[1].filesz == candidate->data_filesz &&
+            info.segments[1].memsz == candidate->data_memsz) engine = candidate;
+    }
+    if (engine == NULL) return reject_identity("segment_sizes", info.segments[0].filesz);
     result = vitals_validate_module_text(info.segments[0].vaddr, info.segments[0].filesz,
-        &browser_descriptor, &signature, &byte);
+        &engine->text, &signature, &byte);
     if (result != VITALS_MODULE_GATE_OK) {
         VITALS_LOG("browser module signature rejected: index=%u byte=%u result=%d",
             (unsigned int)signature, (unsigned int)byte, result);
-        return result;
+        return NULL;
     }
     *text = (uintptr_t)info.segments[0].vaddr;
-    return 0;
+    return engine;
 }
 
 int module_start(SceSize size, const void *data) {
-    static const struct { size_t offset; const void *function; } hooks[] = {
-        {VITALS_BROWSER_CLOSE_OFFSET, hook_close},
-        {VITALS_BROWSER_PENDING_OFFSET, hook_pending},
-        {VITALS_BROWSER_CHECK_OFFSET, hook_check},
-        {VITALS_BROWSER_CONNECT_OFFSET, hook_connect}
+    static const struct { unsigned int function; const void *hook; } hooks[] = {
+        {BROWSER_CLOSE, hook_close},
+        {BROWSER_PENDING, hook_pending},
+        {BROWSER_CHECK, hook_check},
+        {BROWSER_CONNECT, hook_connect}
     };
     VitalsBrowserStartArgs args;
     VitalsBrowserOps ops = {0};
+    const BrowserEngine *engine;
+    const VitalsMaskedSignature *functions;
     uintptr_t text;
     uint32_t expected = 0;
     int result;
@@ -129,16 +134,18 @@ int module_start(SceSize size, const void *data) {
         return SCE_KERNEL_START_FAILED;
     if (args.reserved != 0)
         return SCE_KERNEL_START_FAILED;
-    result = validate_module(args.compat_modid, &text);
-    if (result != 0) return SCE_KERNEL_START_FAILED;
-    ops.timeleft = (int (*)(void *, void *, int))(text + VITALS_BROWSER_TIMELEFT_OFFSET + 1);
-    ops.socket_wait = (int (*)(int, int, int, int))(text + VITALS_BROWSER_WAIT_OFFSET + 1);
+    engine = validate_module(args.compat_modid, &text);
+    if (engine == NULL) return SCE_KERNEL_START_FAILED;
+    functions = engine->text.signatures;
+    vitals_curl = engine->curl;
+    ops.timeleft = (int (*)(void *, void *, int))(text + functions[BROWSER_TIMELEFT].offset + 1);
+    ops.socket_wait = (int (*)(int, int, int, int))(text + functions[BROWSER_SOCKET_WAIT].offset + 1);
     ops.is_default_ctx_callback = vitals_webkit_is_default_ctx_callback;
     ops.default_ciphers = VITALS_BROWSER_DEFAULT_CIPHERS;
     /* The engine's own OpenSSL, for the certificates a refused connection reports to WebKit (both
      * are among the signatures checked above, so these are where they should be) */
-    ops.d2i_x509 = (void *(*)(void **, const unsigned char **, long))(text + VITALS_BROWSER_D2I_X509_OFFSET + 1);
-    ops.x509_free = (void (*)(void *))(text + VITALS_BROWSER_X509_FREE_OFFSET + 1);
+    ops.d2i_x509 = (void *(*)(void **, const unsigned char **, long))(text + functions[BROWSER_D2I_X509].offset + 1);
+    ops.x509_free = (void (*)(void *))(text + functions[BROWSER_X509_FREE].offset + 1);
     ops.record_calloc = calloc;
     ops.record_free = free;
     result = vitals_browser_init(&ops);
@@ -150,7 +157,7 @@ int module_start(SceSize size, const void *data) {
     unsigned int published = 0;
     for (size_t i = 0; i < BROWSER_HOOK_COUNT; ++i) {
         hook_ids[i] = taiHookFunctionOffset(&hook_refs[i], args.compat_modid, 0,
-            hooks[i].offset, 1, hooks[i].function);
+            functions[hooks[i].function].offset, 1, hooks[i].hook);
         if (hook_ids[i] < 0) {
             VITALS_LOG("browser TLS inactive: hook=%u error=0x%08X", (unsigned int)i, hook_ids[i]);
             if (published == 0) {

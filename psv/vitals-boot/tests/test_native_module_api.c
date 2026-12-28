@@ -68,22 +68,33 @@ int main(void) {
             assert(vitals_native_module_shared(0,NULL) < 0);
         }
     }
-    /* 3.60 finds the same functions in its own library, under its own IDs */
-    identity_nid = 0x726c6635; family_360 = 1;
-    lookup_count = 0; fail_index = -1;
-    assert(vitals_native_module_api_init() == 0 && lookup_count == 4);
-    forwarding();
+    /* The rest of 3.63 to 3.74 find them as 3.65 does */
+    const uint32_t later[] = {0xb87084f7, 0x352000c9, 0xd9c169a6, 0x626a6c37, 0x7d7448ce, 0x5e2d8132,
+                              0xce41f3d9, 0xf280f289, 0x8f483354};
+    for (size_t i = 0; i < sizeof(later)/sizeof(later[0]); ++i) {
+        identity_nid = later[i]; lookup_count = 0; fail_index = -1;
+        assert(vitals_native_module_api_init() == 0 && lookup_count == 4);
+        forwarding();
+    }
+    /* 3.61 and 3.60 find the same functions in their own library, under its own IDs */
+    family_360 = 1;
+    const uint32_t earlier[] = {0xa5a80af8, 0x726c6635};
+    for (size_t i = 0; i < sizeof(earlier)/sizeof(earlier[0]); ++i) {
+        identity_nid = earlier[i]; lookup_count = 0; fail_index = -1;
+        assert(vitals_native_module_api_init() == 0 && lookup_count == 4);
+        forwarding();
+    }
     fail_index = 2; lookup_count = 0;
     assert(vitals_native_module_api_init() < 0 && vitals_native_module_info(0,0,NULL) < 0);
     family_360 = 0; fail_index = -1;
-    /* Other firmware (here 3.61, 3.63 and 3.74) is rejected before any lookup */
-    const uint32_t other_identities[] = {0xa5a80af8, 0xb87084f7, 0x8f483354, 0};
+    /* Other firmware is rejected before any lookup */
+    const uint32_t other_identities[] = {0x8f483355, 0x12345678, 0};
     for (size_t i = 0; i < sizeof(other_identities)/sizeof(other_identities[0]); ++i) {
         identity_nid = other_identities[i]; lookup_count = 0;
         assert(vitals_native_module_api_init() < 0 && lookup_count == 0);
     }
     identity_nid = 0x781c6f50; bad_identity = 1;
     assert(vitals_native_module_api_init() < 0 && lookup_count == 0);
-    puts("native module APIs: 3.60 and 3.65 exports, other firmware rejected, forwarding and failed publication PASS");
+    puts("native module APIs: 3.60 to 3.74 exports, other firmware rejected, forwarding and failed publication PASS");
     return 0;
 }

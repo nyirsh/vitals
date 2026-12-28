@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.9
+
+- (Vita) vitals now supports every retail firmware from 3.60 to 3.74
+
 ## 2.8
 
 - (PS3) Games that bring their own list of Sony's CAs, such as LittleBigPlanet, also trust the console's other certificate authorities (Let's Encrypt's ISRG Root X1 among them), so they can reach community servers over HTTPS

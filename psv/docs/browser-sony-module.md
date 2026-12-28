@@ -2,31 +2,52 @@
 
 Where things are in Sony's `ScePsp2Compat`, which the browser provider hooks ([browser.md](browser.md)): the
 offsets in [browser_abi.h](../common/include/vitals/browser_abi.h) and
-[module_descriptor.h](../vitals-browser/module_descriptor.h) come from here. Versions up to 2.6 hooked a newer
-build that vitals shipped; its places are the *2.6* columns.
+[module_descriptor.h](../vitals-browser/module_descriptor.h) come from here.
 
-On a 3.65 Vita, pages load over TLS 1.2 and 1.3 and the prompt for an expired certificate works. It hasn't
-been tried on a 3.60 console.
+On a 3.65 Vita, pages load over TLS 1.2 and 1.3 and the prompt for an expired certificate works. The other
+firmwares haven't been tried on a console: their places come from the modules in Sony's update files,
+decrypted with Vita3K (**Other > Decrypt All SELF**), whose 3.65 modules are byte for byte the ones a
+console decrypts.
 
-- **3.60 and 3.65 are the same for this.** Their decrypted modules differ in 6 bytes: the module ID
-  (`0xB7A91A44` on 3.60, `0xC69549BB` on 3.65) and two version bytes. Every offset below holds for both.
+## The builds
+
+Retail firmwares have four builds. Within one, only the module ID and two version bytes change.
+
+| Build         | Code (file / memory)    | Data (file / memory) | libcurl |
+| ------------- | ----------------------- | -------------------- | ------- |
+| 3.60 to 3.65  | `0x39bbb8` / `0x39bce0` | `0x9ef0` / `0xd4fc`  | 7.24.0  |
+| 3.67          | `0x39f4f8` / `0x39f620` | `0x9c28` / `0xd234`  | 7.34.0  |
+| 3.68 to 3.73  | `0x39f508` / `0x39f630` | `0x9c28` / `0xd234`  | 7.34.0  |
+| 3.74          | `0x39f678` / `0x39f7a0` | `0x9c34` / `0xd244`  | 7.34.0  |
+
+| Firmware | Module ID    | Firmware | Module ID    | Firmware | Module ID    |
+| -------- | ------------ | -------- | ------------ | -------- | ------------ |
+| 3.60     | `0xB7A91A44` | 3.67     | `0xCA79380C` | 3.71     | `0x9D3D43AC` |
+| 3.61     | `0x19D2F500` | 3.68     | `0x80CECE95` | 3.72     | `0x81FEC64E` |
+| 3.63     | `0xC8CBF52F` | 3.69     | `0x23185978` | 3.73     | `0xF59F30F3` |
+| 3.65     | `0xC69549BB` | 3.70     | `0xC0DC2AA2` | 3.74     | `0x37567865` |
+
+- **3.68 to 3.73's** is the build vitals 2.0 to 2.6 shipped and hooked on 3.65.
+- **3.74's libcurl** is the same code at other addresses. 3.67's differs in one place, outside its TLS.
 - **It loads privately** (checked on 3.65): code at `0x81200170`, flags `0x00001000`. Hooks stay in the
-  browser's process. How 3.60 loads it hasn't been checked.
-- **Sizes:** code `0x39bbb8`/`0x39bce0`, data `0x9ef0`/`0xd4fc` (in the file / in memory).
-- **libcurl** is 7.24.0, against 7.34.0 in 2.6's build.
+  browser's process. How the others load it hasn't been checked.
+- **Testkits and devkits** weren't looked at.
+
+SceWebKit and SceKernelModulemgr, which vitals also has to know, are in
+[firmware_profiles.h](../common/include/vitals/firmware_profiles.h).
 
 ## Functions
 
-| Function      | 2.6       | Sony's    |
-| ------------- | --------- | --------- |
-| connect       | `0xa5ece` | `0xa3eb0` |
-| close         | `0xa36ba` | `0xa13b8` |
-| pending       | `0xa6240` | `0xa4258` |
-| check         | `0xa354c` | `0xa123e` |
-| timeleft      | `0x93f18` | `0x932ac` |
-| socket_wait   | `0x97e82` | `0x973ca` |
-| `d2i_X509`    | `0x48d64` | `0x48d58` |
-| `X509_free`   | `0x48d84` | `0x48d78` |
+| Function      | 3.60 to 3.65 | 3.67      | 3.68 to 3.73 | 3.74      |
+| ------------- | ------------ | --------- | ------------ | --------- |
+| connect       | `0xa3eb0`    | `0xa5eba` | `0xa5ece`    | `0xa62da` |
+| close         | `0xa13b8`    | `0xa36a6` | `0xa36ba`    | `0xa3ac6` |
+| pending       | `0xa4258`    | `0xa622c` | `0xa6240`    | `0xa664c` |
+| check         | `0xa123e`    | `0xa3538` | `0xa354c`    | `0xa3958` |
+| timeleft      | `0x932ac`    | `0x93f18` | `0x93f18`    | `0x94324` |
+| socket_wait   | `0x973ca`    | `0x97e6e` | `0x97e82`    | `0x9828e` |
+| `d2i_X509`    | `0x48d58`    | `0x48d64` | `0x48d64`    | `0x49170` |
+| `X509_free`   | `0x48d78`    | `0x48d84` | `0x48d84`    | `0x49190` |
 
 connect takes the same arguments (connection, socket index, nonblocking, done) and returns the same
 errors. On success it sets the state to 2, puts its own recv and send in the connection, sets done
@@ -34,7 +55,7 @@ to 1 and the connecting state to 0, as the provider does.
 
 ## Connection fields
 
-| Field                      | 2.6     | Sony's    |
+| Field                      | 3.67 on | To 3.65   |
 | -------------------------- | ------- | --------- |
 | easy handle                | 0       | 0         |
 | host name (SNI, matching)  | 136     | 128       |
@@ -50,7 +71,7 @@ Inside the SSL part nothing moved: state +4, context +8, handle +12, certificate
 Each was found where `curl_easy_setopt` writes it, by its public option number; those marked were also
 followed to where the TLS code reads it.
 
-| Setting                 | Option | 2.6        | Sony's     | Read by the TLS code |
+| Setting                 | Option | 3.67 on    | To 3.65    | Read by the TLS code |
 | ----------------------- | ------ | ---------- | ---------- | -------------------- |
 | `SSLVERSION`            | 32     | 636        | 556        | yes                  |
 | verify result           |        | 640        | 560        | yes                  |
@@ -70,17 +91,18 @@ followed to where the TLS code reads it.
 | `CRLFILE`               | 10169  | 920        | 848        | yes                  |
 | `ISSUERCERT`            | 10170  | 924        | 852        | yes                  |
 
-- **The two verify settings are 32-bit numbers.** Read as bytes, a value such as 256 would look like "off".
+- **The two verify settings are 32-bit numbers up to 3.65.** Read as bytes, a value such as 256 would look
+  like "off". From 3.67 they're bytes, with other settings right after them.
 - **`SSL_VERIFYHOST` 1** is accepted by Sony's libcurl, which then only logs a wrong name. The provider
   takes anything but 0 as "check the name".
 
 ## Certificate errors for WebKit
 
-The certificate check that fills in WebKit's request is the same code in both builds, at `0x9296`, and
+The certificate check that fills in WebKit's request is the same code in every build, at `0x9296`, and
 so is the code around it (`0x8f00` to `0xb500`, call targets and addresses aside). The offsets in
 [browser.md](browser.md) (+12, +16, +20) and the chain record's layout hold.
 
 ## Connections the provider declines
 
-They go to the engine's own TLS, which is libcurl 7.24.0's with Sony's OpenSSL. `COOKIE` (752) and
-`COOKIEJAR` (756), next to the client certificate's settings, change nothing in the TLS and don't count.
+They go to the engine's own TLS, which is libcurl's with Sony's OpenSSL. `COOKIE` and
+`COOKIEJAR` (752 and 756, or 824 and 828 from 3.67), next to the client certificate's settings, change nothing in the TLS and don't count.

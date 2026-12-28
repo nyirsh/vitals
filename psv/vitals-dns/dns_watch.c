@@ -45,7 +45,8 @@
 #define SEND_BLOCK_MESSAGE 0x40u
 
 /* The syscall's parameter block: sceNetSendto's arguments in order (its layout isn't published;
- * confirmed on 3.65 hardware); everything is still checked before use */
+ * confirmed on 3.65 hardware, and the system calls are the same code from 3.60 to 3.74); everything is
+ * still checked before use */
 typedef struct SendtoParameter
 {
     int socket;

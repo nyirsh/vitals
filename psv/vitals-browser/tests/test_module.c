@@ -17,6 +17,10 @@ int module_start(SceSize, const void *);
 int module_stop(SceSize, const void *);
 
 static SceKernelModuleInfo mapped;
+/* The build of the engine under test, and where its functions are */
+static const BrowserEngine *engine;
+const VitalsCurlLayout *vitals_curl;
+static size_t function_offset(unsigned int function) { return engine->text.signatures[function].offset; }
 static SceKernelModuleInfo webkit_mapped;
 static SceKernelMemBlockInfo webkit_userdata_info;
 static unsigned char *webkit_text, *webkit_userdata;
@@ -112,9 +116,9 @@ int taiHookFunctionOffset(tai_hook_ref_t *reference, int modid, int segment,
     assert(modid == 88 && segment == 0 && thumb == 1 && attempt < 4);
     if (attempt == fail_hook) return -1234;
     references[attempt].func = (void *)function;
-    references[attempt].old = offset == VITALS_BROWSER_CLOSE_OFFSET ? (void *)original_close :
-        offset == VITALS_BROWSER_PENDING_OFFSET ? (void *)original_pending :
-        offset == VITALS_BROWSER_CHECK_OFFSET ? (void *)original_check : (void *)original_connect;
+    references[attempt].old = offset == function_offset(BROWSER_CLOSE) ? (void *)original_close :
+        offset == function_offset(BROWSER_PENDING) ? (void *)original_pending :
+        offset == function_offset(BROWSER_CHECK) ? (void *)original_check : (void *)original_connect;
     offsets[attempt] = offset;
     *reference = (uintptr_t)&references[attempt];
     ++installed;
@@ -129,10 +133,12 @@ int vitals_browser_init(const VitalsBrowserOps *ops) {
     unsigned char saved_signature = webkit_text[VITALS_WEBKIT_CTX_CALLBACK_OFFSET];
     char saved_name = webkit_mapped.module_name[0];
 
-    assert(ops->timeleft == (void *)((uintptr_t)mapped.segments[0].vaddr + VITALS_BROWSER_TIMELEFT_OFFSET + 1));
-    assert(ops->socket_wait == (void *)((uintptr_t)mapped.segments[0].vaddr + VITALS_BROWSER_WAIT_OFFSET + 1));
-    assert(ops->d2i_x509 == (void *)((uintptr_t)mapped.segments[0].vaddr + VITALS_BROWSER_D2I_X509_OFFSET + 1));
-    assert(ops->x509_free == (void *)((uintptr_t)mapped.segments[0].vaddr + VITALS_BROWSER_X509_FREE_OFFSET + 1));
+    assert(ops->timeleft == (void *)((uintptr_t)mapped.segments[0].vaddr + function_offset(BROWSER_TIMELEFT) + 1));
+    assert(ops->socket_wait == (void *)((uintptr_t)mapped.segments[0].vaddr + function_offset(BROWSER_SOCKET_WAIT) + 1));
+    assert(ops->d2i_x509 == (void *)((uintptr_t)mapped.segments[0].vaddr + function_offset(BROWSER_D2I_X509) + 1));
+    assert(ops->x509_free == (void *)((uintptr_t)mapped.segments[0].vaddr + function_offset(BROWSER_X509_FREE) + 1));
+    /* libcurl's layout is this build's before the TLS starts */
+    assert(vitals_curl != NULL && memcmp(vitals_curl, engine->curl, sizeof(*vitals_curl)) == 0);
     assert(ops->is_default_ctx_callback != NULL);
     assert(strcmp(ops->default_ciphers, VITALS_BROWSER_DEFAULT_CIPHERS) == 0);
     assert(ops->is_default_ctx_callback(callback, webkit_userdata));
@@ -194,18 +200,20 @@ int main(int argc, char **argv) {
     SceSize arg_size = sizeof(args);
     const char *scenario;
     int result, expect_gate_failure = 0;
-    assert(argc == 2 && arena != MAP_FAILED);
+    assert(argc == 3 && arena != MAP_FAILED);
+    assert(strtoul(argv[2], NULL, 10) < BROWSER_ENGINE_COUNT);
+    engine = &browser_engines[strtoul(argv[2], NULL, 10)];
     setup_webkit_fixture();
     scenario = argv[1];
     mapped.size = sizeof(mapped);
     strcpy(mapped.module_name, "ScePsp2Compat");
     strcpy(mapped.path, "wb0:/vitals/ScePsp2Compat.suprx");
     mapped.segments[0] = (SceKernelSegmentInfo){.vaddr = arena,
-        .filesz = VITALS_BROWSER_TEXT_FILESZ, .memsz = VITALS_BROWSER_TEXT_MEMSZ};
+        .filesz = engine->text.text_size, .memsz = engine->text_memsz};
     mapped.segments[1] = (SceKernelSegmentInfo){.vaddr = arena + 0x400000,
-        .filesz = VITALS_BROWSER_DATA_FILESZ, .memsz = VITALS_BROWSER_DATA_MEMSZ};
-    for (size_t i = 0; i < browser_descriptor.signature_count; ++i) {
-        const VitalsMaskedSignature *signature = &browser_signatures[i];
+        .filesz = engine->data_filesz, .memsz = engine->data_memsz};
+    for (size_t i = 0; i < engine->text.signature_count; ++i) {
+        const VitalsMaskedSignature *signature = &engine->text.signatures[i];
         memcpy(arena + signature->offset, signature->bytes, signature->length);
     }
     if (strncmp(scenario, "hook-", 5) == 0) fail_hook = atoi(scenario + 5);
@@ -251,8 +259,8 @@ int main(int argc, char **argv) {
         init_error = -0x2180;
     if (strncmp(scenario, "bad-site-", 9) == 0) {
         unsigned int site = (unsigned int)strtoul(scenario + 9, NULL, 10);
-        assert(site < browser_descriptor.signature_count);
-        arena[browser_signatures[site].offset] ^= 1;
+        assert(site < engine->text.signature_count);
+        arena[engine->text.signatures[site].offset] ^= 1;
         expect_gate_failure = 1;
     }
     result = module_start(arg_size, arg_data);
@@ -272,16 +280,16 @@ int main(int argc, char **argv) {
         assert(installed == (fail_hook < 0 ? 4 : fail_hook));
         assert(enabled == (fail_hook < 0));
         for (int i = 0; i < installed; ++i) {
-            if (offsets[i] == VITALS_BROWSER_CONNECT_OFFSET) {
+            if (offsets[i] == function_offset(BROWSER_CONNECT)) {
                 unsigned char done = 0;
                 int (*function)(void *, int, unsigned char, unsigned char *) = references[i].func;
                 assert(function(NULL, 1, 1, &done) == 29 && done);
-            } else if (offsets[i] == VITALS_BROWSER_CHECK_OFFSET) {
+            } else if (offsets[i] == function_offset(BROWSER_CHECK)) {
                 int (*function)(void *) = references[i].func;
                 assert(function(NULL) == 31);
             } else {
                 int (*function)(void *, int) = references[i].func;
-                assert(function(NULL, 1) == (offsets[i] == VITALS_BROWSER_CLOSE_OFFSET ? 17 : 23));
+                assert(function(NULL, 1) == (offsets[i] == function_offset(BROWSER_CLOSE) ? 17 : 23));
             }
         }
         assert(module_stop(0, NULL) == SCE_KERNEL_STOP_FAIL);
@@ -290,6 +298,6 @@ int main(int argc, char **argv) {
     }
     munmap(arena, 0x500000);
     teardown_webkit_fixture();
-    printf("browser module: %s PASS\n", scenario);
+    printf("browser module: %s, engine %s PASS\n", scenario, argv[2]);
     return 0;
 }

@@ -34,9 +34,14 @@ static void test_libssl_first(void) {
     reset();
 }
 
-/* Sony's engine is known by its module ID, on 3.60 and 3.65; any other gets nothing */
+/* Sony's engine is known by its module ID, on each firmware from 3.60 to 3.74; any other gets nothing */
 static void test_known_engines(void) {
-    const uint32_t known[] = {UINT32_C(0xb7a91a44), UINT32_C(0xc69549bb)};
+    const uint32_t known[] = {
+        UINT32_C(0xb7a91a44), UINT32_C(0x19d2f500), UINT32_C(0xc8cbf52f), UINT32_C(0xc69549bb), /* 3.60 to 3.65 */
+        UINT32_C(0xca79380c), UINT32_C(0x80cece95), UINT32_C(0x23185978), UINT32_C(0xc0dc2aa2), /* 3.67 to 3.70 */
+        UINT32_C(0x9d3d43ac), UINT32_C(0x81fec64e), UINT32_C(0xf59f30f3), UINT32_C(0x37567865), /* 3.71 to 3.74 */
+    };
+    const int count = sizeof(known) / sizeof(known[0]);
     const uint32_t others[] = {UINT32_C(0xc69549bc), UINT32_C(0x12345678), 0};
     reset();
     provider_name_result = NAME_NOT_FOUND;
@@ -48,7 +53,7 @@ static void test_known_engines(void) {
     }
     for (size_t i = 0; i < sizeof(others) / sizeof(others[0]); ++i) {
         target_name_nid = others[i];
-        assert(vitals_kernel_inject_browser_for_pid(99, 88, expected_path) < 0 && loads == 2);
+        assert(vitals_kernel_inject_browser_for_pid(99, 88, expected_path) < 0 && loads == count);
         clean_context();
     }
     reset();

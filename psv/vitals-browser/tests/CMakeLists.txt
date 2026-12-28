@@ -81,6 +81,11 @@ find_package(Python3 COMPONENTS Interpreter REQUIRED)
 add_test(NAME vitals_browser_loopback COMMAND "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/run_browser_loopback.py" $<TARGET_FILE:vitals_browser_backend_tests>)
 set_tests_properties(vitals_browser_loopback PROPERTIES TIMEOUT 120)
+# Again with libcurl as 3.67 and later have it
+add_test(NAME vitals_browser_loopback_later COMMAND "${Python3_EXECUTABLE}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/run_browser_loopback.py" $<TARGET_FILE:vitals_browser_backend_tests>)
+set_tests_properties(vitals_browser_loopback_later PROPERTIES TIMEOUT 120
+    ENVIRONMENT VITALS_TEST_LATER_LAYOUT=1)
 
 add_executable(vitals_browser_memory_tests test_backend.c memory_tracker.c ../backend.c
     ../config.c)
@@ -112,7 +117,10 @@ target_include_directories(vitals_browser_module_tests PRIVATE .. ../../common/r
 target_link_libraries(vitals_browser_module_tests PRIVATE vitals_core)
 target_compile_definitions(vitals_browser_module_tests PRIVATE VITALS_HOST_MODULE_TEST=1)
 target_compile_options(vitals_browser_module_tests PRIVATE -Wall -Wextra -Werror -UNDEBUG)
-foreach(scenario valid bad-args bad-id bad-name bad-size bad-site-0 bad-site-1 bad-site-2 bad-site-3 bad-site-4 bad-site-5 bad-site-6 bad-site-7 hook-0 hook-1 hook-2 hook-3
-    bad-buffer bad-arg-size bad-version bad-reserved bad-negative-id bad-address bad-text-memsz bad-data-filesz bad-data-memsz init-fail)
-    add_test(NAME vitals_browser_module_${scenario} COMMAND vitals_browser_module_tests ${scenario})
+# Each on every build of the engine (../module_descriptor.h: 3.60's, 3.67's, 3.68's and 3.74's)
+foreach(engine RANGE 3)
+    foreach(scenario valid bad-args bad-id bad-name bad-size bad-site-0 bad-site-1 bad-site-2 bad-site-3 bad-site-4 bad-site-5 bad-site-6 bad-site-7 hook-0 hook-1 hook-2 hook-3
+        bad-buffer bad-arg-size bad-version bad-reserved bad-negative-id bad-address bad-text-memsz bad-data-filesz bad-data-memsz init-fail)
+        add_test(NAME vitals_browser_module_${engine}_${scenario} COMMAND vitals_browser_module_tests ${scenario} ${engine})
+    endforeach()
 endforeach()

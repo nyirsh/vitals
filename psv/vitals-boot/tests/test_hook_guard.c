@@ -1,5 +1,6 @@
 #include <kernel_mock.h>
 #include "hook_guard.h"
+#include "vitals/firmware_profiles.h"
 
 #include <assert.h>
 #include <stdio.h>
@@ -152,8 +153,16 @@ static void check_firmware(void) {
             }
         }
     }
-    /* Other firmware (here 3.61 and 3.74's identities) is rejected */
-    const uint32_t other_nids[] = {UINT32_C(0xa5a80af8), UINT32_C(0x8f483354)};
+    /* The other firmwares with this code are accepted */
+    for (size_t i = 0; i < sizeof(vitals_kernel_profiles) / sizeof(vitals_kernel_profiles[0]); ++i) {
+        const VitalsKernelProfile *profile = &vitals_kernel_profiles[i];
+        reset();
+        memcpy(text + firmware->metadata_offset + 0x34, &profile->module_nid, sizeof(profile->module_nid));
+        if (profile->text_size == firmware->text_size) assert(vitals_validate_loader_hook(MODULE_ID) == 0);
+        else expect_rejected();
+    }
+    /* Other firmware is rejected */
+    const uint32_t other_nids[] = {UINT32_C(0x8f483355), UINT32_C(0x12345678)};
     for (size_t i = 0; i < sizeof(other_nids) / sizeof(other_nids[0]); ++i) {
         reset();
         memcpy(text + firmware->metadata_offset + 0x34, &other_nids[i], sizeof(other_nids[i]));
@@ -177,7 +186,7 @@ int main(void) {
     reset();
     write_sites(sites_360);
     expect_rejected();
-    puts("kernel hook guard: 3.60 and 3.65 identities and code, other firmware rejected, bounds and relocated "
+    puts("kernel hook guard: 3.60 to 3.74 identities and code, other firmware rejected, bounds and relocated "
          "instructions PASS");
     return 0;
 }

@@ -21,11 +21,11 @@ The Vita's own TLS stack (RSA BSAFE, 2014) can no longer connect to many current
 >
 > - back up your Vita, including `ur0:tai/config.txt`
 > - make sure you know how to start your Vita without plugins and how to recover it if something goes wrong
-> - only install it on firmware 3.60 or 3.65, the only firmwares it is built and tested for
+> - only install it on a retail console with firmware 3.60 to 3.74, the firmwares it is built for. It has been tested on 3.65 and 3.60; on the others, its checks have only been run against Sony's firmware files
 
 ## Installation
 
-You need a hacked PS Vita on **firmware 3.60 or 3.65** with taiHEN. Supporting only these two versions keeps things a lot simpler; 3.65 is what [Vita Hacks Guide](https://vita.hacks.guide/) recommends, so if you're on another version and want to use this software, please follow their guides and update. On any other firmware the installation simply won't start.
+You need a hacked PS Vita on **firmware 3.60 to 3.74** with taiHEN. 3.65 is the one `vitals` is tested on, and what [Vita Hacks Guide](https://vita.hacks.guide/) recommends. Where the hack has to be run again after each restart, `vitals` only starts with it, so apps opened before that keep Sony's TLS until they're closed. On any other firmware the installation simply won't start.
 
 - Download `psv-vitals-app.vpk` from the releases page on [GitHub](https://github.com/nyirsh/vitals/releases) or [GitLab](https://gitlab.com/nyirsh/vitals/-/releases)
 - Transfer it to your vita and install it (`VitaShell` can do both)
@@ -80,7 +80,7 @@ Compared with `tls_fixer` 0.2.3. Both use the TLS memory each game already sets 
 
 What `tls_fixer` does and `vitals` doesn't:
 
-- **More firmwares:** it covers 3.60 to 3.74, testkits and devkits included (its author has tested 3.60 on a console, the rest by checking the firmware files). `vitals` runs on 3.60 and 3.65 only
+- **Testkits and devkits:** it covers them on most firmwares, checked against their firmware files. `vitals` is for retail consoles only
 - **Partial installs:** the browser, the system part and the certificates can each be installed alone
 
 ## Host redirects
@@ -187,7 +187,7 @@ A request that times out is tried again, up to 3 times in all, since slow server
 | `vitals-ssl/`        | Sony's SSL library written from scratch (`libssl.suprx`), installed as the system's libssl, which vitals-http imports; with the Mbed TLS build (`crypto/`)                                                  |
 | `vitals-browser/`    | the browser's TLS provider (`vitals.suprx`), on `vitals-ssl`                                                                                                                                                |
 | `common/`            | what those share: vitals' headers (`include/vitals`), its core library (`src/`) and the user-mode runtime the modules link without a C library (`runtime/`)                                                 |
-| `docs/`              | [helping support another firmware](docs/testing-other-firmware.md), how apps' HTTP ([vitals-http.md](docs/vitals-http.md)), the browser's TLS ([browser.md](docs/browser.md)) and Sony's SSL library ([libssl.md](docs/libssl.md)) go through vitals                            |
+| `docs/`              | how apps' HTTP ([vitals-http.md](docs/vitals-http.md)), the browser's TLS ([browser.md](docs/browser.md)) and Sony's SSL library ([libssl.md](docs/libssl.md)) go through vitals                            |
 | `dependencies.cmake` | pinned versions and SHA-256 hashes of `Mbed TLS` and `curl`                                                                                                                                                 |
 
 The parts match the PS3's (`../ps3`): its `vitals-boot`, `vitals-dns`, `vitals-http`, `vitals-ssl`, `vitals-app` and `common`, with `vitals-browser` the Vita's own.
@@ -197,11 +197,11 @@ The parts match the PS3's (`../ps3`): its `vitals-boot`, `vitals-dns`, `vitals-h
 `vitals` started as a mashup of my URL redirector project and devnoname120's `tls_fixer`, and owes `tls_fixer` the idea and the first hard parts: running Mbed TLS where Sony's TLS was, the browser provider and the injection. Both have changed a lot since then, and it's a separate project instead of a fork because they have grown apart in ways that can't be merged back in either direction:
 
 - **Different design.** `tls_fixer` puts modern TLS inside Sony's HTTP library and keeps the rest of it. `vitals` replaces Sony's HTTP and SSL libraries with its own.
-- **Different scope.** `tls_fixer` supports many Vita firmware versions, and keeps experimental, diagnostic and self-disarming code for testing on hardware. `vitals` targets firmware 3.60 and 3.65 only on the Vita, with that code removed and a simpler kernel plugin modeled on `iTLS-Enso`, and shares much of its code with its PS3 and PSP versions.
+- **Different scope.** `tls_fixer` keeps experimental, diagnostic and self-disarming code for testing on hardware. `vitals` targets retail consoles only on the Vita, with that code removed and a simpler kernel plugin modeled on `iTLS-Enso`, and shares much of its code with its PS3 and PSP versions.
 - **Features of its own:** the DNS rules, the custom User-Agent, your own certificates, redirects that change more than the host, and a single app for installing, updating certificates, choosing options and testing.
 - **They replace each other.** Both take over the same system modules and use different install paths, so only one can be installed at a time. The `vitals` installer removes `tls_fixer` for that reason.
 
-Merging would mean asking `tls_fixer` to give up its multi-firmware and goals, or `vitals` to bring back what it removed. Keeping them apart lets each follow its own direction.
+Merging would mean asking `tls_fixer` to give up its own goals, or `vitals` to bring back what it removed. Keeping them apart lets each follow its own direction.
 
 Seriously tho, devnoname120 is a legend and you'll find out that, out of respect and admiration for what was accomplished, I kept my name out of any visible part of the code or UIs.
 
@@ -221,14 +221,14 @@ Each component folder has its own Makefile, which runs with VitaSDK or inside th
 
 Available build options:
 
-| Option         | Default                  | Effect                                                                                                                                                                                       |
-| -------------- | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CRYPTO`       | `LITE`                   | sets both below: `LITE` is `CIPHERS=LITE OPTIMIZE=SIZE`, `FULL` is `CIPHERS=FULL OPTIMIZE=SPEED`, the build as it was before ([shared/mbedtls/crypto.mk](../shared/mbedtls/crypto.mk)) |
-| `CIPHERS`      | `LITE`                   | `LITE` leaves out of `vitals-ssl` and the app's Mbed TLS the crypto no console client needs (ARIA, Camellia, CCM, RIPEMD-160, SHA-3, finite-field Diffie-Hellman, rare curves and more: [shared/mbedtls/psa_lite_config.h](../shared/mbedtls/psa_lite_config.h)); `FULL` keeps Mbed TLS's full set |
+| Option         | Default                  | Effect                                                                                                                                                                                                                                                                                                          |
+| -------------- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CRYPTO`       | `LITE`                   | sets both below: `LITE` is `CIPHERS=LITE OPTIMIZE=SIZE`, `FULL` is `CIPHERS=FULL OPTIMIZE=SPEED`, the build as it was before ([shared/mbedtls/crypto.mk](../shared/mbedtls/crypto.mk))                                                                                                                          |
+| `CIPHERS`      | `LITE`                   | `LITE` leaves out of `vitals-ssl` and the app's Mbed TLS the crypto no console client needs (ARIA, Camellia, CCM, RIPEMD-160, SHA-3, finite-field Diffie-Hellman, rare curves and more: [shared/mbedtls/psa_lite_config.h](../shared/mbedtls/psa_lite_config.h)); `FULL` keeps Mbed TLS's full set              |
 | `PQ`           | `OFF`                    | `ON` builds TLS 1.3's post-quantum key exchange (X25519MLKEM768, offered first) into `vitals-ssl`, on either `CRYPTO`. The app's `make` builds every `CRYPTO` and `PQ` of `vitals-ssl` whatever these say, each in its own folder (`build/vitals-ssl[-full][-pq][-debugN]`), as the Options choose between them |
-| `OPTIMIZE`     | `SIZE`                   | `SIZE` builds the crypto with `-Os` but for its hot paths (big numbers, elliptic curves, RSA, AES and GCM, SHA-1 and SHA-2), kept at `-O2`; `SPEED` builds it all at `-O2`. `vitals-ssl` loaded: 187 KB with the defaults, 196 KB at `SPEED`, 245 KB with `CRYPTO=FULL` |
-| `TLS_HEAP_KIB` | `64`                     | memory (KiB) `vitals-http` keeps for TLS state, in a process's first https use                                                                                                                |
-| `USER_AGENT`   | `libhttp/3.74 (PS Vita)` | what `vitals-http` puts after each app's own User-Agent, unless `useragent.txt` gives another; up to 127 printable ASCII characters, without quotes, backslashes, backticks, `#`, `$` or `;` |
+| `OPTIMIZE`     | `SIZE`                   | `SIZE` builds the crypto with `-Os` but for its hot paths (big numbers, elliptic curves, RSA, AES and GCM, SHA-1 and SHA-2), kept at `-O2`; `SPEED` builds it all at `-O2`. `vitals-ssl` loaded: 187 KB with the defaults, 196 KB at `SPEED`, 245 KB with `CRYPTO=FULL`                                         |
+| `TLS_HEAP_KIB` | `64`                     | memory (KiB) `vitals-http` keeps for TLS state, in a process's first https use                                                                                                                                                                                                                                  |
+| `USER_AGENT`   | `libhttp/3.74 (PS Vita)` | what `vitals-http` puts after each app's own User-Agent, unless `useragent.txt` gives another; up to 127 printable ASCII characters, without quotes, backslashes, backticks, `#`, `$` or `;`                                                                                                                    |
 
 Debug output levels, for `vitals-http` and the browser provider (every line starts with its component's name and the milliseconds since boot, the same on both consoles: `vitals-boot:`, `vitals-dns:`, `vitals-http:` for apps and games, `vitals-ssl:`, `vitals-browser:` for the browser, and `vitals-app:`; [shared/include/vitals/log.h](../shared/include/vitals/log.h)):
 

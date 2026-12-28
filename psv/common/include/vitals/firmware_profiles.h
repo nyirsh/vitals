@@ -25,12 +25,40 @@ typedef struct VitalsWebKitProfile {
     const unsigned char *callback_signature;
 } VitalsWebKitProfile;
 
-/* vitals supports firmware 3.60 and 3.65 (the installer refuses others)
- * These identify their SceKernelModulemgr and SceWebKit; other firmware is left alone
- * The values come from tls_fixer, which supported a wider range */
+/* vitals supports retail firmware 3.60 to 3.74 (the installer refuses others)
+ * These identify their SceKernelModulemgr, ScePsp2Compat and SceWebKit; other firmware is left alone
+ * The values were read from each firmware's modules (docs/browser-sony-module.md); SceWebKit's on
+ * testkits and devkits come from tls_fixer */
 static const VitalsKernelProfile vitals_kernel_profiles[] = {
     {0x726c6635, 0xef84, 0xb9d0, VITALS_KERNEL_FAMILY_360}, /* 3.60 */
+    {0xa5a80af8, 0xef84, 0xb9d0, VITALS_KERNEL_FAMILY_360}, /* 3.61 */
+    {0xb87084f7, 0xf034, 0xba80, VITALS_KERNEL_FAMILY_365}, /* 3.63 */
     {0x781c6f50, 0xf034, 0xba80, VITALS_KERNEL_FAMILY_365}, /* 3.65 */
+    {0x352000c9, 0xf034, 0xba80, VITALS_KERNEL_FAMILY_365}, /* 3.67 */
+    {0xd9c169a6, 0xf034, 0xba80, VITALS_KERNEL_FAMILY_365}, /* 3.68 */
+    {0x626a6c37, 0xf034, 0xba80, VITALS_KERNEL_FAMILY_365}, /* 3.69 */
+    {0x7d7448ce, 0xf034, 0xba80, VITALS_KERNEL_FAMILY_365}, /* 3.70 */
+    {0x5e2d8132, 0xf034, 0xba80, VITALS_KERNEL_FAMILY_365}, /* 3.71 */
+    {0xce41f3d9, 0xf034, 0xba80, VITALS_KERNEL_FAMILY_365}, /* 3.72 */
+    {0xf280f289, 0xf034, 0xba80, VITALS_KERNEL_FAMILY_365}, /* 3.73 */
+    {0x8f483354, 0xf034, 0xba80, VITALS_KERNEL_FAMILY_365}, /* 3.74 */
+};
+
+/* Sony's ScePsp2Compat, the browser's network library. The provider checks its sizes and its code at
+ * every place it uses before it hooks anything (vitals-browser/module_descriptor.h) */
+static const uint32_t vitals_compat_nids[] = {
+    0xb7a91a44, /* 3.60 */
+    0x19d2f500, /* 3.61 */
+    0xc8cbf52f, /* 3.63 */
+    0xc69549bb, /* 3.65 */
+    0xca79380c, /* 3.67 */
+    0x80cece95, /* 3.68 */
+    0x23185978, /* 3.69 */
+    0xc0dc2aa2, /* 3.70 */
+    0x9d3d43ac, /* 3.71 */
+    0x81fec64e, /* 3.72 */
+    0xf59f30f3, /* 3.73 */
+    0x37567865, /* 3.74 */
 };
 
 static const unsigned char vitals_webkit_callback_360[] = {
@@ -39,14 +67,30 @@ static const unsigned char vitals_webkit_callback_360[] = {
 static const unsigned char vitals_webkit_callback_365[] = {
     0x10,0xb5,0x08,0x1c,0x11,0x1c,0xf1,0xf2,0xa8,0xe5,0x00,0x20,0x10,0xbd
 };
+static const unsigned char vitals_webkit_callback_367[] = {
+    0x10,0xb5,0x08,0x1c,0x11,0x1c,0xf1,0xf2,0xa6,0xe5,0x00,0x20,0x10,0xbd
+};
+static const unsigned char vitals_webkit_callback_368[] = {
+    0x10,0xb5,0x08,0x1c,0x11,0x1c,0xf8,0xf2,0x60,0xe7,0x00,0x20,0x10,0xbd
+};
 
 static const VitalsWebKitProfile vitals_webkit_profiles[] = {
     {0x20163df2,0xaf2ebc,0xce34,0x115c0,0x85fb04,0x16c7b6,0xa98084,vitals_webkit_callback_360}, /* retail 3.60 */
     {0x87f5a440,0xaf2ebc,0xce34,0x115c0,0x85fb04,0x16c7b6,0xa98084,vitals_webkit_callback_360}, /* testkit 3.60 */
     {0x1a29ef0d,0xaf2ebc,0xce34,0x115c0,0x85fb04,0x16c7b6,0xa98084,vitals_webkit_callback_360}, /* devkit 3.60 */
+    {0x95a02949,0xaf2e9c,0xce34,0x115c0,0x85fae4,0x16c7ba,0xa98064,vitals_webkit_callback_365}, /* retail 3.61 */
+    {0xb1fe1b01,0xaf2e9c,0xce34,0x115c0,0x85fae4,0x16c7ba,0xa98064,vitals_webkit_callback_365}, /* retail 3.63 */
     {0xa33a93f7,0xaf2e9c,0xce34,0x115c0,0x85fae4,0x16c7ba,0xa98064,vitals_webkit_callback_365}, /* retail 3.65 */
     {0xe32c493d,0xaf2e9c,0xce34,0x115c0,0x85fae4,0x16c7ba,0xa98064,vitals_webkit_callback_365}, /* testkit 3.65 */
     {0x8deccd66,0xaf2e9c,0xce34,0x115c0,0x85fae4,0x16c7ba,0xa98064,vitals_webkit_callback_365}, /* devkit 3.65 */
+    {0xe87b919e,0xaf2eb4,0xce34,0x115c0,0x85fafc,0x16c7d6,0xa9807c,vitals_webkit_callback_367}, /* retail 3.67 */
+    {0x0c92976b,0xafada4,0xdb54,0x122e8,0x8671a8,0x16cb0e,0xa9ff6c,vitals_webkit_callback_368}, /* retail 3.68 */
+    {0x829a7082,0xafada4,0xdb54,0x122e8,0x8671a8,0x16cb0e,0xa9ff6c,vitals_webkit_callback_368}, /* retail 3.69 */
+    {0x4492e657,0xafada4,0xdb54,0x122e8,0x8671a8,0x16cb0e,0xa9ff6c,vitals_webkit_callback_368}, /* retail 3.70 */
+    {0xc417b585,0xafada4,0xdb54,0x122e8,0x8671a8,0x16cb0e,0xa9ff6c,vitals_webkit_callback_368}, /* retail 3.71 */
+    {0x5143d9cf,0xafada4,0xdb54,0x122e8,0x8671a8,0x16cb0e,0xa9ff6c,vitals_webkit_callback_368}, /* retail 3.72 */
+    {0xf82ddf69,0xafada4,0xdb54,0x122e8,0x8671a8,0x16cb0e,0xa9ff6c,vitals_webkit_callback_368}, /* retail 3.73 */
+    {0x52fe25c9,0xafada4,0xdb54,0x122e8,0x8671a8,0x16cb0e,0xa9ff6c,vitals_webkit_callback_368}, /* retail 3.74 */
 };
 
 static inline uint32_t vitals_profile_u32(const unsigned char *bytes) {

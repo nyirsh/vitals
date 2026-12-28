@@ -4,10 +4,14 @@
 
 #include <string.h>
 
-/* SSL_VERIFYPEER or SSL_VERIFYHOST, at offset: anything but 0 asks for the check, in all 32 bits, as
- * the low byte alone can be 0 */
+static const VitalsCurlLayout first_layout = VITALS_CURL_LAYOUT_360;
+const VitalsCurlLayout *vitals_curl = &first_layout;
+
+/* SSL_VERIFYPEER or SSL_VERIFYHOST, at offset: anything but 0 asks for the check. Where it is a
+ * 32-bit number all of it counts, as the low byte alone can be 0; where it is a byte, what follows is
+ * another setting */
 static uint8_t verify_setting(const uint8_t *easy, size_t offset) {
-    return vitals_read_u32(easy, offset) != 0;
+    return vitals_curl->verify_size == 1 ? easy[offset] != 0 : vitals_read_u32(easy, offset) != 0;
 }
 
 static int legacy_configuration(size_t offset, int32_t value) {
@@ -93,9 +97,9 @@ static int read_options(const void *connection, unsigned int socket_index,
     VitalsBrowserContextCallbackValidator callback_validator,
     VitalsBrowserOptions *options, int allow_unverified) {
     /* A client certificate and its key, a folder of CAs, a revocation list and a required issuer */
-    static const uint16_t unsupported_material[] = {VITALS_CURL_CERT_OFFSET, VITALS_CURL_CERT_TYPE_OFFSET,
-        VITALS_CURL_KEY_OFFSET, VITALS_CURL_KEY_TYPE_OFFSET, VITALS_CURL_CAPATH_OFFSET,
-        VITALS_CURL_CRL_OFFSET, VITALS_CURL_ISSUER_OFFSET};
+    const uint16_t unsupported_material[] = {vitals_curl->cert, vitals_curl->cert_type,
+        vitals_curl->key, vitals_curl->key_type, vitals_curl->capath,
+        vitals_curl->crl, vitals_curl->issuer};
     const uint8_t *easy;
     const char *ciphers;
     const char *ca_file;

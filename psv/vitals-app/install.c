@@ -725,11 +725,15 @@ static int remove_legacy_install(void)
     return result;
 }
 
-/* vitals supports 3.60 and 3.65; its kernel plugin and browser provider recognise exactly
- * those firmware versions */
-static const uint32_t supported_firmware[] = {UINT32_C(0x03600000), UINT32_C(0x03650000)};
+/* vitals supports 3.60 to 3.74; its kernel plugin and browser provider recognise exactly these
+ * firmware versions' modules (../common/include/vitals/firmware_profiles.h) */
+static const uint32_t supported_firmware[] = {
+    UINT32_C(0x03600000), UINT32_C(0x03610000), UINT32_C(0x03630000), UINT32_C(0x03650000),
+    UINT32_C(0x03670000), UINT32_C(0x03680000), UINT32_C(0x03690000), UINT32_C(0x03700000),
+    UINT32_C(0x03710000), UINT32_C(0x03720000), UINT32_C(0x03730000), UINT32_C(0x03740000),
+};
 
-/* Returns 1 on 3.60 or 3.65; otherwise 0, with the detected firmware (or that it couldn't be
+/* Returns 1 on one of those; otherwise 0, with the detected firmware (or that it couldn't be
  * read) in description */
 int vitals_install_firmware_supported(char *description, size_t size)
 {

@@ -57,7 +57,7 @@ int console_unsupported_allowed(void)
 
 static const ConsoleWords words = {
     .name = "Vita",
-    .made_for = "PS Vita 3.60 or 3.65",
+    .made_for = "PS Vita 3.60 to 3.74",
     .install_description = "Lets the browser, apps and games connect to modern secure (TLS 1.2 and 1.3) sites",
 };
 

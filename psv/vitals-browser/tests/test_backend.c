@@ -129,6 +129,9 @@ int main(int argc, char **argv) {
     VitalsMemoryStats memory_after_destroy = {0};
 #endif
 
+    /* The later engines' libcurl keeps things elsewhere (tests/CMakeLists.txt runs both) */
+    static const VitalsCurlLayout later_layout = VITALS_CURL_LAYOUT_367;
+    if (getenv("VITALS_TEST_LATER_LAYOUT") != NULL) vitals_curl = &later_layout;
     assert(argc == 5);
     scenario = argv[3];
     mock_ca_file = argv[1];

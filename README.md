@@ -10,7 +10,7 @@ the same functions, so they work unchanged.
 
 | Console | Folder | Runs on | What it covers |
 |---|---|---|---|
-| PS Vita | [psv/](psv/) | firmware 3.60 or 3.65, taiHEN | the browser, apps and games |
+| PS Vita | [psv/](psv/) | firmware 3.60 to 3.74, taiHEN | the browser, apps and games |
 | PlayStation 3 | [ps3/](ps3/) | firmware 4.92 or 4.93 CEX, Cobra CFW (Evilnat's) | games, apps and, with the XMB option, the XMB itself |
 | PSP | [psp/](psp/) | firmware 6.61, ARK-5 | games and the XMB's Internet Browser |
 

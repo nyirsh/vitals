@@ -18,6 +18,7 @@
 
 #include "vitals/sony_abi.h"
 #include "vitals/browser_abi.h"
+#include "vitals/firmware_profiles.h"
 #include "vitals/path.h"
 
 #include <taihen.h>
@@ -108,11 +109,16 @@ static int ensure_libssl(SceUID pid, QueryWorkspace *workspace)
     return 0;
 }
 
-/* Sony's ScePsp2Compat on 3.60 or 3.65, by the ID of the module that is loaded. The provider checks its
- * sizes and its code at every place it uses before it hooks anything */
+/* Sony's ScePsp2Compat on a firmware vitals supports, by the ID of the module that is loaded. The provider
+ * checks its sizes and its code at every place it uses before it hooks anything */
 static int known_engine(uint32_t module_nid)
 {
-    return module_nid == VITALS_CONSOLE_COMPAT_NID_360 || module_nid == VITALS_CONSOLE_COMPAT_NID_365;
+    for (size_t i = 0; i < sizeof(vitals_compat_nids) / sizeof(vitals_compat_nids[0]); ++i)
+    {
+        if (module_nid == vitals_compat_nids[i])
+            return 1;
+    }
+    return 0;
 }
 
 static int provider_present(void)

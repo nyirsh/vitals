@@ -844,15 +844,17 @@ static void test_failed_renames(int removing, int migrating)
     }
 }
 
-/* Installing is offered on 3.60 and 3.65 only */
+/* Installing is offered on the firmwares from 3.60 to 3.74, and no other */
 static void test_supported_firmware(void)
 {
     static const struct
     {
         unsigned int version;
         int supported;
-    } firmware[] = {{0x03600000u, 1}, {0x03650000u, 1}, {0x03600011u, 1}, {0x03610000u, 0},
-                    {0x03630000u, 0}, {0x03680000u, 0}, {0x03740000u, 0}, {0x03550000u, 0}};
+    } firmware[] = {{0x03600000u, 1}, {0x03600011u, 1}, {0x03610000u, 1}, {0x03630000u, 1},
+                    {0x03650000u, 1}, {0x03670000u, 1}, {0x03680000u, 1}, {0x03690000u, 1},
+                    {0x03700000u, 1}, {0x03710000u, 1}, {0x03720000u, 1}, {0x03730000u, 1},
+                    {0x03740000u, 1}, {0x03550000u, 0}, {0x03620000u, 0}, {0x03750000u, 0}};
     for (size_t i = 0; i < sizeof(firmware) / sizeof(firmware[0]); ++i)
     {
         char description[32];
